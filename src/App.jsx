@@ -552,25 +552,33 @@ function App() {
     // 4. Create a sphere (our Earth)
     const geometry = new THREE.SphereGeometry(2, 96, 96)
 
+    // The three Earth maps are greyscale, so they are stored on the GPU as one channel
+    // (RedFormat) instead of four: same image, a quarter of the memory. Reading one in
+    // a shader gives (value, 0, 0), hence the .r and .rrr below.
+    const asGreyscale = (texture) => {
+      texture.format = THREE.RedFormat
+      return texture
+    }
+
     // Load simplified Earth texture
-    const earthTexture = new THREE.TextureLoader().load(
-      isMobile ? '/earth-texture-mobile.png' : '/earth-texture.png',
+    const earthTexture = asGreyscale(new THREE.TextureLoader().load(
+      '/earth-texture.png',
       () => {
         earthTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
         checkAllLoaded()
       },
       undefined,
       (error) => console.error('Error loading texture:', error)
-    )
+    ))
 
-    const oceanMaskTexture = new THREE.TextureLoader().load(isMobile ? '/ocean-mask-mobile.png' : '/ocean-mask.png', () => {
+    const oceanMaskTexture = asGreyscale(new THREE.TextureLoader().load('/ocean-mask.png', () => {
       oceanMaskTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
       oceanMaskTextureRef.current = oceanMaskTexture
-    })
+    }))
 
-    const bumpTexture = new THREE.TextureLoader().load(isMobile ? '/earth-bump-mobile.jpg' : '/earth-bump.jpg', () => {
+    const bumpTexture = asGreyscale(new THREE.TextureLoader().load(isMobile ? '/earth-bump-mobile.jpg' : '/earth-bump.jpg', () => {
       bumpTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
-    })
+    }))
 
     const material = new THREE.MeshStandardMaterial({
       map: earthTexture,
@@ -595,7 +603,7 @@ void main() {`
 
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <map_fragment>',
-        `#include <map_fragment>
+        `diffuseColor.rgb *= texture2D(map, vMapUv).rrr;
 float oceanFactor = texture2D(oceanMask, vMapUv).r;
 float elevation = texture2D(elevationMap, vMapUv).r;
 
@@ -4453,7 +4461,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
                 </a>
                 <span className="separator">·</span>
                 <span>Made by</span>
-                <a href="https://studiofolder.it" target="_blank" rel="noopener noreferrer">Studio Folder</a><span>(2026)</span>
+                <a href="https://studiofolder.it" target="_blank" rel="noopener noreferrer">Studio Folder</a>
                 <span className="separator">·</span>
                 <a href="mailto:lightpath@studiofolder.it">Get in touch</a>
               </div>
@@ -4595,7 +4603,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           </a>
           <span className="separator">·</span>
           <span>Made by</span>
-          <a href="https://studiofolder.it" target="_blank" rel="noopener noreferrer">Studio Folder</a><span>(2026)</span>
+          <a href="https://studiofolder.it" target="_blank" rel="noopener noreferrer">Studio Folder</a>
           <span className="separator">·</span>
           <a href="mailto:lightpath@studiofolder.it">Get in touch</a>
         </div>
