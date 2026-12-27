@@ -16,7 +16,7 @@ import { calculateSolarDeclination, getSubsolarPoint, getSunAngle, isPointInDayl
 import { createAirportLabelTexture, createTransitionLabelTexture } from './utils/sceneUtils'
 import { animateValue } from './utils/animationUtils'
 import { lookupFlight } from './services/fr24'
-import { interpolateTimestamp, createTimeToPath, trimToAirborne, RouteCurve } from './utils/routeInterpolation'
+import { interpolateTimestamp, createTimeToPath, RouteCurve } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
 import ShareButton from './components/ShareButton'
@@ -24,8 +24,9 @@ import AnimationControls from './components/AnimationControls'
 import { Analytics } from '@vercel/analytics/react'
 
 // Flight-mode route curve tangent strength: 1 = fully smooth centripetal,
-// lower = straighter between FR24 waypoints (see RouteCurve)
-const ROUTE_CURVE_TENSION = 0.5
+// lower = straighter between track points (see RouteCurve). The points come
+// evenly spaced and already smoothed from api/_track.js.
+const ROUTE_CURVE_TENSION = 1
 
 // ===== THEME COLOR CONSTANTS =====
 // Single source of truth for background colors used in Three.js scene,
@@ -3649,15 +3650,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (!callsignSearchResult) return
 
       try {
-        const { summary } = callsignSearchResult
+        // The path runs from take-off to landing, with offsets counted from take-off
+        const { summary, path, totalDurationMs } = callsignSearchResult
 
-        if (!callsignSearchResult.events?.length) {
-          setCallsignError('No flight events found for this flight.')
+        if (!path?.length) {
+          setCallsignError('No recorded path found for this flight.')
           return
         }
-
-        // Take-off to landing only, with offsets counted from take-off
-        const { events, totalDurationMs } = trimToAirborne(callsignSearchResult.events, callsignSearchResult.totalDurationMs)
 
         // Look up airports by ICAO
         const departureAirportObj = airportsIcao?.[summary.orig_icao] ?? null
@@ -3677,13 +3676,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         // Build control points with absolute timestamps derived from
         // user-chosen departureTime + relative offsets
         const baseTime = departureTime.getTime()
-        const controlPointsWithTime = events
-          .filter(e => e.lat != null && e.lon != null)
-          .map(e => ({
-            lat: e.lat,
-            lon: e.lon,
-            timestamp: new Date(baseTime + e.offsetMs).toISOString(),
-          }))
+        const controlPointsWithTime = path.map(p => ({
+          lat: p.lat,
+          lon: p.lon,
+          timestamp: new Date(baseTime + p.offsetMs).toISOString(),
+        }))
 
         // Fallback: insufficient waypoints — degrade to great circle
         if (controlPointsWithTime.length < 2) {
@@ -3700,9 +3697,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           { lat: arrivalAirportObj.lat, lon: arrivalAirportObj.lon, timestamp: new Date(baseTime + totalDurationMs).toISOString() },
         ]
 
-        // Filter out near-duplicate control points to prevent CatmullRom loops.
-        // Points closer than threshold km to their predecessor are removed.
-        const MIN_CP_DISTANCE_KM = 50
+        // Filter out control points that are nearly in the same place, so the curve
+        // doesn't kink. Points closer than this to their predecessor are removed.
+        const MIN_CP_DISTANCE_KM = 10
         const filteredControlPoints = [controlPoints[0]]
         for (let i = 1; i < controlPoints.length; i++) {
           const prev = filteredControlPoints[filteredControlPoints.length - 1]
@@ -3713,7 +3710,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
             Math.cos(prev.lat * Math.PI / 180) * Math.cos(curr.lat * Math.PI / 180) *
             Math.sin(dLon / 2) ** 2
           const distKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-          if (distKm >= MIN_CP_DISTANCE_KM || i === controlPoints.length - 1) {
+          if (i === controlPoints.length - 1) {
+            // Arrival airport: always kept, in place of a last track point beside it
+            if (distKm < MIN_CP_DISTANCE_KM && filteredControlPoints.length > 1) filteredControlPoints.pop()
+            filteredControlPoints.push(curr)
+          } else if (distKm >= MIN_CP_DISTANCE_KM) {
             filteredControlPoints.push(curr)
           }
         }
