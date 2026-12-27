@@ -268,59 +268,38 @@ function App() {
     return points
   }
 
-  // Update twilight boundary lines based on sun direction
+  // Update twilight boundary lines based on sun direction. Runs every frame, so hidden
+  // lines are skipped: all of them while the layer is off (the default), and the
+  // night-side twilight lines always, as they are never shown.
   const updateTwilightLines = (sunDirection, currentTime) => {
-    if (!twilightLinesRef.current.terminatorDay) return
-    
-    // Calculate boundaries for day side
-    const terminatorPointsDay = calculateTwilightBoundary(sunDirection, 0, currentTime)
-    const civilPointsDay = calculateTwilightBoundary(sunDirection, -6, currentTime)
-    const nauticalPointsDay = calculateTwilightBoundary(sunDirection, -12, currentTime)
-    const astronomicalPointsDay = calculateTwilightBoundary(sunDirection, -18, currentTime)
-    
-    // Calculate boundaries for night side
-    const antisolarDirection = sunDirection.clone().multiplyScalar(-1)
-    const terminatorPointsNight = calculateTwilightBoundary(antisolarDirection, 0, currentTime)
-    const civilPointsNight = calculateTwilightBoundary(antisolarDirection, -6, currentTime)
-    const nauticalPointsNight = calculateTwilightBoundary(antisolarDirection, -12, currentTime)
-    const astronomicalPointsNight = calculateTwilightBoundary(antisolarDirection, -18, currentTime)
-    
-    // Helper to convert Vector3 array to flat position array for Line2
-    const pointsToPositions = (points) => {
+    const lines = twilightLinesRef.current
+    if (!lines.terminatorDay) return
+
+    const updateLine = (line, direction, elevationAngle) => {
+      if (!line.visible) return
+
+      // Line2 uses a flat position array instead of setFromPoints
       const positions = []
-      points.forEach(p => {
+      calculateTwilightBoundary(direction, elevationAngle, currentTime).forEach(p => {
         positions.push(p.x, p.y, p.z)
       })
-      return positions
-    }
-    
-    // Update geometries - Line2 uses setPositions instead of setFromPoints
-    if (terminatorPointsDay.length > 0) {
-      twilightLinesRef.current.terminatorDay.geometry.setPositions(pointsToPositions(terminatorPointsDay))
-      twilightLinesRef.current.terminatorNight.geometry.setPositions(pointsToPositions(terminatorPointsNight))
-    }
-    
-    if (civilPointsDay.length > 0) {
-      twilightLinesRef.current.civilDay.geometry.setPositions(pointsToPositions(civilPointsDay))
-      twilightLinesRef.current.civilNight.geometry.setPositions(pointsToPositions(civilPointsNight))
-      twilightLinesRef.current.civilDay.computeLineDistances()
-      twilightLinesRef.current.civilNight.computeLineDistances()
+      line.geometry.setPositions(positions)
+
+      // Dashed lines need distances; the terminator is solid
+      if (elevationAngle !== 0) line.computeLineDistances()
     }
 
-    if (nauticalPointsDay.length > 0) {
-      twilightLinesRef.current.nauticalDay.geometry.setPositions(pointsToPositions(nauticalPointsDay))
-      twilightLinesRef.current.nauticalNight.geometry.setPositions(pointsToPositions(nauticalPointsNight))
-      twilightLinesRef.current.nauticalDay.computeLineDistances()
-      twilightLinesRef.current.nauticalNight.computeLineDistances()
-    }
+    const antisolarDirection = sunDirection.clone().multiplyScalar(-1)
 
-    if (astronomicalPointsDay.length > 0) {
-      twilightLinesRef.current.astronomicalDay.geometry.setPositions(pointsToPositions(astronomicalPointsDay))
-      twilightLinesRef.current.astronomicalNight.geometry.setPositions(pointsToPositions(astronomicalPointsNight))
-      twilightLinesRef.current.astronomicalDay.computeLineDistances()
-      twilightLinesRef.current.astronomicalNight.computeLineDistances()
-    }
-    
+    updateLine(lines.terminatorDay, sunDirection, 0)
+    updateLine(lines.civilDay, sunDirection, -6)
+    updateLine(lines.nauticalDay, sunDirection, -12)
+    updateLine(lines.astronomicalDay, sunDirection, -18)
+
+    updateLine(lines.terminatorNight, antisolarDirection, 0)
+    updateLine(lines.civilNight, antisolarDirection, -6)
+    updateLine(lines.nauticalNight, antisolarDirection, -12)
+    updateLine(lines.astronomicalNight, antisolarDirection, -18)
   }
 
   // Read URL parameters and set up flight data
@@ -562,7 +541,7 @@ function App() {
 
     // Load simplified Earth texture
     const earthTexture = asGreyscale(new THREE.TextureLoader().load(
-      '/earth-texture.png',
+      '/earth-texture.webp',
       () => {
         earthTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
         checkAllLoaded()
@@ -571,7 +550,7 @@ function App() {
       (error) => console.error('Error loading texture:', error)
     ))
 
-    const oceanMaskTexture = asGreyscale(new THREE.TextureLoader().load('/ocean-mask.png', () => {
+    const oceanMaskTexture = asGreyscale(new THREE.TextureLoader().load('/ocean-mask.webp', () => {
       oceanMaskTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
       oceanMaskTextureRef.current = oceanMaskTexture
     }))

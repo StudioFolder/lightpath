@@ -74,7 +74,7 @@ tests/
 public/
 ├── airports.json        # Pre-built airport database (~8,400 airports)
 ├── airlines.json        # Pre-built airline database (~1,080 airlines)
-├── earth-texture.png    # Custom Earth texture
+├── earth-texture.webp   # Custom Earth texture (lossless)
 ├── graticule-10.geojson # Latitude/longitude grid
 ├── timezones.geojson    # Timezone boundaries
 ├── fir-regions.geojson  # Flight Information Region boundaries
