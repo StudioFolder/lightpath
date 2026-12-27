@@ -15,6 +15,35 @@ const SHORT_TYPE = {
   small_airport: "small",
 };
 
+// OurAirports lists the town an airport stands in, which often isn't the city it
+// serves (Malpensa is in Ferno). These get the city's name instead; the original
+// town is kept in `alt`, so it can still be searched.
+const CITY_OVERRIDES = {
+  // Italy
+  MXP: "Milan", LIN: "Milan", BGY: "Bergamo", TRN: "Turin", VRN: "Verona", TRS: "Trieste",
+  // Rest of Europe
+  CDG: "Paris", ORY: "Paris", LYS: "Lyon", MRS: "Marseille", TLS: "Toulouse", NCE: "Nice", LIL: "Lille",
+  STN: "London", LTN: "Luton", MAN: "Manchester", BHX: "Birmingham", NCL: "Newcastle upon Tyne", LBA: "Leeds",
+  BRU: "Brussels", LEJ: "Leipzig", GRZ: "Graz", OSL: "Oslo", HEL: "Helsinki", KRK: "Kraków",
+  ATH: "Athens", OTP: "Bucharest", ZAG: "Zagreb", LJU: "Ljubljana", SKP: "Skopje", TIA: "Tirana",
+  SAW: "Istanbul", ISL: "Istanbul", ADB: "İzmir",
+  // Asia and Oceania
+  NRT: "Tokyo", NGO: "Nagoya", KUL: "Kuala Lumpur", MNL: "Manila", HAN: "Hanoi", DPS: "Denpasar",
+  PVG: "Shanghai", SHA: "Shanghai", CAN: "Guangzhou", CTU: "Chengdu", TFU: "Chengdu", MFM: "Macau",
+  VVO: "Vladivostok", SYD: "Sydney",
+  // Americas
+  EZE: "Buenos Aires", MVD: "Montevideo", SJO: "San José", SAL: "San Salvador", HNL: "Honolulu",
+};
+
+// Italian entries carry the province code, e.g. "Venezia (VE)"
+const ITALIAN_PROVINCE = /\s*\([A-Z]{2}\)$/;
+
+function cityFor(row) {
+  if (CITY_OVERRIDES[row.iata_code]) return CITY_OVERRIDES[row.iata_code];
+  if (row.iso_country === "IT") return row.municipality.replace(ITALIAN_PROVINCE, "");
+  return row.municipality;
+}
+
 // Parse a CSV line, respecting quoted fields that may contain commas
 function parseCSVLine(line) {
   const fields = [];
@@ -73,11 +102,14 @@ async function main() {
 
     typeCounts[SHORT_TYPE[row.type]]++;
 
+    const city = cityFor(row);
+
     airports.push({
       iata: row.iata_code,
       icao: row.icao_code,
       name: row.name,
-      municipality: row.municipality,
+      municipality: city,
+      ...(city !== row.municipality && { alt: row.municipality }),
       country: row.country_name,
       iso: row.iso_country,
       lat: parseFloat(row.latitude_deg),

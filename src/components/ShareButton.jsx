@@ -66,13 +66,13 @@ export default function ShareButton({
       const depTZ = getAirportTimezone(departureAirport)
       const depDT = DateTime.fromJSDate(departureTime, { zone: depTZ })
       const depDateTimeStr = depDT.toFormat('dd.MM HH:mm')
-      const depTZStr = getTimezoneAbbreviation(departureAirport)
+      const depTZStr = getTimezoneAbbreviation(departureAirport, departureTime)
 
       // Format arrival date/time in local timezone
       const arrTZ = getAirportTimezone(arrivalAirport)
       const arrDT = DateTime.fromJSDate(arrivalTime, { zone: arrTZ })
       const arrDateTimeStr = arrDT.toFormat('dd.MM HH:mm')
-      const arrTZStr = getTimezoneAbbreviation(arrivalAirport)
+      const arrTZStr = getTimezoneAbbreviation(arrivalAirport, arrivalTime)
 
       // Generate the branded share card
       const blob = await generateShareCard(globeCanvas, {
