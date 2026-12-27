@@ -320,3 +320,176 @@ export function findContacts(eclipse, samples) {
     centralDurationMs: c2 !== null && c3 !== null ? c3 - c2 : null,
   }
 }
+
+// --- Path of totality ---------------------------------------------------------
+
+/** Wrap a longitude into [−180, 180). */
+function normaliseLongitude(lon) {
+  return ((((lon + 180) % 360) + 360) % 360) - 180
+}
+
+/** Initial bearing from a to b, degrees clockwise from north. */
+function initialBearing(a, b) {
+  const p1 = a.lat * DEG, p2 = b.lat * DEG, dl = (b.lon - a.lon) * DEG
+  const y = Math.sin(dl) * Math.cos(p2)
+  const x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)
+  return (Math.atan2(y, x) / DEG + 360) % 360
+}
+
+/** Point reached from p after `km` along `bearingDeg` on a sphere of mean radius. */
+function destinationPoint(p, bearingDeg, km) {
+  const d = km / 6371, b = bearingDeg * DEG, p1 = p.lat * DEG, l1 = p.lon * DEG
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b))
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2))
+  return { lat: p2 / DEG, lon: normaliseLongitude(l2 / DEG) }
+}
+
+/**
+ * Point on the ellipsoid under the shadow axis at time `date` (ξ = x, η = y),
+ * found by Newton iteration with a finite-difference Jacobian. `guess` is the
+ * previous central point, which keeps the iteration on the right branch; with
+ * no guess the start is the analytic sea-level solution for a sphere.
+ * Returns null when the axis misses the Earth or lands on the night side.
+ */
+function centralPoint(eclipse, date, guess) {
+  const t = ephemerisHours(eclipse, date)
+  const el = evaluateElements(eclipse, t)
+  const r2 = el.x * el.x + el.y * el.y
+  if (r2 >= 0.999) return null
+  const kDeltaT = DELTA_T_HOUR_ANGLE_RATE * eclipse.deltaT
+  let lat, lon
+  if (guess) {
+    lat = guess.lat; lon = guess.lon
+  } else {
+    const z0 = Math.sqrt(1 - r2), d = el.d * DEG
+    const sinPhi = el.y * Math.cos(d) + z0 * Math.sin(d)
+    const cosH = -el.y * Math.sin(d) + z0 * Math.cos(d)
+    lat = Math.atan(Math.tan(Math.asin(sinPhi)) / FLATTENING_FACTOR ** 2) / DEG
+    lon = normaliseLongitude(Math.atan2(el.x, cosH) / DEG - el.mu + kDeltaT)
+  }
+  for (let i = 0; i < 10; i++) {
+    const f = observerCoordinates(eclipse, el, lat, lon, 0), e = 1e-5
+    const fa = observerCoordinates(eclipse, el, lat + e, lon, 0)
+    const fb = observerCoordinates(eclipse, el, lat, lon + e, 0)
+    const r1 = f.xi - el.x, rr2 = f.eta - el.y
+    const J11 = (fa.xi - f.xi) / e, J12 = (fb.xi - f.xi) / e
+    const J21 = (fa.eta - f.eta) / e, J22 = (fb.eta - f.eta) / e
+    const det = J11 * J22 - J12 * J21
+    if (Math.abs(det) < 1e-14) break
+    const dLat = (J22 * r1 - J12 * rr2) / det, dLon = (-J21 * r1 + J11 * rr2) / det
+    lat -= dLat; lon = normaliseLongitude(lon - dLon)
+    if (Math.abs(dLat) + Math.abs(dLon) < 1e-10) break
+  }
+  const f = observerCoordinates(eclipse, el, lat, lon, 0)
+  if (f.zeta <= 0 || Math.hypot(f.xi - el.x, f.eta - el.y) > 1e-7) return null
+  return { lat, lon, time: date.getTime(), zeta: f.zeta }
+}
+
+/**
+ * m − |L2| minimised over ±12 min around `centreMs` for a sea-level point:
+ * negative means the point sees the central phase at some moment. Golden
+ * section search; the minimum is unimodal that close to the central line.
+ */
+function umbraMargin(eclipse, p, centreMs) {
+  const g = ms => {
+    const c = getLocalCircumstances(eclipse, p.lat, p.lon, 0, new Date(ms))
+    return c.zeta > 0 ? c.m - Math.abs(c.L2) : 1
+  }
+  let a = centreMs - 12 * 60e3, b = centreMs + 12 * 60e3
+  const r = (Math.sqrt(5) - 1) / 2
+  let x1 = b - r * (b - a), x2 = a + r * (b - a), f1 = g(x1), f2 = g(x2)
+  while (b - a > 200) {
+    if (f1 < f2) { b = x2; x2 = x1; f2 = f1; x1 = b - r * (b - a); f1 = g(x1) }
+    else { a = x1; x1 = x2; f1 = f2; x2 = a + r * (b - a); f2 = g(x2) }
+  }
+  return Math.min(f1, f2)
+}
+
+/**
+ * Central line and limits of the path of totality (or annularity) at sea level.
+ *
+ * The central line is sampled every `stepS` seconds across the eclipse's
+ * validity window, then segments longer than `maxSegmentKm` are subdivided so
+ * the polyline stays within a few hundred metres of the true curve at the
+ * sunrise and sunset ends, where the shadow moves fastest and the path curls.
+ * At each sample the northern and southern limits are found by bisecting
+ * perpendicular to the line for the distance at which the point stops seeing
+ * the central phase. A limit is null where the umbra reaches more than
+ * `maxHalfWidthKm` sideways, which only happens at the ends where the shadow
+ * is a long ellipse; the band simply stops there.
+ *
+ * @returns {{
+ *   central: Array<{lat:number, lon:number, time:number, zeta:number}>,
+ *   north: Array<{lat:number, lon:number}|null>,
+ *   south: Array<{lat:number, lon:number}|null>
+ * }}  north[i] and south[i] belong to central[i]; time is in ms since the epoch.
+ */
+export function computePathOfTotality(eclipse, { stepS = 30, maxSegmentKm = 30, maxHalfWidthKm = 220 } = {}) {
+  const [y, mo, d] = eclipse.date.split('-').map(Number)
+  const dayStartMs = Date.UTC(y, mo - 1, d)
+  const t0Ms = dayStartMs + (eclipse.t0 - eclipse.deltaT / 3600) * 3.6e6
+  const spanMs = VALID_HOURS_FROM_T0 * 3.6e6
+
+  let central = []
+  let guess = null
+  for (let ms = t0Ms - spanMs; ms <= t0Ms + spanMs; ms += stepS * 1000) {
+    const p = centralPoint(eclipse, new Date(ms), guess)
+    if (p) { central.push(p); guess = p } else guess = null
+  }
+
+  // Subdivide long segments (down to 1 s) so the chords stay short where the
+  // shadow is fast; the limits are only as good as the line they hang off.
+  const distanceKm = (a, b) => {
+    const p1 = a.lat * DEG, p2 = b.lat * DEG, dl = (b.lon - a.lon) * DEG
+    const h = Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2
+    return 2 * 6371 * Math.asin(Math.sqrt(h))
+  }
+  for (let pass = 0; pass < 5; pass++) {
+    const refined = [central[0]]
+    let inserted = 0
+    for (let i = 1; i < central.length; i++) {
+      const a = central[i - 1], b = central[i]
+      if (distanceKm(a, b) > maxSegmentKm && b.time - a.time > 1000) {
+        const mid = centralPoint(eclipse, new Date(0.5 * (a.time + b.time)), a)
+        if (mid) { refined.push(mid); inserted++ }
+      }
+      refined.push(b)
+    }
+    central = refined
+    if (inserted === 0) break
+  }
+
+  const left = [], right = []
+  for (let i = 0; i < central.length; i++) {
+    const p = central[i]
+    const a = central[Math.max(0, i - 1)], b = central[Math.min(central.length - 1, i + 1)]
+    const heading = initialBearing(a, b)
+    for (const [side, out] of [[-90, left], [90, right]]) {
+      let lo = 0, hi = maxHalfWidthKm
+      if (umbraMargin(eclipse, destinationPoint(p, heading + side, hi), p.time) < 0) { out.push(null); continue }
+      // 16 halvings of 220 km leave ~3 m, well under the limb-profile noise.
+      for (let k = 0; k < 16; k++) {
+        const mid = 0.5 * (lo + hi)
+        if (umbraMargin(eclipse, destinationPoint(p, heading + side, mid), p.time) < 0) lo = mid; else hi = mid
+      }
+      out.push(destinationPoint(p, heading + side, 0.5 * (lo + hi)))
+    }
+  }
+
+  // Left and right are relative to the direction of travel; label them by
+  // mean latitude so callers get north and south whichever way the path runs.
+  const meanLat = line => { const pts = line.filter(Boolean); return pts.reduce((s, q) => s + q.lat, 0) / (pts.length || 1) }
+  const leftIsNorth = meanLat(left) > meanLat(right)
+  return { central, north: leftIsNorth ? left : right, south: leftIsNorth ? right : left }
+}
+
+/**
+ * The catalogue eclipse whose validity window contains `date`, or null.
+ * Cheap enough to call every frame.
+ */
+export function findActiveEclipse(date) {
+  for (const eclipse of Object.values(ECLIPSES)) {
+    if (Math.abs(ephemerisHours(eclipse, date)) <= VALID_HOURS_FROM_T0) return eclipse
+  }
+  return null
+}

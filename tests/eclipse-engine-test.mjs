@@ -7,12 +7,13 @@
  *   - the central duration (totality or annularity) for a static sea-level
  *     observer at that point matches the table within 1 s.
  * Moving-observer checks along the 2027 Aug 02 central line at 900 km/h.
+ * Path-of-totality limits against the NASA north/south limit columns.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { ECLIPSES, VALID_HOURS_FROM_T0, evaluateElements, getLocalCircumstances, findContacts } from '../src/utils/eclipseUtils.js'
+import { ECLIPSES, VALID_HOURS_FROM_T0, evaluateElements, getLocalCircumstances, findContacts, computePathOfTotality, findActiveEclipse } from '../src/utils/eclipseUtils.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const loadFixture = name => JSON.parse(fs.readFileSync(path.resolve(__dirname, 'fixtures', name), 'utf8'))
@@ -207,6 +208,78 @@ try {
 } catch (err) {
   failures++
   console.error(`  FAIL outside window: ${err.message}`)
+}
+
+// --- Path of totality vs NASA limits ------------------------------------------
+
+// Distance (km) from p to a polyline, via a local equirectangular projection.
+// beyondEnd: the nearest point is an end vertex, i.e. p lies past the end of
+// the computed line. That happens at the sunrise/sunset ends, where NASA's
+// limits curl round beyond the last central-line point, so such rows are
+// skipped rather than compared.
+function distToPolyline(p, line) {
+  const kx = 111.195 * Math.cos(toRad(p.lat)), ky = 111.195
+  const wrap = l => ((((l + 180) % 360) + 360) % 360) - 180
+  let best = Infinity, beyondEnd = false
+  const first = line.findIndex(Boolean), lastIdx = line.length - 1 - [...line].reverse().findIndex(Boolean)
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i], b = line[i + 1]
+    if (!a || !b) continue
+    const ax = wrap(a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky
+    const bx = wrap(b.lon - p.lon) * kx, by = (b.lat - p.lat) * ky
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy
+    const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0
+    const dist = Math.hypot(ax + t * dx, ay + t * dy)
+    if (dist < best) { best = dist; beyondEnd = (i === first && t === 0) || (i + 1 === lastIdx && t === 1) }
+  }
+  return { d: best, beyondEnd }
+}
+
+const LIMIT_TOLERANCE_KM = 0.5
+console.log(`\nPath of totality vs NASA limits [limit ${LIMIT_TOLERANCE_KM} km]`)
+for (const fixtureName of ['SE2027Aug02T-path.json', 'SE2027Feb06A-path.json']) {
+  const fixture = loadFixture(fixtureName)
+  const ecl = ECLIPSES[fixture.eclipse]
+  const started = performance.now()
+  const path = computePathOfTotality(ecl)
+  const elapsedMs = performance.now() - started
+  const limitErrs = [], centralErrs = []
+  let skipped = 0
+  for (const row of fixture.rows) {
+    for (const [p, line] of [[row.north, path.north], [row.south, path.south]]) {
+      if (!p) continue
+      const q = distToPolyline(p, line)
+      if (q.beyondEnd) skipped++; else limitErrs.push(q.d)
+    }
+    const qc = distToPolyline(row.central, path.central)
+    if (qc.beyondEnd) skipped++; else centralErrs.push(qc.d)
+  }
+  const mean = a => a.reduce((s, x) => s + x, 0) / a.length
+  const maxLimit = Math.max(...limitErrs), maxCentral = Math.max(...centralErrs)
+  console.log(`  ${ecl.id}: ${path.central.length} central points in ${Math.round(elapsedMs)} ms`)
+  console.log(`    limits vs NASA    max ${maxLimit.toFixed(2)} km · mean ${mean(limitErrs).toFixed(2)} km (${limitErrs.length} pts, ${skipped} past the band ends skipped)`)
+  console.log(`    central vs NASA   max ${maxCentral.toFixed(2)} km · mean ${mean(centralErrs).toFixed(2)} km (${centralErrs.length} pts)`)
+  try {
+    assert.ok(path.central.length > 100, 'central line sampled')
+    assert.ok(path.north.length === path.central.length && path.south.length === path.central.length, 'one limit pair per central point')
+    assert.ok(limitErrs.length > 0.8 * fixture.rows.length * 2, 'most limit rows compared')
+    assert.ok(maxLimit < LIMIT_TOLERANCE_KM, `limits within ${LIMIT_TOLERANCE_KM} km of NASA (max ${maxLimit.toFixed(2)} km)`)
+    assert.ok(maxCentral < LIMIT_TOLERANCE_KM, `central line within ${LIMIT_TOLERANCE_KM} km of NASA (max ${maxCentral.toFixed(2)} km)`)
+  } catch (err) {
+    failures++
+    console.error(`  FAIL ${ecl.id} path: ${err.message}`)
+  }
+}
+
+// findActiveEclipse: inside the window on the day, nothing otherwise
+try {
+  assert.equal(findActiveEclipse(new Date(Date.UTC(2027, 7, 2, 9, 0)))?.id, 'SE2027Aug02T')
+  assert.equal(findActiveEclipse(new Date(Date.UTC(2027, 1, 6, 16, 0)))?.id, 'SE2027Feb06A')
+  assert.equal(findActiveEclipse(new Date(Date.UTC(2027, 7, 2, 14, 0))), null)
+  assert.equal(findActiveEclipse(new Date(Date.UTC(2027, 7, 3, 9, 0))), null)
+} catch (err) {
+  failures++
+  console.error(`  FAIL findActiveEclipse: ${err.message}`)
 }
 
 console.log(failures === 0 ? '\nAll eclipse engine checks passed' : `\n${failures} check(s) FAILED`)

@@ -15,6 +15,7 @@ import { latLonToVector3, getFlightScale, getViewportScale } from './utils/geoUt
 import { calculateSolarDeclination, getSubsolarPoint, getSunAngle, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
 import { createAirportLabelTexture, createTransitionLabelTexture } from './utils/sceneUtils'
 import { animateValue } from './utils/animationUtils'
+import { createEclipseLayer, isEclipseLayerSupported } from './utils/eclipseLayer'
 import { lookupFlight } from './services/fr24'
 import { interpolateTimestamp, RouteCurve } from './utils/routeInterpolation'
 import FlightInputPanel from './components/FlightInputPanel'
@@ -122,6 +123,7 @@ function App() {
   const planeIconRef = useRef(null)
   const navLightsRef = useRef({ port: null, starboard: null })
   const twilightSphereRef = useRef(null)
+  const eclipseLayerRef = useRef(null)  // moon shadow + path of totality; null when unsupported
   const glowRef = useRef(null)
   const twilightLinesRef = useRef({
     terminatorDay: null,
@@ -879,6 +881,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     scene.add(twilightSphere)
     twilightSphereRef.current = twilightSphere
 
+    // Eclipse layer (shadow overlay + path band). Draws only while the time is
+    // inside a catalogue eclipse's window; skipped entirely without highp.
+    if (isEclipseLayerSupported(renderer)) {
+      const eclipseLayer = createEclipseLayer()
+      eclipseLayer.setPaperMode(isBWModeRef.current)
+      scene.add(eclipseLayer.group)
+      eclipseLayerRef.current = eclipseLayer
+    }
+
     // Create twilight boundary lines - separate for day and night sides
 
     // Helper to create a Line2 with given material properties
@@ -975,6 +986,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       // Update twilight boundary lines
       updateTwilightLines(sunDirection.normalize(), currentTime)
+
+      // Eclipse shadow and band (hidden unless an eclipse is under way)
+      if (eclipseLayerRef.current) eclipseLayerRef.current.update(currentTime, sunDirection, sunDeclination)
     }
 
     function updateSunPositionForTime(time) {
@@ -1002,6 +1016,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       // Update twilight boundary lines
       updateTwilightLines(sunDirection.normalize(), time)
+
+      // Eclipse shadow and band (hidden unless an eclipse is under way)
+      if (eclipseLayerRef.current) eclipseLayerRef.current.update(time, sunDirection, subsolarLatitude)
     }
 
     // 5. Animation loop
@@ -1360,6 +1377,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       window.removeEventListener('resize', handleResize)
       if (window.visualViewport) {
         window.visualViewport.removeEventListener('resize', handleResize)
+      }
+      if (eclipseLayerRef.current) {
+        eclipseLayerRef.current.dispose()
+        eclipseLayerRef.current = null
       }
       renderer.dispose()
       rendererRef.current = null
@@ -3985,6 +4006,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     useEffect(() => {
       // Sync isBWMode state to ref and update colors
       isBWModeRef.current = isBWMode
+      if (eclipseLayerRef.current) eclipseLayerRef.current.setPaperMode(isBWMode)
       
       // Update Safari status bar and html background
       document.documentElement.style.background = isBWMode ? BG_COLOR_BW : BG_COLOR_DARK
