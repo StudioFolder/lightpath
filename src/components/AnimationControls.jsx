@@ -27,6 +27,9 @@ export default function AnimationControls({
     ? new Date(flightData.departureTime.getTime() + animationProgress * flightData.flightDurationMs)
     : null
 
+  // animationProgress is a fraction of the flight's time; distance follows the path
+  const pathProgress = flightData?.timeToPath ? flightData.timeToPath(animationProgress) : animationProgress
+
   if (!flightResults) {
     return <div className="animation-controls" />
   }
@@ -60,8 +63,8 @@ export default function AnimationControls({
         <div className="airport-time airport-time-left">
           <span className="airport-code">
             {flightData && (callsignDisplay
-              ? `${departureCode} (${getTimezoneAbbreviation(flightData.departure)})`
-              : getTimezoneAbbreviation(flightData.departure))}
+              ? `${departureCode} (${getTimezoneAbbreviation(flightData.departure, currentTime)})`
+              : getTimezoneAbbreviation(flightData.departure, currentTime))}
           </span>
           <span className="time-value">
             {flightData && getLocalTimeAtAirport(currentTime, flightData.departure)}
@@ -95,7 +98,7 @@ export default function AnimationControls({
             )}
           </div>
           <div className="animation-distance">
-            {Math.round(flightResults.distance * animationProgress).toLocaleString()} km
+            {Math.round(flightResults.distance * pathProgress).toLocaleString()} km
           </div>
           <div className="animation-time">
             {formatFlightTime(animationProgress, flightResults)}
@@ -105,8 +108,8 @@ export default function AnimationControls({
         <div className="airport-time airport-time-right">
           <span className="airport-code">
             {flightData && (callsignDisplay
-              ? `${arrivalCode} (${getTimezoneAbbreviation(flightData.arrival)})`
-              : getTimezoneAbbreviation(flightData.arrival))}
+              ? `${arrivalCode} (${getTimezoneAbbreviation(flightData.arrival, currentTime)})`
+              : getTimezoneAbbreviation(flightData.arrival, currentTime))}
           </span>
           <span className="time-value">
             {flightData && getLocalTimeAtAirport(currentTime, flightData.arrival)}

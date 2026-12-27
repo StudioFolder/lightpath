@@ -14,6 +14,7 @@ Lightpath calculates the flight trajectory between any two airports and visualiz
 - **Real flight trajectories** — Look up any flight by callsign to trace its actual route using historical flight data
 - **Solar illumination mapping** — Color-codes flight segments by daylight, twilight (civil/nautical/astronomical), and darkness
 - **Time animation** — Watch flights move through changing light as Earth rotates
+- **Moon visibility** — See when the moon is in view, from which side of the aircraft, and in which phase
 - **Astronomical accuracy** — Uses NOAA equations for solar declination and Jean Meeus algorithms for solar position
 
 ---
@@ -34,8 +35,8 @@ Lightpath calculates the flight trajectory between any two airports and visualiz
 - Two search modes: airport-to-airport routing (Great Circle Routes) and flight number lookup
 - Animated flight playback with sun position sync
 - Color and black-and-white visualization modes
-- Shareable flight URLs
-- Optional overlays: airport dots, graticule, timezone boundaries, FIR boundaries, twilight lines
+- Shareable flight URLs that open the same flight in any timezone
+- Optional overlays: airport dots, graticule, timezone boundaries, FIR boundaries, twilight lines, moon visibility
 
 ---
 
@@ -48,24 +49,31 @@ src/
 │   ├── AirportSearchInput.jsx
 │   ├── FlightInputPanel.jsx
 │   ├── AnimationControls.jsx
+│   ├── MoonStat.jsx
 │   └── ShareButton.jsx
 ├── services/
 │   └── fr24.js          # FlightRadar24 API client
 └── utils/
     ├── geoUtils.js      # Coordinate conversion + flight scaling
-    ├── solarUtils.js    # Solar position calculations
+    ├── solarUtils.js    # Solar position + moon visibility calculations
     ├── sceneUtils.js    # Label texture generation
     ├── animationUtils.js # Fade animations
-    ├── routeInterpolation.js # Timestamp interpolation along arc-length
+    ├── routeInterpolation.js # Real flight paths and timing
+    ├── flightUrl.js     # Shareable links
     ├── captureUtils.js  # Screenshot capture for share cards
     ├── cardGenerator.js # Share card image generation
     └── shareUtils.js    # Web Share API wrapper
 
 scripts/
-└── build-airports.js    # OurAirports CSV → airports.json
+├── build-airports.js    # OurAirports CSV → airports.json
+└── build-airlines.js    # iata-utils CSV → airlines.json
+
+tests/
+└── flight-timing-test.mjs # Links, flight timing, moon visibility
 
 public/
 ├── airports.json        # Pre-built airport database (~8,400 airports)
+├── airlines.json        # Pre-built airline database (~1,080 airlines)
 ├── earth-texture.png    # Custom Earth texture
 ├── graticule-10.geojson # Latitude/longitude grid
 ├── timezones.geojson    # Timezone boundaries
@@ -84,6 +92,11 @@ npm run dev
 Build for production:
 ```bash
 npm run build
+```
+
+Run the timing checks:
+```bash
+node tests/flight-timing-test.mjs
 ```
 
 ---

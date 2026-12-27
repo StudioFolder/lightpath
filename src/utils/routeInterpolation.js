@@ -95,3 +95,63 @@ export function interpolateTimestamp(controlPoints, fraction, arcLengthFractions
   const ms1 = new Date(controlPoints[i + 1].timestamp).getTime();
   return new Date(ms0 + t * (ms1 - ms0));
 }
+
+/**
+ * Inverse of interpolateTimestamp: build a function that maps a fraction of the
+ * flight's duration (0–1) to the arc-length fraction the aircraft has reached.
+ *
+ * The playback clock runs evenly, but the aircraft doesn't: it covers less
+ * ground per minute while climbing and descending. Everything drawn along the
+ * path (plane, progress tube, labels) goes through this function, so it agrees
+ * with the clock and with the path colours.
+ *
+ * @param {Array} controlPoints      - Array of { lat, lon, timestamp }, in time order
+ * @param {Array} arcLengthFractions - Per-control-point arc-length fractions
+ * @returns {(timeFraction: number) => number}
+ */
+export function createTimeToPath(controlPoints, arcLengthFractions) {
+  const ms = controlPoints.map(cp => new Date(cp.timestamp).getTime());
+  const start = ms[0];
+  const span = ms[ms.length - 1] - start;
+  if (!(span > 0)) return (timeFraction) => timeFraction;
+
+  const timeFractions = ms.map(t => (t - start) / span);
+
+  return (timeFraction) => {
+    if (timeFraction <= 0) return 0;
+    if (timeFraction >= 1) return 1;
+
+    let i = 0;
+    while (i < timeFractions.length - 2 && timeFraction > timeFractions[i + 1]) i++;
+
+    const segSpan = timeFractions[i + 1] - timeFractions[i];
+    const t = segSpan > 0 ? (timeFraction - timeFractions[i]) / segSpan : 1;
+    return arcLengthFractions[i] + t * (arcLengthFractions[i + 1] - arcLengthFractions[i]);
+  };
+}
+
+/**
+ * Trim FR24 events to the time in the air and count offsets from take-off.
+ *
+ * FR24 counts from the first event, usually leaving the gate, while the
+ * departure time we get from the API is the take-off. Without this the whole
+ * flight runs late by the length of the taxi-out.
+ *
+ * Falls back to the first or last event when take-off or landing is missing.
+ *
+ * @param {Array<{ type: string, offsetMs: number }>} events
+ * @param {number} totalDurationMs
+ * @returns {{ events: Array, totalDurationMs: number }}
+ */
+export function trimToAirborne(events, totalDurationMs) {
+  const start = events.find(e => e.type === 'takeoff')?.offsetMs ?? events[0]?.offsetMs ?? 0;
+  const end = events.filter(e => e.type === 'landed').pop()?.offsetMs ?? totalDurationMs;
+  if (!(end > start)) return { events, totalDurationMs };
+
+  return {
+    events: events
+      .filter(e => e.offsetMs >= start && e.offsetMs <= end)
+      .map(e => ({ ...e, offsetMs: e.offsetMs - start })),
+    totalDurationMs: end - start,
+  };
+}

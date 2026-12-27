@@ -154,11 +154,18 @@ function computeHeading(lat1, lon1, lat2, lon2) {
 // (roughly the midpoint of the altitude, bearing and horizon fades).
 const WINDOW_VISIBLE_THRESHOLD = 0.5
 
+// Below this lit fraction (about a day either side of new moon) the moon can't
+// be seen with the naked eye, however well placed it is.
+const MIN_VISIBLE_ILLUMINATION = 0.01
+
 /**
  * Compute moon visibility summary for a flight path.
  * Pre-computes window-visible time, phase, illumination, and per-point visibility/side.
+ * Window-visible time is 0 around new moon; the per-point data stays geometric.
  *
- * @param {Array} flightPoints - Array of {lat, lon, time} midpoint samples along the flight path
+ * @param {Array} flightPoints - Array of {lat, lon, time, durationMs?} midpoint samples along the
+ *   flight path. durationMs is the time each sample stands for; when omitted, samples are
+ *   taken as evenly spread over the flight.
  * @param {number} departureMs - Departure time in milliseconds
  * @param {number} totalDurationMs - Total flight duration in milliseconds
  * @returns {{ windowVisibleMs: number, phase: number, illumination: number, phaseName: string, perPoint: Array } | null}
@@ -173,9 +180,10 @@ export function computeMoonSummary(flightPoints, departureMs, totalDurationMs) {
   const phase = moonIllum.phase
   const illumination = moonIllum.fraction
   const phaseName = getMoonPhaseName(phase)
+  const isLit = illumination >= MIN_VISIBLE_ILLUMINATION
 
   // Walk flight points and accumulate window-visible time + per-point data.
-  // Points are n midpoint samples, so each one represents totalDurationMs / n.
+  // Without a durationMs of their own, each of the n samples stands for totalDurationMs / n.
   let windowVisibleMs = 0
   let everAboveHorizon = false
   const msPerPoint = totalDurationMs / flightPoints.length
@@ -252,8 +260,8 @@ export function computeMoonSummary(flightPoints, departureMs, totalDurationMs) {
     const horizonFade = Math.max(0, Math.min(1, (altitudeDeg - HORIZON_DIP_DEG) / HORIZON_FADE_DEG))
     const viewability = altitudeViewability * bearingViewability * horizonFade
 
-    if (viewability >= WINDOW_VISIBLE_THRESHOLD) {
-      windowVisibleMs += msPerPoint
+    if (isLit && viewability >= WINDOW_VISIBLE_THRESHOLD) {
+      windowVisibleMs += point.durationMs ?? msPerPoint
     }
 
     // Calculate brightness based on moon illumination and sky darkness

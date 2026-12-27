@@ -16,7 +16,8 @@ import { calculateSolarDeclination, getSubsolarPoint, getSunAngle, isPointInDayl
 import { createAirportLabelTexture, createTransitionLabelTexture } from './utils/sceneUtils'
 import { animateValue } from './utils/animationUtils'
 import { lookupFlight } from './services/fr24'
-import { interpolateTimestamp, RouteCurve } from './utils/routeInterpolation'
+import { interpolateTimestamp, createTimeToPath, trimToAirborne, RouteCurve } from './utils/routeInterpolation'
+import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
 import ShareButton from './components/ShareButton'
 import AnimationControls from './components/AnimationControls'
@@ -335,9 +336,8 @@ function App() {
     if (isRouteMode) {
       const [from, to] = segment.split('-')
       if (!airports[from] || !airports[to]) return
-      if (!params.date || !params.time) return
-      const dateTime = `${params.date}T${params.time.slice(0, 2)}:${params.time.slice(2, 4)}:00`
-      const flightDateTime = new Date(dateTime)
+      const flightDateTime = parseUrlDeparture(params.date, params.time)
+      if (!flightDateTime) return
       setDepartureCode(from)
       setDepartureAirport(airports[from])
       setArrivalCode(to)
@@ -350,11 +350,9 @@ function App() {
       setSearchMode('callsign')
       setCallsignInput(flightNumber)
 
-      // If date/time provided, parse them
-      if (params.date && params.time) {
-        const dateTime = `${params.date}T${params.time.slice(0, 2)}:${params.time.slice(2, 4)}:00Z`
-        setDepartureTime(new Date(dateTime))
-      }
+      // If a valid date/time is provided, use it
+      const urlDeparture = parseUrlDeparture(params.date, params.time, { assumeUtc: true })
+      if (urlDeparture) setDepartureTime(urlDeparture)
 
       // Auto-trigger lookup
       lookupFlight(flightNumber).then(result => {
@@ -364,8 +362,8 @@ function App() {
         }
         setCallsignSearchResult(result)
 
-        // If no date/time in URL, use typical departure time
-        if (!params.date || !params.time) {
+        // If no valid date/time in URL, use typical departure time
+        if (!urlDeparture) {
           if (result.typicalDepartureTimeUtc) {
             const [hh, mm] = result.typicalDepartureTimeUtc.split(':').map(Number)
             const now = new Date()
@@ -463,6 +461,7 @@ function App() {
         airportMap[a.iata] = {
           name: a.name,
           city: a.municipality,
+          alt: a.alt,
           country: a.country,
           iso: a.iso,
           icao: a.icao,
@@ -1055,9 +1054,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         updateSunPosition()
       }
 
+      // How far along the path the plane is. animationProgressRef is a fraction of
+      // the flight's *time*; on flight-mode routes the two differ (see createTimeToPath).
+      const pathProgress = flightDataRef.current?.timeToPath
+        ? flightDataRef.current.timeToPath(animationProgressRef.current)
+        : animationProgressRef.current
+
       // Update flight path progress visualization
       if (hasFlightPathRef.current && flightLineRef.current && flightLineRef.current.userData.routeCurve) {
-        const progress = animationProgressRef.current
+        const progress = pathProgress
         const curve = flightLineRef.current.userData.routeCurve
 
         // Reveal progress tube via drawRange
@@ -1136,7 +1141,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       // Update plane icon position and rotation
       if (hasFlightPathRef.current && flightLineRef.current && planeIconRef.current) {
-        const progress = animationProgressRef.current
+        const progress = pathProgress
         const curve = flightLineRef.current.userData.routeCurve
         
         if (curve && progress > 0 && progress < 1) {
@@ -1260,7 +1265,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
               const lat = Math.asin(position.y / posLen) * 180 / Math.PI
               const lon = Math.atan2(position.z, -position.x) * 180 / Math.PI - 180
               const { departureTime: depTime, flightDurationMs: durMs } = flightDataRef.current
-              const flightTime = new Date(depTime.getTime() + progress * durMs)
+              const flightTime = new Date(depTime.getTime() + animationProgressRef.current * durMs)
               const sunAngle = getSunAngle(lat, lon, flightTime)
 
               // Fade in during astronomical twilight (102-108°), full in darkness (>108°)
@@ -3009,12 +3014,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
           try {
             const tz = tzlookup(lat, lon)
-            const now = new Date()
+            // Offsets depend on the date (DST), so use the flight's when there is one
+            const flight = hasFlightPathRef.current ? flightDataRef.current : null
+            const offsetDate = flight
+              ? new Date(flight.departureTime.getTime() + animationProgressRef.current * flight.flightDurationMs)
+              : new Date()
             const formatter = new Intl.DateTimeFormat('en-US', {
               timeZone: tz,
               timeZoneName: 'shortOffset'
             })
-            const parts = formatter.formatToParts(now)
+            const parts = formatter.formatToParts(offsetDate)
             const offsetPart = parts.find(p => p.type === 'timeZoneName')
             const offset = offsetPart ? offsetPart.value : ''
 
@@ -3272,6 +3281,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
           return
         }
+
+        // Leave browser shortcuts (Cmd+F, Ctrl+L, ...) alone
+        if (e.metaKey || e.ctrlKey || e.altKey) return
         
         // Only respond to spacebar when there's a flight
         if (e.code === 'Space' && hasFlightPathRef.current) {
@@ -3611,9 +3623,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       autoRotateRef.current = false
 
       // Update URL with flight parameters
-      const dateStr = departureTime.toISOString().split('T')[0] // Format: 2026-01-15
-      const timeStr = departureTime.toTimeString().slice(0, 5).replace(':', '') // Format: 1430
-      navigate(`/flight/${departureCode}-${arrivalCode}/${dateStr}/${timeStr}`, { replace: true })
+      navigate(buildRoutePath(departureCode, arrivalCode, departureTime), { replace: true })
 
     }
 
@@ -3652,12 +3662,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (!callsignSearchResult) return
 
       try {
-        const { summary, events, totalDurationMs } = callsignSearchResult
+        const { summary } = callsignSearchResult
 
-        if (!events?.length) {
+        if (!callsignSearchResult.events?.length) {
           setCallsignError('No flight events found for this flight.')
           return
         }
+
+        // Take-off to landing only, with offsets counted from take-off
+        const { events, totalDurationMs } = trimToAirborne(callsignSearchResult.events, callsignSearchResult.totalDurationMs)
 
         // Look up airports by ICAO
         const departureAirportObj = airportsIcao?.[summary.orig_icao] ?? null
@@ -3694,12 +3707,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         }
 
         // Add airport endpoints
-        const firstOffset = events[0]?.offsetMs ?? 0
-        const lastOffset = events[events.length - 1]?.offsetMs ?? totalDurationMs
         const controlPoints = [
-          { lat: departureAirportObj.lat, lon: departureAirportObj.lon, timestamp: new Date(baseTime + firstOffset).toISOString() },
+          { lat: departureAirportObj.lat, lon: departureAirportObj.lon, timestamp: new Date(baseTime).toISOString() },
           ...controlPointsWithTime,
-          { lat: arrivalAirportObj.lat, lon: arrivalAirportObj.lon, timestamp: new Date(baseTime + lastOffset).toISOString() },
+          { lat: arrivalAirportObj.lat, lon: arrivalAirportObj.lon, timestamp: new Date(baseTime + totalDurationMs).toISOString() },
         ]
 
         // Filter out near-duplicate control points to prevent CatmullRom loops.
@@ -3741,7 +3752,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
         // Sample daylight along the route using user-chosen date + offsets
         const numSamples = 2000
-        let daylightSegments = 0
+        let daylightMs = 0
         const cpVecs = callsignControlPointsRef.current.map(cp => latLonToVector3(cp.lat, cp.lon, 2.01))
         const catmullCurve = new RouteCurve(cpVecs, ROUTE_CURVE_TENSION)
 
@@ -3773,19 +3784,23 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           prevLon = sLon
         }
 
+        // Samples are evenly spaced along the path, not in time, so each one carries
+        // the time the plane spends in it
         const flightPoints = []
         for (let i = 0; i < numSamples; i++) {
           const fraction = (i + 0.5) / numSamples
+          const sampleMs = interpolateTimestamp(filteredControlPoints, (i + 1) / numSamples, arcLengthFractions)
+            - interpolateTimestamp(filteredControlPoints, i / numSamples, arcLengthFractions)
           const pt = catmullCurve.getPointAt(fraction)
           pt.normalize().multiplyScalar(2.01)
           const lat = Math.asin(pt.y / 2.01) * 180 / Math.PI
           const lon = Math.atan2(pt.z, -pt.x) * 180 / Math.PI - 180
           const timeAtPoint = interpolateTimestamp(filteredControlPoints, fraction, arcLengthFractions)
-          flightPoints.push({ lat, lon, time: timeAtPoint })
-          if (isPointInDaylight(lat, lon, timeAtPoint)) daylightSegments++
+          flightPoints.push({ lat, lon, time: timeAtPoint, durationMs: sampleMs })
+          if (isPointInDaylight(lat, lon, timeAtPoint)) daylightMs += sampleMs
         }
 
-        const daylightTotalMins = Math.round((daylightSegments / numSamples) * totalFlightMins)
+        const daylightTotalMins = Math.min(totalFlightMins, Math.round(daylightMs / 60_000))
         const darknessTotalMins = totalFlightMins - daylightTotalMins
 
         // Compute moon visibility
@@ -3814,6 +3829,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           arrival: arrivalAirportObj,
           departureTime: departureTime,
           flightDurationMs: durationMs,
+          timeToPath: createTimeToPath(filteredControlPoints, arcLengthFractions),
         }
 
         setAnimationProgress(0)
@@ -3854,9 +3870,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       return dt.toFormat('HH:mm')
     }
     
-    const getTimezoneAbbreviation = (airport) => {
+    // The abbreviation depends on the date (DST), so pass the time being shown
+    const getTimezoneAbbreviation = (airport, date) => {
       const timezone = getAirportTimezone(airport)
-      const dt = DateTime.now().setZone(timezone)
+      const dt = DateTime.fromJSDate(date, { zone: timezone })
       return dt.toFormat('ZZZZ') // Returns abbreviation like "PST", "CET"
     }
 
@@ -3892,8 +3909,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         else if (code.startsWith(upperQuery)) {
           codeStartMatches.push({ code, ...airport })
         }
-        // City name contains query (e.g., "York" matches "New York")
-        else if (airport.city.toUpperCase().includes(upperQuery)) {
+        // City name contains query (e.g., "York" matches "New York"), or the
+        // town the airport is actually in does (e.g., "Ferno" matches MXP)
+        else if (airport.city.toUpperCase().includes(upperQuery) || airport.alt?.toUpperCase().includes(upperQuery)) {
           cityMatches.push({ code, ...airport })
         }
         // Airport name contains query (e.g., "Milan" matches "Milan Malpensa Airport")

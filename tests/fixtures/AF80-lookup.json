@@ -1,0 +1,22 @@
+{
+  "summary": { "flight": "AF80", "orig_icao": "LFPG", "dest_icao": "KSFO", "dest_icao_actual": "KSFO", "type": "B77W", "reg": "F-GSQE", "callsign": "AFR80E" },
+  "events": [
+    { "type": "gate_departure", "lat": null, "lon": null, "offsetMs": 0, "details": {} },
+    { "type": "takeoff", "lat": null, "lon": null, "offsetMs": 2529000, "details": {} },
+    { "type": "airspace_transition", "lat": 49.88113, "lon": 2.29744, "offsetMs": 3121000, "details": {} },
+    { "type": "airspace_transition", "lat": 50.7804, "lon": 1.46667, "offsetMs": 3625000, "details": {} },
+    { "type": "cruising", "lat": 50.80274, "lon": 1.43921, "offsetMs": 3733000, "details": {} },
+    { "type": "airspace_transition", "lat": 55.00002, "lon": -1.937, "offsetMs": 5723000, "details": {} },
+    { "type": "airspace_transition", "lat": 61, "lon": -4.01031, "offsetMs": 8143000, "details": {} },
+    { "type": "airspace_transition", "lat": 69.99892, "lon": -20.00521, "offsetMs": 12844000, "details": {} },
+    { "type": "airspace_transition", "lat": 51.92907, "lon": -117.54177, "offsetMs": 33768000, "details": {} },
+    { "type": "airspace_transition", "lat": 49.00002, "lon": -119.579, "offsetMs": 35480000, "details": {} },
+    { "type": "airspace_transition", "lat": 41.2128, "lon": -121.9886, "offsetMs": 39596000, "details": {} },
+    { "type": "descent", "lat": 39.46117, "lon": -122.75494, "offsetMs": 40680000, "details": {} },
+    { "type": "airspace_transition", "lat": 38.25267, "lon": -122.70695, "offsetMs": 42160000, "details": {} },
+    { "type": "landed", "lat": null, "lon": null, "offsetMs": 43405000, "details": {} },
+    { "type": "gate_arrival", "lat": null, "lon": null, "offsetMs": 43914000, "details": {} }
+  ],
+  "totalDurationMs": 43914000,
+  "typicalDepartureTimeUtc": "09:53"
+}
