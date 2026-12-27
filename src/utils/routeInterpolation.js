@@ -5,7 +5,7 @@ import * as THREE from 'three'
  *
  * Centripetal parameterisation cannot form loops or cusps between control
  * points, however unevenly they are spaced (uniform Catmull-Rom can, which
- * showed up as heading flips on FR24 routes with closely spaced events).
+ * showed up as heading flips on FR24 routes with closely spaced points).
  * `tension` scales the tangents: 1 matches THREE.CatmullRomCurve3's
  * 'centripetal' mode, lower values keep segments straighter between
  * waypoints and concentrate the turning near them.
@@ -127,31 +127,5 @@ export function createTimeToPath(controlPoints, arcLengthFractions) {
     const segSpan = timeFractions[i + 1] - timeFractions[i];
     const t = segSpan > 0 ? (timeFraction - timeFractions[i]) / segSpan : 1;
     return arcLengthFractions[i] + t * (arcLengthFractions[i + 1] - arcLengthFractions[i]);
-  };
-}
-
-/**
- * Trim FR24 events to the time in the air and count offsets from take-off.
- *
- * FR24 counts from the first event, usually leaving the gate, while the
- * departure time we get from the API is the take-off. Without this the whole
- * flight runs late by the length of the taxi-out.
- *
- * Falls back to the first or last event when take-off or landing is missing.
- *
- * @param {Array<{ type: string, offsetMs: number }>} events
- * @param {number} totalDurationMs
- * @returns {{ events: Array, totalDurationMs: number }}
- */
-export function trimToAirborne(events, totalDurationMs) {
-  const start = events.find(e => e.type === 'takeoff')?.offsetMs ?? events[0]?.offsetMs ?? 0;
-  const end = events.filter(e => e.type === 'landed').pop()?.offsetMs ?? totalDurationMs;
-  if (!(end > start)) return { events, totalDurationMs };
-
-  return {
-    events: events
-      .filter(e => e.offsetMs >= start && e.offsetMs <= end)
-      .map(e => ({ ...e, offsetMs: e.offsetMs - start })),
-    totalDurationMs: end - start,
   };
 }

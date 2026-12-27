@@ -2,18 +2,17 @@
  * Shared links, flight-mode timing and moon stat. Run with:
  *   node tests/flight-timing-test.mjs
  *
- * The AF80 fixture is a real /api/flight-lookup response (December 2026).
+ * The flight and its track are invented. Don't add real FR24 responses to the
+ * repo: their terms forbid sharing raw data or keeping it beyond 30 days.
  */
-import fs from 'node:fs'
-import path from 'node:path'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildRoutePath, parseUrlDeparture } from '../src/utils/flightUrl.js'
-import { createTimeToPath, interpolateTimestamp, trimToAirborne } from '../src/utils/routeInterpolation.js'
+import { createTimeToPath, interpolateTimestamp } from '../src/utils/routeInterpolation.js'
 import { computeMoonSummary } from '../src/utils/solarUtils.js'
+import { trackToPath } from '../api/_track.js'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const MIN = 60_000
 let failures = 0
 const check = (name, fn) => {
@@ -61,35 +60,99 @@ check('invalid dates and times are rejected', () => {
   }
 })
 
-console.log('Flight-mode timing (AF80)')
-const lookup = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/AF80-lookup.json'), 'utf8'))
-const { events, totalDurationMs } = trimToAirborne(lookup.events, lookup.totalDurationMs)
-check('the flight starts at take-off and ends at landing', () => {
-  assert.equal(events[0].type, 'takeoff')
-  assert.equal(events[0].offsetMs, 0)
-  assert.equal(events.at(-1).type, 'landed')
-  assert.equal(events.at(-1).offsetMs, totalDurationMs)
-  assert.equal(totalDurationMs, 43405000 - 2529000)
-})
-check('without take-off and landing events nothing is trimmed', () => {
-  const bare = lookup.events.filter(e => e.type !== 'takeoff' && e.type !== 'landed')
-  const result = trimToAirborne(bare, lookup.totalDurationMs)
-  assert.equal(result.totalDurationMs, lookup.totalDurationMs)
-  assert.equal(result.events.length, bare.length)
-})
-
-// Control points with plain great-circle distances: enough to test the clock
+console.log('Flight-mode timing')
 const km = (a, b) => {
   const r = Math.PI / 180
   const h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2
   return 2 * 6371 * Math.asin(Math.sqrt(h))
 }
-const departure = Date.UTC(2026, 11, 27, 9, 53)
-const points = [
-  { lat: 49.0097, lon: 2.5479, offsetMs: 0 },
-  ...events.filter(e => e.lat != null),
-  { lat: 37.6189, lon: -122.375, offsetMs: totalDurationMs },
-].map(p => ({ lat: p.lat, lon: p.lon, timestamp: new Date(departure + p.offsetMs).toISOString() }))
+// An invented flight from 48N 2E to 38N 122W by way of Greenland: 20 minutes of
+// taxiing, slow climb and descent, one point a minute, an hour out of coverage and,
+// on request, three laps of a holding loop before landing
+const departure = Date.UTC(2027, 0, 15, 9, 0)
+const TAXI = 20, AIR = 660
+const LEG_ENDS = [{ lat: 48, lon: 2 }, { lat: 38, lon: -122 }]
+const LEGS = [[0, 48, 2], [30, 50, 0], [240, 68, -30], [480, 60, -100], [630, 40, -121], [660, 38, -122]]
+const positionAt = (min) => {
+  const i = Math.max(0, LEGS.findIndex(([m], j) => j > 0 && min <= m) - 1)
+  const [m0, lat0, lon0] = LEGS[i], [m1, lat1, lon1] = LEGS[i + 1]
+  const t = (min - m0) / (m1 - m0)
+  return { lat: lat0 + t * (lat1 - lat0), lon: lon0 + t * (lon1 - lon0) }
+}
+const iso = (min) => new Date(departure + min * MIN).toISOString().replace('.000Z', 'Z')
+const recordTrack = (hold = 0) => {
+  const points = []
+  for (let min = -TAXI; min <= AIR + 5; min++) {
+    if (min > 300 && min < 360) continue
+    const airborne = min >= 0 && min <= AIR
+    points.push({ timestamp: iso(min + (min > 640 ? hold : 0)), ...positionAt(Math.min(Math.max(min, 0), AIR)), alt: airborne ? 1000 + min : 0 })
+    if (min === 640) {
+      const { lat, lon } = positionAt(640)
+      for (let h = 0.5; h < hold; h += 0.5) {
+        const a = h / 6 * 2 * Math.PI // one lap in 6 minutes, 0.3 degrees wide
+        points.push({ timestamp: iso(640 + h), lat: lat - 0.15 * Math.sin(a), lon: lon + 0.15 * (1 - Math.cos(a)), alt: 3000 })
+      }
+    }
+  }
+  return points
+}
+const track = recordTrack()
+const { path: route, totalDurationMs } = trackToPath(track, iso(0), iso(AIR))
+
+check('the flight starts at take-off and ends at landing', () => {
+  assert.equal(route[0].offsetMs, 0)
+  assert.equal(route.at(-1).offsetMs, AIR * MIN)
+  assert.equal(totalDurationMs, AIR * MIN)
+  assert.ok(km(route[0], LEG_ENDS[0]) < 1 && km(route.at(-1), LEG_ENDS[1]) < 1)
+})
+check('without take-off and landing times the recorded track stands in', () => {
+  const bare = trackToPath(track, null, null)
+  assert.equal(bare.path[0].offsetMs, 0)
+  assert.equal(bare.totalDurationMs, (AIR + 5) * MIN)
+})
+check('the plane is close to its recorded position throughout', () => {
+  const errors = track.filter(p => p.alt > 0).map(p => {
+    const ms = Date.parse(p.timestamp) - departure
+    const i = Math.max(1, route.findIndex(r => r.offsetMs >= ms))
+    const a = route[i - 1], b = route[i], t = (ms - a.offsetMs) / (b.offsetMs - a.offsetMs)
+    const angle = km(a, b) / 6371, r = Math.PI / 180
+    const xyz = q => [Math.cos(q.lat * r) * Math.cos(q.lon * r), Math.cos(q.lat * r) * Math.sin(q.lon * r), Math.sin(q.lat * r)]
+    const [x, y, z] = xyz(a).map((v, k) => (Math.sin((1 - t) * angle) * v + Math.sin(t * angle) * xyz(b)[k]) / Math.sin(angle))
+    return km(p, { lat: Math.asin(Math.min(1, z)) / r, lon: Math.atan2(y, x) / r })
+  })
+  const mean = errors.reduce((sum, e) => sum + e, 0) / errors.length
+  console.log(`        ${track.length} points down to ${route.length}, mean error ${mean.toFixed(0)} km, worst ${Math.max(...errors).toFixed(0)} km`)
+  assert.ok(mean < 50)
+})
+check('time only moves forwards and the points are evenly spaced', () => {
+  const steps = route.slice(1).map((p, i) => km(route[i], p))
+  assert.ok(Math.max(...steps) / Math.min(...steps) < 1.1)
+  for (let i = 1; i < route.length; i++) assert.ok(route[i].offsetMs > route[i - 1].offsetMs)
+})
+check('holding loops don\'t spin the plane, but their time counts', () => {
+  const HOLD = 18
+  const held = trackToPath(recordTrack(HOLD), iso(0), iso(AIR + HOLD))
+  const heading = (a, b) => Math.atan2((b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180), b.lat - a.lat) * 180 / Math.PI
+  const turning = ({ path: p }) => p.slice(2).reduce((sum, _, i) => {
+    const turn = heading(p[i + 1], p[i + 2]) - heading(p[i], p[i + 1])
+    return sum + Math.abs((turn + 540) % 360 - 180)
+  }, 0)
+  assert.equal(held.totalDurationMs, (AIR + HOLD) * MIN)
+  assert.ok(Math.abs(turning(held) - turning({ path: route })) < 20, `${turning(held).toFixed(0)}° against ${turning({ path: route }).toFixed(0)}°`)
+})
+check('short flights get fewer points than long ones', () => {
+  const short = track.filter(p => p.alt > 0).slice(0, 60)
+  assert.equal(trackToPath(short, null, null).path.length, 13)
+  assert.ok(route.length > 25)
+})
+check('tracks that are empty or have broken points give no path, not a crash', () => {
+  assert.deepEqual(trackToPath([], iso(0), iso(AIR)).path, [])
+  assert.deepEqual(trackToPath([track[30]], null, null).path, [])
+  assert.equal(trackToPath([{ timestamp: 'x', lat: null, lon: 1 }, ...track], iso(0), iso(AIR)).path.length, route.length)
+})
+
+// Control points with plain great-circle distances: enough to test the clock
+const points = route.map(p => ({ lat: p.lat, lon: p.lon, timestamp: new Date(departure + p.offsetMs).toISOString() }))
 const cumulative = points.map((_, i) => points.slice(1, i + 1).reduce((sum, p, j) => sum + km(points[j], p), 0))
 const fractions = cumulative.map(d => d / cumulative.at(-1))
 const timeToPath = createTimeToPath(points, fractions)
@@ -118,7 +181,7 @@ check('two events at the same moment don\'t break the clock', () => {
 
 console.log('Moon stat')
 // Great-circle flight at the app's 750 km/h
-const fly = (from, to, departureUtc, count = 500) => {
+const flyDirect = (from, to, departureUtc, count = 500) => {
   const r = Math.PI / 180
   const start = Date.parse(departureUtc)
   const distance = km(from, to), angle = distance / 6371, dur = distance / 750 * 60 * MIN
@@ -134,13 +197,13 @@ const fly = (from, to, departureUtc, count = 500) => {
 const MXP = { lat: 45.6306, lon: 8.7281 }, JFK = { lat: 40.6394, lon: -73.7793 }
 const LHR = { lat: 51.4707, lon: -0.4599 }, SIN = { lat: 1.3502, lon: 103.994 }
 check('a new moon is never counted as visible', () => {
-  const m = fly(MXP, JFK, '2027-08-02T07:00:00Z') // day of the total solar eclipse; v1.0.5 said 3h 6m
+  const m = flyDirect(MXP, JFK, '2027-08-02T07:00:00Z') // day of the total solar eclipse; v1.0.5 said 3h 6m
   assert.ok(m.illumination < 0.01)
   assert.equal(m.windowVisibleMs, 0)
   assert.ok(m.perPoint.some(p => p.viewability >= 0.5), 'the moon line keeps its geometry')
 })
 check('a full moon still counts', () => {
-  const m = fly(LHR, SIN, '2026-08-28T20:00:00Z')
+  const m = flyDirect(LHR, SIN, '2026-08-28T20:00:00Z')
   console.log(`        LHR–SIN, ${m.phaseName}: ${(m.windowVisibleMs / MIN / 60).toFixed(1)} h`)
   assert.ok(m.windowVisibleMs > 3 * 60 * MIN)
 })

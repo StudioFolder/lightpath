@@ -1,4 +1,5 @@
 import { Redis } from '@upstash/redis';
+import { trackToPath } from './_track.js';
 
 const FR24_BASE = 'https://fr24api.flightradar24.com/api';
 
@@ -12,8 +13,16 @@ const NOT_FOUND_TTL_S = 6 * 60 * 60;       // 6 hours
 
 const IP_LIMIT_PER_HOUR = 20;
 const IP_WINDOW_S       = 60 * 60;
-const FR24_DAILY_CAP    = Number.parseInt(process.env.FR24_DAILY_CAP, 10) || 200;
 const DAY_WINDOW_S      = 24 * 60 * 60;
+
+// FR24 charges per record returned: 2 credits per flight summary, 40 per track.
+// The limit is per UTC day. 31 days at the default stay under the 333,000 monthly
+// credits of the Essential plan; on Explorer (30,000) set it to about 900.
+const FR24_DAILY_CREDITS = Number.parseInt(process.env.FR24_DAILY_CREDITS, 10) || 10_000;
+const SUMMARY_CREDITS    = 2;
+const TRACK_CREDITS      = 40;
+const SUMMARY_LIMIT      = 2;
+const LOOKUP_CREDITS     = SUMMARY_LIMIT * SUMMARY_CREDITS + TRACK_CREDITS;
 
 const redis = process.env.KV_REST_API_URL
   ? new Redis({
@@ -56,21 +65,37 @@ async function bump(key, windowS) {
   return count;
 }
 
-// Returns true when the caller may hit FR24. Only called for uncached lookups.
+// Set the most a lookup can cost aside before calling FR24, so simultaneous
+// lookups can't overshoot the daily limit. Only called for uncached lookups.
+// Returns null when the caller may not hit FR24, otherwise a function that
+// replaces the reserved amount with what was really spent.
 // If Redis is unavailable the limits are skipped rather than failing the lookup.
-async function allowUncachedLookup(ip) {
-  if (!redis) return true;
+async function reserveCredits(ip) {
+  const unlimited = async () => {};
+  if (!redis) return unlimited;
   try {
     const nowS = Math.floor(Date.now() / 1000);
     const ipKey = `rl:ip:${ip}:${Math.floor(nowS / IP_WINDOW_S)}`;
-    if ((await bump(ipKey, IP_WINDOW_S)) > IP_LIMIT_PER_HOUR) return false;
+    if ((await bump(ipKey, IP_WINDOW_S)) > IP_LIMIT_PER_HOUR) return null;
 
-    const dayKey = `rl:fr24:${new Date().toISOString().slice(0, 10)}`;
-    if ((await bump(dayKey, DAY_WINDOW_S)) > FR24_DAILY_CAP) return false;
+    const dayKey = `credits:fr24:${new Date().toISOString().slice(0, 10)}`;
+    const settle = async (spent) => {
+      try {
+        await redis.incrby(dayKey, spent - LOOKUP_CREDITS);
+      } catch {
+        // The reservation stays in place: counted high rather than low
+      }
+    };
 
-    return true;
+    const total = await redis.incrby(dayKey, LOOKUP_CREDITS);
+    if (total === LOOKUP_CREDITS) await redis.expire(dayKey, DAY_WINDOW_S);
+    if (total > FR24_DAILY_CREDITS) {
+      await settle(0);
+      return null;
+    }
+    return settle;
   } catch {
-    return true;
+    return unlimited;
   }
 }
 
@@ -83,13 +108,94 @@ async function cacheSet(key, value, ttlS) {
   }
 }
 
+// Call an FR24 endpoint. Returns { data, credits } or { error, credits }, where
+// error is { status, body } as the client should receive it.
+async function callFr24(path, params, fallbackCredits) {
+  let res;
+  try {
+    res = await fetch(`${FR24_BASE}${path}?${new URLSearchParams(params)}`, { headers: FR24_HEADERS });
+  } catch (err) {
+    return { credits: 0, error: { status: 502, body: { error: 'Failed to reach FR24 API', detail: err.message } } };
+  }
+
+  // FR24 reports what each call cost
+  const header = Number.parseInt(res.headers.get('x-fr24-credits-consumed'), 10);
+  const credits = Number.isFinite(header) ? header : (res.ok ? fallbackCredits : 0);
+
+  if (res.status === 429 || res.status === 403) {
+    return { credits, error: { status: 429, body: { error: 'rate_limited' } } };
+  }
+  if (res.status !== 200) {
+    return { credits, error: { status: res.status, body: { error: 'request_failed' } } };
+  }
+  return { credits, data: await res.json() };
+}
+
+// Find the last completed flight with this number and the path it flew.
+// Returns { data, credits } (data is null when there is no such flight) or { error, credits }.
+async function lookupOnFr24(flight) {
+  // Step 1: Flight Summary Light
+  const now  = new Date();
+  const from = new Date(now);
+  from.setDate(from.getDate() - 14);
+
+  const summary = await callFr24('/flight-summary/light', {
+    flights:              flight,
+    flight_datetime_from: isoUtc(from),
+    flight_datetime_to:   isoUtc(now),
+    sort:                 'desc',
+    limit:                String(SUMMARY_LIMIT),
+  }, SUMMARY_LIMIT * SUMMARY_CREDITS);
+  if (summary.error) return summary;
+
+  const completed = (summary.data?.data ?? []).find(f => f.flight_ended === true);
+  if (!completed) return { data: null, credits: summary.credits };
+
+  // Step 2: Flight Tracks
+  const tracks = await callFr24('/flight-tracks', { flight_id: completed.fr24_id }, TRACK_CREDITS);
+  const credits = summary.credits + tracks.credits;
+  if (tracks.error) return { ...tracks, credits };
+
+  const track = tracks.data?.[0]?.tracks ?? [];
+  const { path, totalDurationMs } = trackToPath(track, completed.datetime_takeoff, completed.datetime_landed);
+
+  // Extract typical departure time as "HH:MM" from datetime_takeoff (UTC)
+  let typicalDepartureTimeUtc = null;
+  if (completed.datetime_takeoff) {
+    const takeoff = new Date(toMs(completed.datetime_takeoff));
+    const hh = String(takeoff.getUTCHours()).padStart(2, '0');
+    const mm = String(takeoff.getUTCMinutes()).padStart(2, '0');
+    typicalDepartureTimeUtc = `${hh}:${mm}`;
+  }
+
+  return {
+    credits,
+    data: {
+      summary: {
+        flight:           completed.flight,
+        orig_icao:        completed.orig_icao,
+        dest_icao:        completed.dest_icao,
+        dest_icao_actual: completed.dest_icao_actual,
+        type:             completed.type,
+        reg:              completed.reg,
+        callsign:         completed.callsign,
+      },
+      path,
+      totalDurationMs,
+      typicalDepartureTimeUtc,
+    },
+  };
+}
+
 export default async function handler(req, res) {
   const flight = normaliseFlight(req.query?.flight);
   if (!flight) {
     return res.status(400).json({ error: 'invalid_flight' });
   }
 
-  const key = `flight:${flight}`;
+  // "track:" entries hold recorded tracks. The older "flight:" entries, built from
+  // airspace crossings, expire by themselves within 30 days.
+  const key = `track:${flight}`;
 
   if (redis) {
     try {
@@ -103,110 +209,22 @@ export default async function handler(req, res) {
     }
   }
 
-  if (!(await allowUncachedLookup(clientIp(req)))) {
+  const settleCredits = await reserveCredits(clientIp(req));
+  if (!settleCredits) {
     return res.status(429).json({ error: 'rate_limited' });
   }
 
-  // Step 1: Flight Summary Light
-  const now  = new Date();
-  const from = new Date(now);
-  from.setDate(from.getDate() - 14);
+  const { data, error, credits } = await lookupOnFr24(flight);
+  await settleCredits(credits);
 
-  const summaryParams = new URLSearchParams({
-    flights:              flight,
-    flight_datetime_from: isoUtc(from),
-    flight_datetime_to:   isoUtc(now),
-    sort:                 'desc',
-    limit:                '2',
-  });
+  if (error) return res.status(error.status).json(error.body);
 
-  let summaryRes;
-  try {
-    summaryRes = await fetch(`${FR24_BASE}/flight-summary/light?${summaryParams}`, {
-      headers: FR24_HEADERS,
-    });
-  } catch (err) {
-    return res.status(502).json({ error: 'Failed to reach FR24 API', detail: err.message });
-  }
-
-  if (summaryRes.status === 429 || summaryRes.status === 403) {
-    return res.status(429).json({ error: 'rate_limited' });
-  }
-  if (summaryRes.status !== 200) {
-    return res.status(summaryRes.status).json({ error: 'request_failed' });
-  }
-
-  const summaryJson = await summaryRes.json();
-  const completed = (summaryJson.data ?? []).find(f => f.flight_ended === true);
-
-  if (!completed) {
+  if (!data) {
     await cacheSet(key, { notFound: true }, NOT_FOUND_TTL_S);
-    return res.status(200).json({ data: null, cached: false });
+  } else {
+    // A flight without a usable path may just not be processed yet: try again later
+    await cacheSet(key, data, data.path.length > 0 ? FOUND_TTL_S : NOT_FOUND_TTL_S);
   }
 
-  // Step 2: Historic Flight Events Light
-  const eventsParams = new URLSearchParams({
-    flight_ids:  completed.fr24_id,
-    event_types: 'all',
-  });
-
-  let eventsRes;
-  try {
-    eventsRes = await fetch(`${FR24_BASE}/historic/flight-events/light?${eventsParams}`, {
-      headers: FR24_HEADERS,
-    });
-  } catch (err) {
-    return res.status(502).json({ error: 'Failed to reach FR24 API', detail: err.message });
-  }
-
-  if (eventsRes.status === 429 || eventsRes.status === 403) {
-    return res.status(429).json({ error: 'rate_limited' });
-  }
-  if (eventsRes.status !== 200) {
-    return res.status(eventsRes.status).json({ error: 'request_failed' });
-  }
-
-  const eventsJson = await eventsRes.json();
-  const record = eventsJson.data?.[0];
-  const rawEvents = record?.events ?? [];
-
-  // Compute offsetMs relative to first event's timestamp
-  const firstTs = rawEvents.length > 0 ? toMs(rawEvents[0].timestamp) : 0;
-  const events = rawEvents.map(ev => ({
-    type:     ev.type,
-    lat:      ev.lat ?? null,
-    lon:      ev.lon ?? null,
-    offsetMs: toMs(ev.timestamp) - firstTs,
-    details:  ev.details ?? {},
-  }));
-
-  const totalDurationMs = events.length > 0 ? events[events.length - 1].offsetMs : 0;
-
-  // Extract typical departure time as "HH:MM" from datetime_takeoff (UTC)
-  let typicalDepartureTimeUtc = null;
-  if (completed.datetime_takeoff) {
-    const takeoff = new Date(toMs(completed.datetime_takeoff));
-    const hh = String(takeoff.getUTCHours()).padStart(2, '0');
-    const mm = String(takeoff.getUTCMinutes()).padStart(2, '0');
-    typicalDepartureTimeUtc = `${hh}:${mm}`;
-  }
-
-  const payload = {
-    summary: {
-      flight:           completed.flight,
-      orig_icao:        completed.orig_icao,
-      dest_icao:        completed.dest_icao,
-      dest_icao_actual: completed.dest_icao_actual,
-      type:             completed.type,
-      reg:              completed.reg,
-      callsign:         completed.callsign,
-    },
-    events,
-    totalDurationMs,
-    typicalDepartureTimeUtc,
-  };
-
-  await cacheSet(key, payload, FOUND_TTL_S);
-
-  return res.status(200).json({ data: payload, cached: false });
+  return res.status(200).json({ data, cached: false });
 }
