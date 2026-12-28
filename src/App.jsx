@@ -16,6 +16,8 @@ import { calculateSolarDeclination, getSubsolarPoint, getSunAngle, isPointInDayl
 import { createAirportLabelTexture, createTransitionLabelTexture } from './utils/sceneUtils'
 import { animateValue } from './utils/animationUtils'
 import { createSceneWatcher } from './utils/sceneWatcher'
+import { loadTables as loadAuroraTables } from './utils/auroraUtils'
+import { createAuroraOval } from './utils/auroraOval'
 import { lookupFlight } from './services/fr24'
 import { interpolateTimestamp, createTimeToPath, RouteCurve } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
@@ -126,6 +128,7 @@ function App() {
   const flightLineRef = useRef(null)
   const progressTubeRef = useRef(null)
   const moonVisibilityPathRef = useRef(null)
+  const auroraOvalRef = useRef(null)
   const transitionLabelsRef = useRef([])
   const departureLabelRef = useRef(null)
   const arrivalLabelRef = useRef(null)
@@ -688,6 +691,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       depthWrite: false
     })
     const atmosphereGlow = new THREE.Mesh(glowGeometry, glowMaterial)
+    atmosphereGlow.renderOrder = -2  // the globe's shading first, then the aurora (-1), then everything drawn on the globe
     scene.add(atmosphereGlow)
     glowRef.current = atmosphereGlow
 
@@ -861,8 +865,35 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     })
 
     const twilightSphere = new THREE.Mesh(twilightGeometry, twilightMaterial)
+    twilightSphere.renderOrder = -2
     scene.add(twilightSphere)
     twilightSphereRef.current = twilightSphere
+
+    // Aurora oval. Its data loads on its own, so it never holds up the rest of the page
+    let isDisposed = false
+    fetch('/aurora-tables.json')
+      .then(res => res.json())
+      .then(tables => {
+        if (isDisposed) return
+        loadAuroraTables(tables)
+        const auroraOval = createAuroraOval({ renderer, steps: window.innerWidth <= 600 ? 18 : 28 })
+        auroraOval.setPaper(isBWModeRef.current)
+        auroraOval.mesh.renderOrder = -1
+        scene.add(auroraOval.mesh)
+        auroraOvalRef.current = auroraOval
+        auroraOval.setOpacity(0)
+        animateValue(0, 1, value => auroraOval.setOpacity(value))
+      })
+      .catch(err => console.error('Error loading aurora data:', err))
+
+    // Strength for the time of year on a typical night, placed for this exact moment.
+    // The middle of the flight sets the time of year, so it can't jump on the way.
+    function updateAurora(time, sunDirection, seasonTime = time) {
+      const auroraOval = auroraOvalRef.current
+      if (!auroraOval) return
+      auroraOval.setSeason(seasonTime.getTime())
+      auroraOval.setTime(time.getTime(), sunDirection)
+    }
 
     // Create twilight boundary lines - separate for day and night sides
 
@@ -960,9 +991,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       // Update twilight boundary lines
       updateTwilightLines(sunDirection.normalize(), currentTime)
+      updateAurora(currentTime, sunDirection)
     }
 
-    function updateSunPositionForTime(time) {
+    function updateSunPositionForTime(time, seasonTime) {
       // Get subsolar point for specific time
       const subsolar = getSubsolarPoint(time)
       const subsolarLongitude = subsolar.longitude
@@ -987,6 +1019,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       // Update twilight boundary lines
       updateTwilightLines(sunDirection.normalize(), time)
+      updateAurora(time, sunDirection, seasonTime)
     }
 
     // 5. Animation loop
@@ -1059,7 +1092,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         const currentFlightTime = new Date(departureTime.getTime() + animationProgressRef.current * flightDurationMs)
         
         // Update sun position to animation time
-        updateSunPositionForTime(currentFlightTime)
+        updateSunPositionForTime(currentFlightTime, new Date(departureTime.getTime() + flightDurationMs / 2))
       } else {
         // Normal real-time mode when no flight is active
         updateSunPosition()
@@ -1346,6 +1379,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         || sceneWatcher.hasChanged(scene, camera)
       if (!shouldDraw) return
 
+      auroraOvalRef.current?.prepare()
       renderer.render(scene, camera)
       needsDraw = false
       lastDrawTime = currentTime
@@ -1392,6 +1426,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (window.visualViewport) {
         window.visualViewport.removeEventListener('resize', handleResize)
       }
+      isDisposed = true
+      auroraOvalRef.current?.dispose()
+      auroraOvalRef.current = null
       renderer.dispose()
       rendererRef.current = null
     }
@@ -1838,7 +1875,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         fullTubeGeo.setAttribute('color', new THREE.BufferAttribute(initialColorArr.slice(), 3))
         fullTubeGeo.setDrawRange(0, 0)
 
-        const fullTubeMat = new THREE.MeshBasicMaterial({ vertexColors: true })
+        const fullTubeMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true })  // transparent only so that it's drawn after the aurora
         const fullTube = new THREE.Mesh(fullTubeGeo, fullTubeMat)
         flightGroup.add(fullTube)
         progressTubeRef.current = fullTube
@@ -4196,10 +4233,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         if (planeIconRef.current) {
           planeIconRef.current.material.opacity = planeOriginalOpacity * fadeT
         }
+        auroraOvalRef.current?.setOpacity(fadeT)
         
         // Swap textures at midpoint
         if (t >= 0.5 && !texturesSwapped) {
           texturesSwapped = true
+          auroraOvalRef.current?.setPaper(isBWMode)
           
           // Swap plane texture
           if (planeIconRef.current && newPlaneTexture) {

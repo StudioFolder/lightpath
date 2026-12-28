@@ -1,6 +1,6 @@
 # Aurora study 2
 
-Standalone study for the aurora layer, on Lightpath's own globe and camera. The calculations are already in their final place, `src/utils/auroraUtils.js`; this folder holds only the drawing, which moves into the app once it is settled.
+Standalone study for the aurora layer, on Lightpath's own globe and camera. The calculations (`src/utils/auroraUtils.js`) and the oval (`src/utils/auroraOval.js`) are already in the app, and the prototype uses the same files: change them once and both follow. This folder holds what is still being worked on: the lines of equal chance, the strokes along the flight and the strip.
 
     node prototypes/aurora/build.js     # writes archive/aurora-prototype-2.html (not in git)
     node tests/aurora-test.mjs          # checks the calculations against the reference libraries
