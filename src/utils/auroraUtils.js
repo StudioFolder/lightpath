@@ -126,11 +126,22 @@ function seasonWeights(doy) {
 export function fluxFields(doy, south) {
   const w = seasonWeights(south ? mod(365 - doy, 365) : doy), [, nK, nM, nT] = T.fluxShape
   return Array.from({ length: nK }, (_, k) => {
-    const F = new Float32Array(nM * nT)
-    for (let s = 0; s < 4; s++) if (w[s] > 0) {
-      const o = (s * nK + k) * nM * nT
-      for (let i = 0; i < F.length; i++) { const v = T.flux[o + i] / 255; F[i] += w[s] * 10 * v * v }
+    const F = new Float32Array(nM * nT), at = (s, i) => 10 * (T.flux[(s * nK + k) * nM * nT + i] / 255) ** 2
+    // Rows from the outer edge of the oval (half its peak) towards the equator
+    const outside = (f, t, each) => {
+      let peak = 0, m = 0
+      for (let r = 0; r < nM; r++) peak = Math.max(peak, f(r * nT + t))
+      while (m < nM - 1 && f(m * nT + t) < peak / 2) m++
+      for (m--; m >= 0; m--) each(m * nT + t)
     }
+    for (let s = 0; s < 4; s++) if (w[s] > 0) {
+      for (let i = 0; i < F.length; i++) F[i] += w[s] * at(s, i)
+      // OVATION Prime's autumn fits leave a false second ring near 50–55° magnetic latitude: 3 to 6 times the light of the other
+      // seasons there, though they agree inside the oval. The equinoxes are alike, so outside the oval spring is the limit.
+      if (s === 3) for (let t = 0; t < nT; t++) outside(i => at(3, i), t, i => { F[i] -= w[3] * Math.max(0, at(3, i) - at(1, i)) })
+    }
+    // Outside the oval the aurora can only get weaker towards the equator
+    for (let t = 0; t < nT; t++) outside(i => F[i], t, i => { F[i] = Math.min(F[i], F[i + nT]) })
     return F
   })
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lightpath aurora study 2</title>
-<meta name="claude:search" content="Interactive 3D globe showing the chance of seeing an aurora from an aircraft. Pick a flight, a departure time and an activity level, then play the flight. Fine green and red strokes draw the auroral oval, white contour lines show equal chance, and strokes along the route point to the aurora. Dark and paper-like modes. A northern lights flight map.">
+<meta name="claude:search" content="Interactive 3D globe showing the chance of seeing an aurora from an aircraft. Pick a flight, a departure time and an activity level, then play the flight. A soft green and red glow forms the auroral oval, contour lines show equal chance, and strokes along the route point to the aurora. Dark and paper-like modes. A northern lights flight map.">
 <style>
   :root { --bg: #2a2d31; --ink: rgba(255,255,255,.92); --soft: rgba(255,255,255,.62); --line: rgba(255,255,255,.16); --card: rgba(18,19,21,.72); }
   body.paper { --bg: #f5f5f5; --ink: rgba(20,20,20,.94); --soft: rgba(20,20,20,.62); --line: rgba(20,20,20,.18); --card: rgba(255,255,255,.82); }
@@ -34,12 +34,14 @@
   .plot { position: relative; height: 66px; } #plot { width: 100%; height: 100%; display: block; } #seek { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
   .plot:focus-within { outline: 1px solid var(--soft); outline-offset: 3px; border-radius: 3px; }
   .times { display: flex; justify-content: space-between; margin: 3px 44px 0 96px; font-size: 12px; color: var(--soft); font-variant-numeric: tabular-nums; } #clock { color: var(--ink); }
+  #tip { position: fixed; left: 0; top: 0; pointer-events: none; font-size: 12.5px; font-variant-numeric: tabular-nums; color: #dcf9cd; text-shadow: 0 0 3px #111, 0 0 6px #111, 0 0 10px #111; } body.paper #tip { color: #fff; }
   :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; } #seek:focus-visible { outline: none; }
   @media (max-width: 760px) { #panel { left: 8px; top: 8px; width: 248px; max-height: calc(100% - 210px); } #flight { bottom: 8px; width: calc(100% - 16px); padding: 11px 12px 9px; } #chance { font-size: 27px; } .top { gap: 10px; } .top p { font-size: 13px; } #basis { font-size: 12px; } }
 </style>
 </head>
 <body>
 <canvas id="view" aria-label="Globe with the flight path, the auroral oval and lines of equal chance of seeing an aurora"></canvas>
+<div id="tip" aria-hidden="true" hidden></div>
 <details class="card" id="panel" open>
   <summary>Aurora study 2</summary>
   <div class="body">
@@ -53,26 +55,23 @@
       <label class="row"><input type="checkbox" id="showIso" checked> Lines of equal chance</label>
       <label class="row"><input type="checkbox" id="showFlight" checked> Chance along the flight</label>
       <label class="row"><input type="checkbox" id="paper"> Paper Mode</label>
-      <label class="row" style="cursor:default">Height of the rays <b id="heightValue">×1.6</b></label>
-      <input type="range" id="height" min="1" max="3" step="0.1" value="1.6" aria-label="Height of the rays">
+      <label class="row" style="cursor:default">Height of the aurora <b id="heightValue">×1.5</b></label>
+      <input type="range" id="height" min="1" max="3" step="0.1" value="1.5" aria-label="Height of the aurora">
     </div>
     <details class="group">
       <summary>How to read it</summary>
       <div class="key">
-        <svg viewBox="0 0 58 20"><path d="M2 14C20 8 38 8 56 14"/></svg><span>Smooth arc: evening</span>
-        <svg viewBox="0 0 58 20"><path d="M2 15q7-6 14-1t14-1 14 1 12-2M5 12V3M10 10V1M15 12V4M20 13V3M25 12V5M30 12V2M35 12V4M40 13V3M45 13V5M50 12V2M54 11V4"/></svg><span>Folded band with rays: around midnight</span>
-        <svg viewBox="0 0 58 20"><path d="M2 15C20 11 38 11 56 15M6 13V5M12 12V4M18 11V4M24 11V3M30 11V4M36 11V3M42 12V5M48 13V4M53 14V6"/></svg><span>Arc with rays: morning</span>
-        <svg viewBox="0 0 58 20"><path d="M8 16V7M16 15V5M24 15V6M32 15V4M40 15V6M48 16V6"/></svg><span>Rays only: midday</span>
-        <svg viewBox="0 0 58 20"><path d="M2 15C20 11 38 11 56 15" stroke-width="1.8"/><path d="M2 8C20 4 38 4 56 8" stroke-width=".7"/></svg><span>Equal chance of seeing an aurora from the cabin. Heavier means likelier</span>
+<svg viewBox="0 0 58 20" style="stroke:none"><defs><linearGradient id="fade" x2="0" y2="1"><stop offset="0" stop-color="#ff4d66" stop-opacity="0"/><stop offset=".3" stop-color="#c06a5c" stop-opacity=".35"/><stop offset=".75" stop-color="#4fe08a"/><stop offset="1" stop-color="#4fe08a" stop-opacity="0"/></linearGradient></defs><rect width="58" height="20" rx="4" fill="url(#fade)"/></svg><span>Where the aurora is: light in the air from about 95 km up, green low down and turning red with height. Brighter means stronger</span>
+        <svg viewBox="0 0 58 20"><path d="M2 15C20 11 38 11 56 15M2 8C20 4 38 4 56 8"/></svg><span>Equal chance of seeing an aurora from the cabin, from 10% up. Stronger means likelier. Hover for the number</span>
         <svg viewBox="0 0 58 20"><path d="M2 12C20 8 38 8 56 12" stroke-dasharray="5 4"/></svg><span>Aurora equally likely to the north and south: change sides here</span>
-        <svg viewBox="0 0 58 20"><path d="M2 17H56" stroke-width="2.4"/><path d="M6 17V12M12 17V9M18 17V6M24 17V4M30 17V3M36 17V5M42 17V8M48 17V11M53 17V14"/></svg><span>Points to the aurora. Longer means likelier</span>
+        <svg viewBox="0 0 58 20"><path d="M2 17H56" stroke-width="2.4"/><path d="M6 17V12M12 17V9M18 17V6M24 17V4M30 17V3M36 17V5M42 17V8M48 17V11M53 17V14"/></svg><span>Points to the aurora. Longer and stronger means likelier</span>
       </div>
-      <p>Brighter rays are within sight of the aircraft. The exact folds and gaps are illustrative. Moonlight is not included yet.</p>
+      <p>Aurora within sight of the aircraft is brighter. Moonlight is not included yet.</p>
     </details>
     <details class="group">
       <summary>Sources</summary>
-      <p>Drawing: <a href="https://doi.org/10.5194/hgss-5-81-2014">Feldstein et al. 2014</a>, which reproduces the isochasms of Fritz (1881) and the notation of Feldstein (1966).</p>
-      <p>Oval: Starkov (1994), as given in <a href="https://doi.org/10.1051/swsc/2011003">Sigernes et al. 2011</a>. Strength: OVATION Prime, <a href="https://doi.org/10.1029/2009JA014326">Newell et al. 2009</a>.</p>
+      <p>Conventions: <a href="https://doi.org/10.5194/hgss-5-81-2014">Feldstein et al. 2014</a>, which reproduces the isochasms of Fritz (1881) and the aurora types by hour of Feldstein (1966).</p>
+      <p>Aurora: OVATION Prime, <a href="https://doi.org/10.1029/2009JA014326">Newell et al. 2009</a>, widened in strong storms to the oval of Starkov (1994), as given in <a href="https://doi.org/10.1051/swsc/2011003">Sigernes et al. 2011</a>.</p>
       <p>Sighting distance: <a href="https://doi.org/10.1002/2015SW001320">Case et al. 2016</a>. Magnetic field: AACGM-v2, <a href="https://doi.org/10.1002/2014JA020264">Shepherd 2014</a>.</p>
       <p>Activity: Kp 2015–2026, GFZ Potsdam, CC BY 4.0, <a href="https://doi.org/10.1029/2020SW002641">Matzka et al. 2021</a>.</p>
     </details>

@@ -23,6 +23,11 @@ const SFO = [37.62, -122.38], LHR = [51.47, -0.45]
 const byKp = [0, 1, 2, 3, 5].map(k => fly(SFO, LHR, '2027-01-15T03:30Z', k))
 const expect = (name, ok) => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`) }
 expect('more activity never lowers the chance (SFO–LHR)', byKp.every((v, i) => i === 0 || v >= byKp[i - 1]))
+// OVATION Prime's autumn fits have a false second ring near 50–55° magnetic latitude; it must not reach the chances
+const rings = [15, 74, 166, 258, 349].flatMap(doy => A.fluxFields(doy, false).map(F => { let worst = 0
+  for (let i = 0; i < 48; i++) { let peak = 0, j = 0; for (let m = 0; m < 46; m++) peak = Math.max(peak, F[m * 48 + i])
+    while (F[j * 48 + i] < peak / 2) { worst = Math.max(worst, F[j * 48 + i] - F[(j + 1) * 48 + i]); j++ } } return worst }))
+check('strength never rises again outside the oval', Math.max(...rings), 0.001, 'erg cm⁻² s⁻¹')
 expect('no aurora on a tropical flight (MAD–GRU)', fly([40.47, -3.56], [-23.43, -46.47], '2027-01-15T23:00Z') < 0.001)
 expect('no aurora in daylight (OSL–TOS at noon in June)', fly([60.2, 11.1], [69.68, 18.92], '2027-06-15T11:00Z') === 0)
 console.log(failed ? `${failed} failed` : 'All passed'); process.exit(failed ? 1 : 0)
