@@ -1,0 +1,281 @@
+// Aurora calculations for Lightpath. No drawing code here, so it can move into src/utils as it is.
+//
+// Where the aurora is:      Feldstein–Starkov oval (Starkov 1994, coefficients in Sigernes et al. 2011)
+// How strong it is:         OVATION Prime electron energy flux (Newell et al. 2009), the model behind NOAA's map,
+//                           tied to Kp through hemispheric power (Zhang & Paxton 2008)
+// Magnetic coordinates:     AACGM-v2, epoch 2027 (Shepherd 2014)
+// How far it can be seen:   Case, MacDonald & Viereck 2016
+// How active a night is:    GFZ Potsdam Kp record, 2015–2026
+
+const D2R = Math.PI / 180, R2D = 180 / Math.PI
+export const RE = 6371.2
+export const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
+export const mod = (x, m) => ((x % m) + m) % m
+export const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
+const lerp = (a, b, t) => a + (b - a) * t
+
+function bytes(b64) {
+  const s = atob(b64), u = new Uint8Array(s.length)
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i)
+  return u
+}
+
+let T = null
+export function loadTables(json) {
+  const i16 = b => { const u = bytes(b); return new Int16Array(u.buffer, 0, u.length / 2) }
+  const toF = a => { const f = new Float32Array(a.length); for (let i = 0; i < a.length; i++) f[i] = a[i] / 32767; return f }
+  T = { ...json, flux: bytes(json.flux), fwd: toF(i16(json.fwd)), inv: toF(i16(json.inv)) }
+  const [nLat, nLon] = T.fwdShape               // each pole is one point: give its whole row one value
+  for (const y of [0, nLat - 1]) for (let c = 0; c < 3; c++) {
+    let m = 0
+    for (let x = 0; x < nLon; x++) m += T.fwd[(y * nLon + x) * 3 + c] / nLon
+    for (let x = 0; x < nLon; x++) T.fwd[(y * nLon + x) * 3 + c] = m
+  }
+  return T
+}
+export const tables = () => T
+
+// ---------- sun ----------
+export function subsolar(ms) {
+  const n = ms / 86400000 + 2440587.5 - 2451545.0
+  const L = mod(280.460 + 0.9856474 * n, 360)
+  const g = mod(357.528 + 0.9856003 * n, 360) * D2R
+  const lam = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * D2R
+  const eps = (23.439 - 0.0000004 * n) * D2R
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)) * R2D
+  const gmst = mod(280.46061837 + 360.98564736629 * n, 360)
+  return { lat: Math.asin(Math.sin(eps) * Math.sin(lam)) * R2D, lon: mod(ra - gmst + 180, 360) - 180 }
+}
+export function sunAltitude(lat, lon, ss) {
+  const a = lat * D2R, b = ss.lat * D2R
+  return Math.asin(clamp(Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos((lon - ss.lon) * D2R), -1, 1)) * R2D
+}
+// 0 while the sky is too bright, 1 once it is fully dark
+export const darkness = sunAlt => 1 - smoothstep(-16, -10, sunAlt)
+
+export function dayOfYear(ms) {
+  const d = new Date(ms)
+  return (ms - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000 + 1
+}
+
+// ---------- magnetic coordinates ----------
+// Cubic interpolation on the 2° grid, so the contours drawn from it have no kinks
+const cub = (a, b, c, d, t) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+export function magVector(lat, lon, out = [0, 0, 0]) {
+  const [nLat, nLon] = T.fwdShape
+  const y = clamp((lat + 90) / 2, 0, nLat - 1), x = mod(lon, 360) / 2
+  const y0 = Math.min(Math.floor(y), nLat - 2), x0 = Math.floor(x), ty = y - y0, tx = x - x0
+  for (let c = 0; c < 3; c++) {
+    const r = []
+    for (let j = -1; j <= 2; j++) {
+      const over = y0 + j < 0 || y0 + j > nLat - 1, yy = y0 + j < 0 ? -(y0 + j) : over ? 2 * (nLat - 1) - (y0 + j) : y0 + j, q = []     // past a pole, carry on down the other side
+      for (let i = -1; i <= 2; i++) q.push(T.fwd[(yy * nLon + mod(x0 + i + (over ? nLon / 2 : 0), nLon)) * 3 + c])
+      r.push(cub(q[0], q[1], q[2], q[3], tx))
+    }
+    out[c] = cub(r[0], r[1], r[2], r[3], ty)
+  }
+  const n = Math.hypot(out[0], out[1], out[2])
+  out[0] /= n; out[1] /= n; out[2] /= n
+  return out
+}
+export function toMag(lat, lon) {
+  const v = magVector(lat, lon)
+  return { mlat: Math.asin(clamp(v[2], -1, 1)) * R2D, mlon: Math.atan2(v[1], v[0]) * R2D }
+}
+// Magnetic → geographic unit vector (x to 0°, z to the pole), at 110 km (level 0) or 300 km (level 1)
+export function fromMag(mlat, mlon, level = 0) {
+  const [, , nM, nL] = T.invShape, h = mlat >= 0 ? 0 : 1
+  const y = clamp(Math.abs(mlat) - 44, 0, nM - 1), x = mod(mlon, 360) / 3
+  const y0 = Math.min(Math.floor(y), nM - 2), x0 = Math.floor(x), ty = y - y0, tx = x - x0
+  const at = (j, i, c) => T.inv[(((h * 2 + level) * nM + j) * nL + mod(i, nL)) * 3 + c]
+  const v = [0, 1, 2].map(c => lerp(lerp(at(y0, x0, c), at(y0, x0 + 1, c), tx), lerp(at(y0 + 1, x0, c), at(y0 + 1, x0 + 1, c), tx), ty))
+  const n = Math.hypot(...v)
+  return v.map(a => a / n)
+}
+// Magnetic longitude facing the sun; magnetic local time is 12 h there
+export function sunMagLon(ms) {
+  const d = new Date(ms), h = d.getUTCHours() + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600
+  const x = mod((dayOfYear(ms) - 1) / 365.25 * 24, 24), i = Math.floor(x), j = Math.floor(h), fx = x - i, fy = h - j
+  const g = (a, b) => T.sunOff[a % 24][b % 24]
+  return lerp(lerp(g(i, j), g(i + 1, j), fx), lerp(g(i, j + 1), g(i + 1, j + 1), fx), fy) - 15 * (h - 12)
+}
+export const mltOf = (mlon, sunMlon) => mod(12 + (mlon - sunMlon) / 15, 24)
+
+// ---------- the oval ----------
+// Seven numbers per boundary (four amplitudes, three phases) for a given Kp
+export function ovalCoefficients(kp) {
+  const AL = 18 - 12.3 * kp + 27.2 * kp ** 2 - 2 * kp ** 3, L = Math.log10(Math.abs(AL))
+  const f = M => M[0].map((_, j) => M[0][j] + M[1][j] * L + M[2][j] * L * L + M[3][j] * L ** 3)
+  return { eq: f(T.starkov.eq), pole: f(T.starkov.pole), diff: f(T.starkov.diff) }
+}
+export function boundary(c, mlt) {
+  const r = 15 * D2R
+  return 90 - (c[0] + c[1] * Math.cos(r * (mlt + c[4])) + c[2] * Math.cos(r * (2 * mlt + c[5])) + c[3] * Math.cos(r * (3 * mlt + c[6])))
+}
+
+// ---------- how strong ----------
+function seasonWeights(doy) {
+  const w = [0, 0, 0, 0]                      // winter, spring, summer, autumn (boreal)
+  if (doy >= 79 && doy < 171) { w[2] = 1 - (171 - doy) / 92; w[1] = 1 - w[2] }
+  else if (doy >= 171 && doy < 263) { w[3] = 1 - (263 - doy) / 92; w[2] = 1 - w[3] }
+  else if (doy >= 263 && doy < 354) { w[0] = 1 - (354 - doy) / 91; w[3] = 1 - w[0] }
+  else { const d = doy >= 354 ? doy - 365 : doy; w[1] = clamp(1 - (79 - d) / 90, 0, 1); w[0] = 1 - w[1] }
+  return w
+}
+// Electron energy flux, erg cm⁻² s⁻¹: [kp][mlat 45–90][mlt half-hours]
+export function fluxFields(doy, south) {
+  const w = seasonWeights(south ? mod(365 - doy, 365) : doy), [, nK, nM, nT] = T.fluxShape
+  return Array.from({ length: nK }, (_, k) => {
+    const F = new Float32Array(nM * nT)
+    for (let s = 0; s < 4; s++) if (w[s] > 0) {
+      const o = (s * nK + k) * nM * nT
+      for (let i = 0; i < F.length; i++) { const v = T.flux[o + i] / 255; F[i] += w[s] * 10 * v * v }
+    }
+    return F
+  })
+}
+// Flux → chance of seeing it. 1 erg cm⁻² s⁻¹ is the usual limit for the naked eye; the ceiling is how often
+// aurora was really seen when the model said it would be (86%, Machol et al. 2012).
+export const SEEN_CEILING = 0.86
+export const pSeen = f => SEEN_CEILING * f * f / (1 + f * f)
+
+// How well aurora d degrees away can be seen: fades between 4° and 12°, half at 8° (Case et al. 2016 found the limit
+// of real sightings 8° from the oval). Straight overhead is out of view from a side window (same limits as the moon).
+const reach = d => {
+  const g = d * D2R, elev = Math.atan2(Math.cos(g) - (RE + 11) / (RE + 110), Math.sin(g)) * R2D
+  return (1 - smoothstep(4, 12, d)) * (1 - clamp((elev - 45) / 30, 0, 1))
+}
+
+export const G = { m0: 35, dm: 1, nM: 56, nT: 48 }     // grid of the chance fields: |mlat| 35–90, MLT 0–24
+// For every place and hour, the best view of the aurora in any direction, split into the half of the sky towards the
+// magnetic pole and the half towards the equator
+let looks = null
+function lookTable() {
+  const out = []
+  for (let i = 0; i < G.nM; i++) {
+    const a = (G.m0 + i * G.dm) * D2R, row = { pole: [], equator: [] }
+    for (let d = 0.5; d <= 12; d += d < 2 ? 0.5 : 1) for (const az of [-89, -60, -30, 0, 30, 60, 89]) for (const half of ['pole', 'equator']) {
+      const w = reach(d); if (w <= 0) continue
+      const A_ = (half === 'pole' ? az : 180 - az) * D2R, g = d * D2R
+      const la = Math.asin(clamp(Math.sin(a) * Math.cos(g) + Math.cos(a) * Math.sin(g) * Math.cos(A_), -1, 1))
+      const dl = Math.atan2(Math.sin(A_) * Math.sin(g) * Math.cos(a), Math.cos(g) - Math.sin(a) * Math.sin(la))
+      const y = (la * R2D - G.m0) / G.dm; if (y < 0) continue
+      const y0 = Math.min(Math.floor(y), G.nM - 2), x = mod(dl * R2D / 7.5, G.nT), x0 = Math.floor(x)
+      row[half].push([y0, y - y0, x0, x - x0, w])
+    }
+    out.push(row)
+  }
+  return out
+}
+export function chanceFields(flux) {
+  looks ??= lookTable()
+  const [, , nFM, nFT] = T.fluxShape, { nM, nT } = G
+  return flux.map(F => {
+    let p = new Float32Array(nM * nT)
+    for (let i = 0; i < nM; i++) { const y = G.m0 + i * G.dm - 45; if (y >= 0) for (let t = 0; t < nT; t++) p[i * nT + t] = pSeen(F[Math.min(Math.round(y), nFM - 1) * nFT + t]) }
+    // Light smoothing over about an hour of local time, as NOAA does, to even out the satellite counts
+    const K = [0.06, 0.24, 0.4, 0.24, 0.06], q = new Float32Array(p.length)
+    for (let i = 0; i < nM; i++) for (let t = 0; t < nT; t++) for (let k = -2; k <= 2; k++) q[i * nT + t] += K[k + 2] * p[i * nT + mod(t + k, nT)]
+    p = q
+    const res = { pole: new Float32Array(p.length), equator: new Float32Array(p.length), any: new Float32Array(p.length) }
+    for (let i = 0; i < nM; i++) for (const half of ['pole', 'equator']) for (let t = 0; t < nT; t++) {
+      let best = 0
+      for (const [y0, ty, x0, tx, w] of looks[i][half]) {
+        const a = (t + x0) % nT, b = (a + 1) % nT, o = y0 * nT
+        const v = w * ((p[o + a] * (1 - tx) + p[o + b] * tx) * (1 - ty) + (p[o + nT + a] * (1 - tx) + p[o + nT + b] * tx) * ty)
+        if (v > best) best = v
+      }
+      res[half][i * nT + t] = best
+    }
+    // Directions lose their meaning at the magnetic pole itself: ease every hour into the same value there
+    for (const f of [res.pole, res.equator]) for (let i = nM - 13; i < nM; i++) {
+      let m = 0; for (let t = 0; t < nT; t++) m += Math.max(res.pole[i * nT + t], res.equator[i * nT + t]) / nT
+      const k = smoothstep(nM - 14, nM - 3, i); for (let t = 0; t < nT; t++) f[i * nT + t] += (m - f[i * nT + t]) * k
+    }
+    for (let i = 0; i < p.length; i++) res.any[i] = Math.max(res.pole[i], res.equator[i])
+    // Even out the last grid steps (under 1° of latitude, half an hour of local time)
+    for (const f of [res.pole, res.equator, res.any]) for (let pass = 0; pass < 2; pass++) {
+      const g = f.slice(), at = (i, t) => g[clamp(i, 0, nM - 1) * nT + mod(t, nT)]
+      for (let i = 0; i < nM; i++) for (let t = 0; t < nT; t++) f[i * nT + t] = 0.25 * at(i, t) + 0.125 * (at(i - 1, t) + at(i + 1, t) + at(i, t - 1) + at(i, t + 1)) + 0.0625 * (at(i - 1, t - 1) + at(i - 1, t + 1) + at(i + 1, t - 1) + at(i + 1, t + 1))
+    }
+    return res
+  })
+}
+export function sampleField(f, amlat, mlt) {
+  const y = (amlat - G.m0) / G.dm
+  if (y < 0) return 0
+  const y0 = Math.min(Math.floor(y), G.nM - 2), ty = Math.min(y - y0, 1), x = mlt * 2, x0 = Math.floor(x), tx = x - x0
+  const a = x0 % G.nT, b = (x0 + 1) % G.nT
+  return lerp(lerp(f[y0 * G.nT + a], f[y0 * G.nT + b], tx), lerp(f[(y0 + 1) * G.nT + a], f[(y0 + 1) * G.nT + b], tx), ty)
+}
+export function blend(fields, weights) {
+  const out = {}
+  for (const c of ['pole', 'equator', 'any']) { out[c] = new Float32Array(fields[0][c].length); fields.forEach((f, k) => { if (weights[k] > 0) for (let i = 0; i < out[c].length; i++) out[c][i] += weights[k] * f[c][i] }) }
+  return out
+}
+
+// ---------- how active ----------
+// kp = null: the record for that time of year. Otherwise the chosen level.
+export function kpWeights(ms, kp) {
+  if (kp == null) return T.pk[new Date(ms).getUTCMonth()]
+  const w = new Array(10).fill(0), k = Math.min(Math.floor(kp), 8)
+  w[k] = 1 - (kp - k); w[k + 1] = kp - k
+  return w
+}
+export function medianKp(ms) {
+  let s = 0; const w = T.pk[new Date(ms).getUTCMonth()]
+  for (let k = 0; k < 10; k++) { if (s + w[k] >= 0.5) return k - 0.5 + (0.5 - s) / w[k]; s += w[k] }
+  return 9
+}
+
+// ---------- the flight ----------
+export function greatCircle(from, to, n) {
+  const v = ([la, lo]) => [Math.cos(la * D2R) * Math.cos(lo * D2R), Math.cos(la * D2R) * Math.sin(lo * D2R), Math.sin(la * D2R)]
+  const a = v(from), b = v(to), ang = Math.acos(clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1)), out = []
+  for (let i = 0; i < n; i++) {
+    const f = i / (n - 1), p = Math.sin((1 - f) * ang) / Math.sin(ang), q = Math.sin(f * ang) / Math.sin(ang)
+    out.push([0, 1, 2].map(c => p * a[c] + q * b[c]))
+  }
+  return { points: out, km: ang * RE }
+}
+export const latLonOf = v => ({ lat: Math.asin(clamp(v[2], -1, 1)) * R2D, lon: Math.atan2(v[1], v[0]) * R2D })
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const unit = a => { const n = Math.hypot(...a); return a.map(x => x / n) }
+
+const cache = new Map()
+export function computeFlight({ from, to, depMs, kp, n = 480 }) {
+  const { points, km } = greatCircle(from, to, n), durMs = km / 750 * 3600e3
+  const midMs = depMs + durMs / 2, doy = dayOfYear(midMs), w = kpWeights(midMs, kp)
+  const byHemi = {}, day = Math.round(doy)
+  const fieldsFor = south => byHemi[south] ??= (() => { const each = cache.get(`${day}${south}`) ?? chanceFields(fluxFields(day, south)); cache.set(`${day}${south}`, each); return { each, mean: blend(each, w) } })()
+  const peak = new Array(10).fill(0), S = []
+  for (let i = 0; i < n; i++) {
+    const ms = depMs + durMs * i / (n - 1), p = points[i], { lat, lon } = latLonOf(p), ss = subsolar(ms)
+    const { mlat, mlon } = toMag(lat, lon), mlt = mltOf(mlon, sunMagLon(ms)), am = Math.abs(mlat), f = fieldsFor(mlat < 0)
+    const sunAlt = sunAltitude(lat, lon, ss), dark = darkness(sunAlt)
+    for (let k = 0; k < 10; k++) if (w[k] > 0 && dark > 0) peak[k] = Math.max(peak[k], dark * sampleField(f.each[k].any, am, mlt))
+    // Direction along the magnetic meridian, towards the magnetic pole, on the ground plane
+    let dir = [0, 0, 1]
+    if (am > 44.5) {
+      const s = Math.sign(mlat), q = fromMag(s * Math.min(am + 0.6, 89.9), mlon), r = fromMag(s * Math.max(am - 0.6, 44), mlon)
+      dir = q.map((x, c) => x - r[c])
+    }
+    dir = unit(dir.map((x, c) => x - p[c] * dot(dir, p)))
+    const next = points[Math.min(i + 1, n - 1)], prev = points[Math.max(i - 1, 0)]
+    const right = unit(cross(next.map((x, c) => x - prev[c]), p))       // starboard
+    S.push({ ms, p, lat, lon, mlat, mlon, mlt, sunAlt, dark, dir, starboard: dot(dir, right),
+      pole: dark * sampleField(f.mean.pole, am, mlt), equator: dark * sampleField(f.mean.equator, am, mlt), any: dark * sampleField(f.mean.any, am, mlt) })
+  }
+  // Activity lasts for hours, so one level holds for the whole flight: average the best moment of each level
+  const chance = peak.reduce((s, v, k) => s + w[k] * v, 0)
+  // Chance on each side of the cabin
+  for (const s of S) {
+    const across = clamp(Math.abs(s.starboard) / Math.cos(60 * D2R), 0, 1)      // little to see dead ahead or behind
+    const poleRight = s.starboard >= 0
+    s.right = across * (poleRight ? s.pole : s.equator)
+    s.left = across * (poleRight ? s.equator : s.pole)
+    s.chance = s.any
+  }
+  return { samples: S, km, durMs, depMs, chance, weights: w, fields: byHemi, fieldsFor, doy, drawnKp: kp ?? medianKp(midMs) }
+}
