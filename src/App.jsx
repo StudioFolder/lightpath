@@ -143,7 +143,6 @@ function App() {
   const ambientLightRef = useRef(null)
   const planeTextureRef = useRef(null)
   const planeBWTextureRef = useRef(null)
-  const bwColorsRef = useRef(null)
   
   // Animation & Flight Data
   const flightDataRef = useRef(null)
@@ -168,20 +167,6 @@ function App() {
   const timezoneDataRef = useRef(null)
   const firDataRef = useRef(null)
   const highlightedFirRef = useRef(null)
-
-  // Helper to get RGB color from CSS variable
-  const getCSSColor = (varName, element = document.documentElement) => {
-    const rgb = getComputedStyle(element)
-      .getPropertyValue(varName)
-      .trim()
-      .match(/\d+/g)
-    
-    return {
-      r: parseInt(rgb[0]) / 255,
-      g: parseInt(rgb[1]) / 255,
-      b: parseInt(rgb[2]) / 255
-    }
-  }
 
   // Inverse of latLonToVector3: convert a point on the sphere back to lat/lon
   const vector3ToLatLon = (v) => {
@@ -3997,17 +3982,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       const meta = document.getElementById('theme-color-meta')
       if (meta) meta.setAttribute('content', isBWMode ? BG_COLOR_BW : BG_COLOR_DARK)
       
-      if (isBWMode) {
-        const appElement = document.querySelector('.bw-mode')
-        if (appElement) {
-          bwColorsRef.current = {
-            day: getCSSColor('--path-day-color', appElement),
-            twilight: getCSSColor('--path-twilight-warm', appElement),
-            night: getCSSColor('--path-night-color', appElement)
-          }
-        }
-      }
-
       if (!sceneRef.current) return
       
       // Target values for each mode

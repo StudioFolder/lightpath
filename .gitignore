@@ -36,3 +36,6 @@ archive/
 
 # Claude local settings
 .claude/
+
+# Images and files saved by Claude (kept locally)
+Claude outputs/
