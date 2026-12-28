@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// Resolved at runtime so esbuild doesn't inline the handler into the config bundle.
+// Resolved at runtime so Vite doesn't inline the handler into the config bundle.
 const HANDLER_URL = new URL('./api/flight-lookup.js', import.meta.url).href
 
 export default defineConfig(({ mode }) => {
@@ -12,6 +12,11 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    build: {
+      // Vite 7's defaults. Vite 8's leave out iOS before 16.4, where the phone
+      // layout would break (it writes media queries as `width <= 600px`).
+      target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
+    },
     plugins: [
       react(),
       {
