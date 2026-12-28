@@ -132,6 +132,11 @@ export async function captureFlightImage(renderer, scene, progressTubeMesh, tran
     geo.setDrawRange(0, totalIndices)
   }
 
+  // The strokes towards the aurora follow the plane too: show them all
+  const auroraProgress = scene.getObjectByName('aurora-wings')?.material.uniforms.uProgress
+  const savedAuroraProgress = auroraProgress?.value
+  if (auroraProgress) auroraProgress.value = 1
+
   // Force all transition labels and rings visible at correct positions
   const savedLabelStates = []
   if (transitionLabels && transitionLabels.length > 0 && flightCurve) {
@@ -287,6 +292,8 @@ export async function captureFlightImage(renderer, scene, progressTubeMesh, tran
       if (ringScale) ring.scale.copy(ringScale)
     }
   })
+
+  if (auroraProgress) auroraProgress.value = savedAuroraProgress
 
   // Restore original draw range
   if (progressTubeMesh) {
