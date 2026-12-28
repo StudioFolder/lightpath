@@ -68,8 +68,13 @@ scripts/
 ├── build-airports.js    # OurAirports CSV → airports.json
 └── build-airlines.js    # iata-utils CSV → airlines.json
 
+api/
+├── flight-lookup.js     # FlightRadar24 proxy (Vercel function)
+└── _track.js            # Recorded track → smooth, timed path
+
 tests/
-└── flight-timing-test.mjs # Links, flight timing, moon visibility
+├── flight-timing-test.mjs # Links, flight timing, moon visibility
+└── flight-lookup-test.mjs # Flight lookup, cache, credit limit
 
 public/
 ├── airports.json        # Pre-built airport database (~8,400 airports)
@@ -94,9 +99,10 @@ Build for production:
 npm run build
 ```
 
-Run the timing checks:
+Run the checks:
 ```bash
 node tests/flight-timing-test.mjs
+node tests/flight-lookup-test.mjs
 ```
 
 ---
