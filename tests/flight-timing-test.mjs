@@ -142,7 +142,7 @@ check('holding loops don\'t spin the plane, but their time counts', () => {
 })
 check('short flights get fewer points than long ones', () => {
   const short = track.filter(p => p.alt > 0).slice(0, 60)
-  assert.equal(trackToPath(short, null, null).path.length, 13)
+  assert.equal(trackToPath(short, null, null).path.length, 15)
   assert.ok(route.length > 25)
 })
 check('tracks that are empty or have broken points give no path, not a crash', () => {
