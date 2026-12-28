@@ -727,6 +727,24 @@ canvas {
   -webkit-appearance: none;
 }
 
+/* Firefox gives no way to hide its clock button (since 2026). The icon takes the input's
+   text colour, so that becomes transparent and the digits get a colour of their own */
+@supports (-moz-appearance: none) {
+  .datetime-native-input {
+    -webkit-text-fill-color: rgba(255, 255, 255, 0.85);
+  }
+
+  .bw-mode .datetime-native-input {
+    -webkit-text-fill-color: var(--bw-text-primary);
+  }
+
+  .datetime-native-input,
+  .bw-mode .datetime-native-input {
+    margin-right: -1em;  /* most of the room the hidden button still takes */
+    color: transparent;
+  }
+}
+
 .datetime-value {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.85);
