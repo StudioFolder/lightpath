@@ -5,7 +5,7 @@ import * as Aurora from './auroraUtils'
 // Used by the app and by prototypes/aurora, so the two always look the same.
 //
 // How it works, in three steps:
-//   1. setSeason()  the strength of the aurora by magnetic latitude and hour, for one time of year
+//   1. setSeason()  the strength of the aurora by magnetic latitude and hour, for one time of year and activity
 //   2. prepare()    that strength placed on the globe for one moment, in two small round maps, one per pole
 //   3. the mesh     every line of sight adds up the light it crosses in those maps, between 92 and 420 km up
 
@@ -30,10 +30,11 @@ function lightField(fluxAt) {
   for (let row = FIRST_FLUX_ROW; row < LIGHT_ROWS; row++) {
     // Wider near the pole, to cover the same distance on the ground at every latitude
     const width = Math.min(0.84 / Math.max(Math.cos((35 + row) * D2R), 0.02), 40)
+    const weights = Array.from({ length: 48 }, (_, i) => bell(i - 24, width))
     for (let column = 0; column < LIGHT_COLUMNS; column++) {
       let sum = 0, total = 0
       for (let d = -24; d < 24; d++) {
-        const weight = bell(d, width)
+        const weight = weights[d + 24]
         sum += weight * fluxAt((row - FIRST_FLUX_ROW) * LIGHT_COLUMNS + (column + d + LIGHT_COLUMNS) % LIGHT_COLUMNS)
         total += weight
       }
@@ -42,11 +43,12 @@ function lightField(fluxAt) {
   }
 
   const lastRow = LIGHT_ROWS - 1
+  const weights = Array.from({ length: 11 }, (_, i) => bell(i - 5, 1.5))
   for (let row = 0; row < LIGHT_ROWS; row++) {
     for (let column = 0; column < LIGHT_COLUMNS; column++) {
       let sum = 0, total = 0
       for (let d = -5; d <= 5; d++) {
-        const weight = bell(d, 1.5)
+        const weight = weights[d + 5]
         const isPastPole = row + d > lastRow      // carry on down the other side of the clock
         const r = isPastPole ? 2 * lastRow - row - d : Math.max(row + d, 0)
         const c = isPastPole ? (column + 24) % LIGHT_COLUMNS : column
@@ -61,30 +63,9 @@ function lightField(fluxAt) {
   return light
 }
 
-// Smooth curve through four neighbours, so the drawing has no kinks
-const cubic = (a, b, c, d, t) => b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
-
-/** Read a [rows × columns] field between its points. Columns wrap around the clock. */
-export function smoothSample(field, rows, columns, y, x) {
-  const y0 = Math.floor(y), x0 = Math.floor(x), across = []
-  for (let j = -1; j < 3; j++) {
-    const start = Math.min(Math.max(y0 + j, 0), rows - 1) * columns
-    const at = (i) => field[start + ((x0 + i) % columns + columns) % columns]
-    across.push(cubic(at(-1), at(0), at(1), at(2), x - x0))
-  }
-  return Math.max(0, cubic(across[0], across[1], across[2], across[3], y - y0))
-}
-
 // ---------- data for the shaders ----------
 
-export const FIELD = { width: 192, height: 221 }         // 7.5 minutes of local time × 0.25° of latitude, one block per hemisphere
 const MAGNETIC = { width: 480, height: 241 }             // every 0.75° on the globe
-
-const floatTexture = (data, width, height) => {
-  const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType)
-  texture.needsUpdate = true
-  return texture
-}
 
 // Position in the magnetic field for every place on Earth
 function magneticTexture() {
@@ -96,7 +77,9 @@ function magneticTexture() {
       data.set(vector, (j * width + i) * 4)
     }
   }
-  return floatTexture(data, width, height)
+  const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType)
+  texture.needsUpdate = true
+  return texture
 }
 
 // Shared by the oval and by the lines of the prototype
@@ -111,12 +94,6 @@ export const SHADER_TOOLS = `
     int y0 = clamp(int(f.y), 0, n.y - 1), y1 = min(y0 + 1, n.y - 1);
     return mix(mix(texelFetch(t, ivec2(x0, row + y0), 0), texelFetch(t, ivec2(x1, row + y0), 0), w.x),
                mix(texelFetch(t, ivec2(x0, row + y1), 0), texelFetch(t, ivec2(x1, row + y1), 0), w.x), w.y);
-  }
-  // A field by magnetic latitude and local time
-  vec4 fieldAt(sampler2D t, float mlat, float mlt) {
-    float y = (abs(mlat) - 35.0) * 4.0;
-    if (y < 0.0) return vec4(0.0);
-    return grid(t, vec2(mlt * 8.0, y), ivec2(${FIELD.width}, ${FIELD.height}), mlat < 0.0 ? ${FIELD.height} : 0);
   }
   // Magnetic latitude and longitude of a direction from the centre of the Earth
   vec2 magneticAt(vec3 n) {
@@ -142,6 +119,25 @@ const MAP_FRAGMENT = `
   ${SHADER_TOOLS}
   uniform sampler2D uLight; uniform vec3 uAircraft; uniform float uInSight;
   varying vec2 vUv;
+
+  // Strength by magnetic latitude and local time: a smooth curve through the 4 × 4 nearest points, so the drawing has no kinks
+  float cubic(vec4 p, float t) {
+    return p.y + 0.5 * t * (p.z - p.x + t * (2.0 * p.x - 5.0 * p.y + 4.0 * p.z - p.w + t * (3.0 * (p.y - p.z) + p.w - p.x)));
+  }
+  float lightAt(float mlat, float hour) {
+    vec2 p = vec2(hour * 2.0, abs(mlat) - 35.0), f = floor(p), w = p - f;
+    if (p.y < 0.0) return 0.0;
+    int block = mlat < 0.0 ? ${LIGHT_ROWS} : 0;
+    vec4 across;
+    for (int j = 0; j < 4; j++) {
+      int row = clamp(int(f.y) + j - 1, 0, ${LIGHT_ROWS - 1}) + block;
+      vec4 along;
+      for (int i = 0; i < 4; i++) along[i] = texelFetch(uLight, ivec2((int(f.x) + i + ${LIGHT_COLUMNS - 1}) % ${LIGHT_COLUMNS}, row), 0).r;
+      across[j] = cubic(along, w.x);
+    }
+    return max(cubic(across, w.y), 0.0);
+  }
+
   void main() {
     vec2 q = (vec2(fract(vUv.x * 2.0), vUv.y) * 2.0 - 1.0) * 0.6;
     float k = dot(q, q);
@@ -150,12 +146,12 @@ const MAP_FRAGMENT = `
 
     vec2 magnetic = magneticAt(n);
     float hour = localTime(magnetic.y);
-    float strength = fieldAt(uLight, magnetic.x, hour).r;
+    float strength = lightAt(magnetic.x, hour);
     float away = degrees(acos(clamp(dot(n, uAircraft), -1.0, 1.0)));
     float sight = uInSight * (1.0 - smoothstep(3.0, 13.0, away));      // a little brighter where the aircraft can see it
     float midday = (1.0 - smoothstep(0.0, 4.0, abs(hour - 12.0))) * (1.0 - smoothstep(78.0, 87.0, abs(magnetic.x)));      // high and red there
 
-    gl_FragColor = vec4(strength * mix(0.05, 1.0, darkness(n)) * mix(0.72, 1.1, sight), midday, strength, 1.0);
+    gl_FragColor = vec4(strength * darkness(n) * mix(0.72, 1.1, sight), midday, strength, 1.0);
   }
 `
 
@@ -239,7 +235,8 @@ const volumeFragment = (steps) => `
  * After any change, call prepare() before drawing the scene: it does nothing when nothing changed.
  */
 export function createAuroraOval({ renderer, steps = 28 }) {
-  const fieldData = new Float32Array(FIELD.width * FIELD.height * 2 * 4)
+  // North in the first rows, south after
+  const light = new THREE.DataTexture(new Float32Array(LIGHT_ROWS * LIGHT_COLUMNS * 2), LIGHT_COLUMNS, LIGHT_ROWS * 2, THREE.RedFormat, THREE.FloatType)
   const [x, y, z] = Aurora.fromMag(90, 0)
 
   // One set for both shaders. The volume doesn't read them all, but having the sun among its own
@@ -248,11 +245,11 @@ export function createAuroraOval({ renderer, steps = 28 }) {
     uSun: { value: new THREE.Vector3(1, 0, 0) },
     uSunMlon: { value: 0 },
     uMagnetic: { value: magneticTexture() },
-    uLight: { value: floatTexture(fieldData, FIELD.width, FIELD.height * 2) },
+    uLight: { value: light },
     uAircraft: { value: new THREE.Vector3(0, 1, 0) },
     uInSight: { value: 0 },
     uPole: { value: new THREE.Vector3(x, z, -y) },
-    uHeight: { value: 1.5 },          // times true scale
+    uHeight: { value: 1.2 },          // times true scale
     uPaper: { value: 0 },
     uOpacity: { value: 1 },
     uMaps: { value: null },
@@ -281,29 +278,28 @@ export function createAuroraOval({ renderer, steps = 28 }) {
   mesh.frustumCulled = false
 
   let isStale = true
-  let season = null, time = null
+  let day = null, activity = null, time = null
+  let flux = null                 // [north, south] for that day, at every Kp from 0 to 9
 
   const oval = {
     mesh,
     uniforms,
 
-    /** Time of year (ms) and activity. Without a Kp, a typical night for that month. */
-    setSeason(ms, kp = Aurora.medianKp(ms)) {
-      const day = Math.round(Aurora.dayOfYear(ms))
-      if (season === `${day} ${kp}`) return
-      season = `${day} ${kp}`
+    /** Time of year (ms) and activity (Kp). Cheap enough to call on every frame. */
+    setSeason(ms, kp) {
+      const newDay = Math.round(Aurora.dayOfYear(ms))
+      const newActivity = Math.round(kp * 50) / 50      // steps too small to see
+      if (newDay === day && newActivity === activity) return
+      if (newDay !== day) flux = [false, true].map(isSouth => Aurora.fluxFields(newDay, isSouth))
+      day = newDay
+      activity = newActivity
 
-      const level = Math.min(Math.floor(kp), 8), between = kp - level
-      for (const hemisphere of [0, 1]) {
-        const flux = Aurora.fluxFields(day, hemisphere === 1)
-        const light = lightField(i => flux[level][i] * (1 - between) + flux[level + 1][i] * between)
-        for (let j = 0; j < FIELD.height; j++) {
-          for (let i = 0; i < FIELD.width; i++) {
-            fieldData[((hemisphere * FIELD.height + j) * FIELD.width + i) * 4] = smoothSample(light, LIGHT_ROWS, LIGHT_COLUMNS, j * 0.25, i / 4)
-          }
-        }
-      }
-      uniforms.uLight.value.needsUpdate = true
+      const level = Math.min(Math.floor(activity), 8), between = activity - level
+      flux.forEach((levels, hemisphere) => {
+        const field = lightField(i => levels[level][i] * (1 - between) + levels[level + 1][i] * between)
+        light.image.data.set(field, hemisphere * field.length)
+      })
+      light.needsUpdate = true
       isStale = true
     },
 

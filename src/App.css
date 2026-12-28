@@ -330,6 +330,10 @@ body:has(.bw-mode) {
   color: rgba(40, 40, 40, 0.85);
 }
 
+.bw-mode .aurora-note {
+  color: rgba(40, 40, 40, 0.5);
+}
+
 .bw-mode .footer-info,
 .bw-mode .footer-info a {
   color: rgba(40, 40, 40, 0.3);
@@ -2290,6 +2294,18 @@ canvas {
   margin: 0 6px;
 }
 
+.aurora-note {
+  position: absolute;
+  bottom: 20px;
+  right: 32px;
+  max-width: max(110px, calc(50vw - 270px));  /* wraps rather than run under the panel */
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: right;
+  color: rgba(255, 255, 255, 0.5);
+  pointer-events: none;
+}
+
 .route-plane-icon {
   width: 14px;
   height: 14px;
@@ -3139,6 +3155,12 @@ canvas {
   }
   
   /* Footer - smaller text */
+  .aurora-note {
+    font-size: 10px;
+    bottom: 16px;
+    right: 16px;
+  }
+
   .footer-info {
     font-size: 10px;
     bottom: 16px;
@@ -3735,6 +3757,21 @@ canvas {
   /* Hide footer on mobile - now in hamburger menu */
   .footer-info {
     display: none;
+  }
+
+  /* Under the logo and the search pill, once there is a flight */
+  .aurora-note {
+    display: none;
+  }
+
+  .has-flight .aurora-note {
+    display: block;
+    top: 74px;
+    bottom: auto;
+    left: 0;
+    right: 0;
+    max-width: none;
+    text-align: center;
   }
 
   /* === OFF-CANVAS MOBILE MENU === */

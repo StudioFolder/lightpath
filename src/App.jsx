@@ -16,9 +16,10 @@ import { calculateSolarDeclination, getSubsolarPoint, getSunAngle, isPointInDayl
 import { createAirportLabelTexture, createTransitionLabelTexture } from './utils/sceneUtils'
 import { animateValue } from './utils/animationUtils'
 import { createSceneWatcher } from './utils/sceneWatcher'
-import { loadTables as loadAuroraTables } from './utils/auroraUtils'
+import { loadTables as loadAuroraTables, medianKp } from './utils/auroraUtils'
 import { createAuroraOval } from './utils/auroraOval'
 import { lookupFlight } from './services/fr24'
+import { loadAuroraActivity, kpAt } from './services/aurora'
 import { interpolateTimestamp, createTimeToPath, RouteCurve } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
@@ -41,6 +42,7 @@ const BG_COLOR_BW   = '#f5f5f5'
 const MAX_IDLE_MS = 1000          // redraw at least this often, as a safety net
 const PHONE_MIN_FRAME_MS = 10     // caps 120 Hz phones at 60 frames a second, lets 60 and 90 Hz ones through
 const DOT_PULSE_MS = 30           // how often the location dot changes brightness
+const AURORA_REFRESH_MS = 15 * 60 * 1000  // how often to ask for newer aurora activity
 const PANEL_UPDATE_MS = 30        // how often the slider and times follow the plane during playback
 const MAX_PLAYBACK_STEP_MS = 250  // after a pause (hidden tab, slow device), carry on instead of jumping ahead
 
@@ -86,6 +88,7 @@ function App() {
   const [showTimezones, setShowTimezones] = useState(false)
   const [showFirRegions, setShowFirRegions] = useState(false)
   const [showMoonPath, setShowMoonPath] = useState(true)
+  const [auroraNote, setAuroraNote] = useState(null)  // says where the aurora's strength comes from
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false)
   const [isPanelFading, setIsPanelFading] = useState(false) // Drives .fading class for mobile collapse/expand fade-then-switch pattern
   const [autoRotate, setAutoRotate] = useState(true)
@@ -129,6 +132,7 @@ function App() {
   const progressTubeRef = useRef(null)
   const moonVisibilityPathRef = useRef(null)
   const auroraOvalRef = useRef(null)
+  const auroraActivityRef = useRef({ previous: null, current: null, mix: 1 })  // see loadAuroraActivity; mix eases from one to the other
   const transitionLabelsRef = useRef([])
   const departureLabelRef = useRef(null)
   const arrivalLabelRef = useRef(null)
@@ -886,12 +890,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       })
       .catch(err => console.error('Error loading aurora data:', err))
 
-    // Strength for the time of year on a typical night, placed for this exact moment.
-    // The middle of the flight sets the time of year, so it can't jump on the way.
+    // The middle of the flight sets the time of year, so it can't jump on the way
     function updateAurora(time, sunDirection, seasonTime = time) {
       const auroraOval = auroraOvalRef.current
       if (!auroraOval) return
-      auroraOval.setSeason(seasonTime.getTime())
+      const { previous, current, mix } = auroraActivityRef.current
+      const kpOf = (activity) => activity?.series ? kpAt(activity.series, time.getTime()) : medianKp(seasonTime.getTime())
+      const kp = mix < 1 ? kpOf(previous) + (kpOf(current) - kpOf(previous)) * mix : kpOf(current)
+      auroraOval.setSeason(seasonTime.getTime(), kp)
       auroraOval.setTime(time.getTime(), sunDirection)
     }
 
@@ -3253,6 +3259,31 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       
     }, [showTwilightLines])
 
+    // Aurora activity for the flight, or for now when there is none
+    useEffect(() => {
+      const flight = flightResults ? flightDataRef.current : null
+      let isCurrent = true
+      let easing = null
+
+      const load = async () => {
+        const start = flight ? flight.departureTime.getTime() : Date.now()
+        const activity = await loadAuroraActivity(start, start + (flight?.flightDurationMs ?? 0))
+        if (!isCurrent) return
+        const shown = auroraActivityRef.current = { previous: auroraActivityRef.current.current, current: activity, mix: 0 }
+        easing = animateValue(0, 1, value => { shown.mix = value })
+        setAuroraNote({ flightResults, label: activity.label })
+      }
+
+      load()
+      const timer = setInterval(load, AURORA_REFRESH_MS)
+      return () => {
+        isCurrent = false
+        clearInterval(timer)
+        easing?.cancel()
+        auroraActivityRef.current.mix = 1
+      }
+    }, [flightResults])
+
     // Moon visibility path toggle (affects the 3D path only, not the moon stat)
     useEffect(() => {
       showMoonPathRef.current = showMoonPath
@@ -4645,6 +4676,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           <span className="separator">·</span>
           <a href="mailto:lightpath@studiofolder.it">Get in touch</a>
         </div>
+
+        {auroraNote && auroraNote.flightResults === flightResults && (
+          <div className="aurora-note">{auroraNote.label}</div>
+        )}
 
         <div className="bw-toggle-overlay">
           <label>

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import * as A from '../../src/utils/auroraUtils.js'
-import { createAuroraOval, smoothSample, SHADER_TOOLS, FIELD } from '../../src/utils/auroraOval.js'
+import { createAuroraOval, SHADER_TOOLS } from '../../src/utils/auroraOval.js'
 import TABLES from '../../public/aurora-tables.json'
 import earthURL from '../../public/earth-texture.webp'
 import oceanURL from '../../public/ocean-mask.webp'
@@ -10,7 +10,7 @@ import planeURL from '../../public/plane-icon.svg'
 import planeBWURL from '../../public/plane-icon-bw.svg'
 
 A.loadTables(TABLES)
-const D2R = Math.PI / 180, R = 2, PATH_R = 2.01, CW = FIELD.width, CH = FIELD.height
+const D2R = Math.PI / 180, R = 2, PATH_R = 2.01
 const $ = id => document.getElementById(id)
 const isPhone = innerWidth <= 600
 
@@ -84,6 +84,14 @@ const oval = createAuroraOval({ renderer, steps: isPhone ? 18 : 28 }), shared = 
 oval.mesh.renderOrder = 4; scene.add(oval.mesh)
 
 // Chance towards the pole (r), towards the equator (g) and in any direction (a), by |magnetic latitude| and local time
+const CW = 192, CH = 221
+function smoothSample(f, nM, nT, y, x) {
+  const c = (a, b, d, e, t) => b + 0.5 * t * (d - a + t * (2 * a - 5 * b + 4 * d - e + t * (3 * (b - d) + e - a)))
+  const y0 = Math.floor(y), x0 = Math.floor(x), q = []
+  for (let j = -1; j < 3; j++) { const k = Math.min(Math.max(y0 + j, 0), nM - 1) * nT, g = i => f[k + ((x0 + i) % nT + nT) % nT]; q.push(c(g(-1), g(0), g(1), g(2), x - x0)) }
+  return Math.max(0, c(q[0], q[1], q[2], q[3], y - y0))
+}
+const FIELD_AT = `vec4 fieldAt(sampler2D t, float mlat, float mlt){ float y = (abs(mlat) - 35.0) * 4.0; if (y < 0.0) return vec4(0.0); return grid(t, vec2(mlt * 8.0, y), ivec2(${CW}, ${CH}), mlat < 0.0 ? ${CH} : 0); }`
 const chanceData = new Float32Array(CW * CH * 2 * 4), chanceTex = new THREE.DataTexture(chanceData, CW, CH * 2, THREE.RGBAFormat, THREE.FloatType)
 function fillChance(flight) {
   for (const h of [0, 1]) { const f = flight.fieldsFor(h === 1).mean
@@ -102,7 +110,7 @@ const LEVELS = [0.1, 0.2, 0.35, 0.5, 0.65, 0.8]
 const isoMat = new THREE.ShaderMaterial({
   uniforms: { ...shared, uAlpha: { value: 1 } }, transparent: true, depthWrite: false,
   vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `${SHADER_TOOLS} uniform sampler2D uChance; uniform float uDpr; uniform float uAlpha; varying vec3 vP;
+  fragmentShader: `${SHADER_TOOLS} ${FIELD_AT} uniform sampler2D uChance; uniform float uDpr; uniform float uAlpha; varying vec3 vP;
     vec4 ink(float v){ float t = clamp((v - 0.1) / 0.6, 0.0, 1.0);
       return vec4(uPaper > 0.5 ? vec3(1.0) : vec3(${hexToRGB(ISO_COLOUR)}), mix(0.24, 1.0, t)); }
     const float LEVEL[${LEVELS.length}] = float[${LEVELS.length}](${LEVELS.map(l => l.toFixed(3)).join(',')});
