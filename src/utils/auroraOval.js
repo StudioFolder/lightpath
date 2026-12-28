@@ -302,7 +302,7 @@ export function createAuroraOval({ renderer, steps = 28 }) {
     /** Time of year (ms) and activity (Kp). Cheap enough to call on every frame. */
     setSeason(ms, kp) {
       const newDay = Math.round(Aurora.dayOfYear(ms))
-      const newActivity = Math.round(kp * 50) / 50      // steps too small to see
+      const newActivity = Aurora.clamp(Math.round(kp * 50) / 50, 0, 9)      // steps too small to see
       if (newDay === day && newActivity === activity) return
       if (newDay !== day) flux = [false, true].map(isSouth => Aurora.fluxFields(newDay, isSouth))
       day = newDay

@@ -1,3 +1,5 @@
+import { loadTables } from '../utils/auroraUtils.js'
+
 const HOUR_MS = 60 * 60 * 1000
 const INTERVAL_MS = 3 * HOUR_MS          // each Kp value stands for three hours
 const FORECAST_MS = 72 * HOUR_MS         // how far NOAA's forecast can reach
@@ -13,6 +15,14 @@ const typical = (ms) => ({
   series: null,
   label: `Aurora: typical ${new Date(ms).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })} night, not a forecast`,
 })
+
+let tables = null
+/** The aurora tables (420 KB), fetched once however many times this is called. */
+export function loadAuroraTables() {
+  tables ??= fetch('/aurora-tables.json').then(res => res.json()).then(loadTables)
+  tables.catch(() => { tables = null })      // try again next time
+  return tables
+}
 
 /**
  * How active the aurora is between two moments: measured for the past, estimated for now, forecast for

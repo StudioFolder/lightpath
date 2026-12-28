@@ -16,11 +16,12 @@ import { calculateSolarDeclination, getSubsolarPoint, getSunAngle, isPointInDayl
 import { createAirportLabelTexture, createTransitionLabelTexture } from './utils/sceneUtils'
 import { animateValue } from './utils/animationUtils'
 import { createSceneWatcher } from './utils/sceneWatcher'
-import { loadTables as loadAuroraTables, medianKp } from './utils/auroraUtils'
+import { medianKp, seeAlong } from './utils/auroraUtils'
 import { createAuroraOval } from './utils/auroraOval'
+import { createAuroraWings } from './utils/auroraWings'
 import { lookupFlight } from './services/fr24'
-import { loadAuroraActivity, kpAt } from './services/aurora'
-import { interpolateTimestamp, createTimeToPath, RouteCurve } from './utils/routeInterpolation'
+import { loadAuroraTables, loadAuroraActivity, kpAt } from './services/aurora'
+import { interpolateTimestamp, createTimeToPath, samplePath, RouteCurve } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
 import ShareButton from './components/ShareButton'
@@ -43,6 +44,7 @@ const MAX_IDLE_MS = 1000          // redraw at least this often, as a safety net
 const PHONE_MIN_FRAME_MS = 10     // caps 120 Hz phones at 60 frames a second, lets 60 and 90 Hz ones through
 const DOT_PULSE_MS = 30           // how often the location dot changes brightness
 const AURORA_REFRESH_MS = 15 * 60 * 1000  // how often to ask for newer aurora activity
+const AURORA_SAMPLES = 480          // points along the path where the chance of an aurora is worked out
 const PANEL_UPDATE_MS = 30        // how often the slider and times follow the plane during playback
 const MAX_PLAYBACK_STEP_MS = 250  // after a pause (hidden tab, slow device), carry on instead of jumping ahead
 
@@ -132,6 +134,7 @@ function App() {
   const progressTubeRef = useRef(null)
   const moonVisibilityPathRef = useRef(null)
   const auroraOvalRef = useRef(null)
+  const auroraWingsRef = useRef(null)
   const auroraActivityRef = useRef({ previous: null, current: null, mix: 1 })  // see loadAuroraActivity; mix eases from one to the other
   const transitionLabelsRef = useRef([])
   const departureLabelRef = useRef(null)
@@ -875,11 +878,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
     // Aurora oval. Its data loads on its own, so it never holds up the rest of the page
     let isDisposed = false
-    fetch('/aurora-tables.json')
-      .then(res => res.json())
-      .then(tables => {
+    loadAuroraTables()
+      .then(() => {
         if (isDisposed) return
-        loadAuroraTables(tables)
         const auroraOval = createAuroraOval({ renderer, steps: window.innerWidth <= 600 ? 18 : 28 })
         auroraOval.setPaper(isBWModeRef.current)
         auroraOval.mesh.renderOrder = -1
@@ -1114,6 +1115,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (hasFlightPathRef.current && flightLineRef.current && flightLineRef.current.userData.routeCurve) {
         const progress = pathProgress
         const curve = flightLineRef.current.userData.routeCurve
+
+        auroraWingsRef.current?.setProgress(progress)
 
         // Reveal progress tube via drawRange
         if (progressTubeRef.current && progress > 0) {
@@ -3259,18 +3262,47 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       
     }, [showTwilightLines])
 
-    // Aurora activity for the flight, or for now when there is none
+    // Aurora activity for the flight, or for now when there is none, and the strokes that point to the aurora along the path
     useEffect(() => {
       const flight = flightResults ? flightDataRef.current : null
       let isCurrent = true
       let easing = null
 
+      const removeWings = () => {
+        const wings = auroraWingsRef.current
+        if (!wings) return
+        wings.mesh.removeFromParent()
+        wings.dispose()
+        auroraWingsRef.current = null
+      }
+
+      const drawWings = (activity) => {
+        const { points, times } = samplePath(flight, callsignControlPointsRef.current, ROUTE_CURVE_TENSION, AURORA_SAMPLES)
+        const samples = seeAlong(points, times, activity.series && (ms => kpAt(activity.series, ms)))
+        const km = flightResults.distance
+        const wings = createAuroraWings({ samples, km, scale: getFlightScale(km).scaleFactor * viewportScaleRef.current })
+        wings.setPaper(isBWModeRef.current)
+        wings.mesh.renderOrder = -0.5  // over the oval, under the path
+        sceneRef.current.add(wings.mesh)
+        auroraWingsRef.current = wings
+        return wings
+      }
+
       const load = async () => {
         const start = flight ? flight.departureTime.getTime() : Date.now()
-        const activity = await loadAuroraActivity(start, start + (flight?.flightDurationMs ?? 0))
-        if (!isCurrent) return
+        const [activity, hasTables] = await Promise.all([
+          loadAuroraActivity(start, start + (flight?.flightDurationMs ?? 0)),
+          loadAuroraTables().then(() => true, () => false),
+        ])
+        if (!isCurrent || !sceneRef.current) return
+        const isFirst = !auroraWingsRef.current
+        removeWings()
+        const wings = flight && hasTables ? drawWings(activity) : null
         const shown = auroraActivityRef.current = { previous: auroraActivityRef.current.current, current: activity, mix: 0 }
-        easing = animateValue(0, 1, value => { shown.mix = value })
+        easing = animateValue(0, 1, value => {
+          shown.mix = value
+          if (isFirst) wings?.setOpacity(value)
+        })
         setAuroraNote({ flightResults, label: activity.label })
       }
 
@@ -3281,6 +3313,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         clearInterval(timer)
         easing?.cancel()
         auroraActivityRef.current.mix = 1
+        removeWings()
       }
     }, [flightResults])
 
@@ -4265,11 +4298,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           planeIconRef.current.material.opacity = planeOriginalOpacity * fadeT
         }
         auroraOvalRef.current?.setOpacity(fadeT)
+        auroraWingsRef.current?.setOpacity(fadeT)
         
         // Swap textures at midpoint
         if (t >= 0.5 && !texturesSwapped) {
           texturesSwapped = true
           auroraOvalRef.current?.setPaper(isBWMode)
+          auroraWingsRef.current?.setPaper(isBWMode)
           
           // Swap plane texture
           if (planeIconRef.current && newPlaneTexture) {

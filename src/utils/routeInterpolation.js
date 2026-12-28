@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { latLonToVector3 } from './geoUtils'
+import { greatCircle } from './auroraUtils'
 
 /**
  * Centripetal Catmull-Rom curve with adjustable tangent strength.
@@ -128,4 +130,37 @@ export function createTimeToPath(controlPoints, arcLengthFractions) {
     const t = segSpan > 0 ? (timeFraction - timeFractions[i]) / segSpan : 1;
     return arcLengthFractions[i] + t * (arcLengthFractions[i + 1] - arcLengthFractions[i]);
   };
+}
+
+/**
+ * Points evenly spaced along a flight, with the time at each, on the same path and
+ * clock as the drawn one: the control points in flight mode, a great circle in route mode.
+ *
+ * @param {object} flight          - { departure, arrival, departureTime, flightDurationMs }
+ * @param {Array | null} controlPoints - Array of { lat, lon, timestamp } in flight mode
+ * @param {number} tension         - as given to RouteCurve
+ * @param {number} count
+ * @returns {{ points: number[][], times: number[] }} unit vectors (x to 0° longitude, z to the north pole) and ms
+ */
+export function samplePath(flight, controlPoints, tension, count) {
+  const fractions = Array.from({ length: count }, (_, i) => i / (count - 1))
+
+  if (!controlPoints) {
+    const { departure, arrival, departureTime, flightDurationMs } = flight
+    return {
+      points: greatCircle([departure.lat, departure.lon], [arrival.lat, arrival.lon], count).points,
+      times: fractions.map(f => departureTime.getTime() + f * flightDurationMs),
+    }
+  }
+
+  const curve = new RouteCurve(controlPoints.map(cp => latLonToVector3(cp.lat, cp.lon, 1)), tension)
+  const lengths = curve.getLengths(controlPoints.length - 1)
+  const arcLengthFractions = lengths.map(l => l / lengths[lengths.length - 1])
+  return {
+    points: fractions.map(f => {
+      const { x, y, z } = curve.getPointAt(f).normalize()
+      return [x, -z, y]
+    }),
+    times: fractions.map(f => interpolateTimestamp(controlPoints, f, arcLengthFractions).getTime()),
+  }
 }

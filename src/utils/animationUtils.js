@@ -16,7 +16,7 @@ export function animateValue(from, to, onUpdate, onComplete) {
   const animate = (now) => {
     if (cancelled) return
 
-    const elapsed = now - startTime
+    const elapsed = Math.max(0, now - startTime)  // a frame's clock can start just before startTime
     const t = Math.min(elapsed / duration, 1)
     const easeT = t * (2 - t) // Ease out
 

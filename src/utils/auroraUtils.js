@@ -173,9 +173,9 @@ function lookTable() {
       const dl = Math.atan2(Math.sin(A_) * Math.sin(g) * Math.cos(a), Math.cos(g) - Math.sin(a) * Math.sin(la))
       const y = (la * R2D - G.m0) / G.dm; if (y < 0) continue
       const y0 = Math.min(Math.floor(y), G.nM - 2), x = mod(dl * R2D / 7.5, G.nT), x0 = Math.floor(x)
-      row[half].push([y0, y - y0, x0, x - x0, w, angleAbove(d)])
+      row[half].push(y0, y - y0, x0, x - x0, w, angleAbove(d))
     }
-    out.push(row)
+    out.push({ pole: new Float32Array(row.pole), equator: new Float32Array(row.equator) })      // six numbers per direction, packed: read a million times per flight
   }
   return out
 }
@@ -195,12 +195,13 @@ export function chanceFields(flux) {
     const res = Object.fromEntries(FIELDS.map(name => [name, new Float32Array(p.length)]))
     for (let i = 0; i < nM; i++) for (const half of ['pole', 'equator']) for (let t = 0; t < nT; t++) {
       let best = 0, sum = 0, total = 0
-      for (const [y0, ty, x0, tx, w, angle] of looks[i][half]) {
-        const a = (t + x0) % nT, b = (a + 1) % nT, o = y0 * nT
-        const v = w * ((p[o + a] * (1 - tx) + p[o + b] * tx) * (1 - ty) + (p[o + nT + a] * (1 - tx) + p[o + nT + b] * tx) * ty)
+      const look = looks[i][half]
+      for (let n = 0; n < look.length; n += 6) {
+        const ty = look[n + 1], tx = look[n + 3], a = (t + look[n + 2]) % nT, b = (a + 1) % nT, o = look[n] * nT
+        const v = look[n + 4] * ((p[o + a] * (1 - tx) + p[o + b] * tx) * (1 - ty) + (p[o + nT + a] * (1 - tx) + p[o + nT + b] * tx) * ty)
         if (v > best) best = v
-        const weight = v ** 4                // directions nearly as good as the best count, much weaker ones don't
-        sum += weight * angle; total += weight
+        const weight = v * v * v * v         // directions nearly as good as the best count, much weaker ones don't
+        sum += weight * look[n + 5]; total += weight
       }
       res[half][i * nT + t] = best
       res[`${half}Angle`][i * nT + t] = total > 0 ? best * sum / total : 0
@@ -213,8 +214,14 @@ export function chanceFields(flux) {
     for (let i = 0; i < p.length; i++) res.any[i] = Math.max(res.pole[i], res.equator[i])
     // Even out the last grid steps (under 1° of latitude, half an hour of local time)
     for (const f of Object.values(res)) for (let pass = 0; pass < 2; pass++) {
-      const g = f.slice(), at = (i, t) => g[clamp(i, 0, nM - 1) * nT + mod(t, nT)]
-      for (let i = 0; i < nM; i++) for (let t = 0; t < nT; t++) f[i * nT + t] = 0.25 * at(i, t) + 0.125 * (at(i - 1, t) + at(i + 1, t) + at(i, t - 1) + at(i, t + 1)) + 0.0625 * (at(i - 1, t - 1) + at(i - 1, t + 1) + at(i + 1, t - 1) + at(i + 1, t + 1))
+      const g = f.slice()
+      for (let i = 0; i < nM; i++) {
+        const o = i * nT, up = Math.max(i - 1, 0) * nT, down = Math.min(i + 1, nM - 1) * nT
+        for (let t = 0; t < nT; t++) {
+          const l = (t + nT - 1) % nT, r = (t + 1) % nT
+          f[o + t] = 0.25 * g[o + t] + 0.125 * (g[up + t] + g[down + t] + g[o + l] + g[o + r]) + 0.0625 * (g[up + l] + g[up + r] + g[down + l] + g[down + r])
+        }
+      }
     }
     return res
   })
@@ -228,8 +235,18 @@ export function sampleField(f, amlat, mlt) {
 }
 export function blend(fields, weights) {
   const out = {}
-  for (const c of FIELDS) { out[c] = new Float32Array(fields[0][c].length); fields.forEach((f, k) => { if (weights[k] > 0) for (let i = 0; i < out[c].length; i++) out[c][i] += weights[k] * f[c][i] }) }
+  for (const c of FIELDS) { out[c] = new Float32Array(G.nM * G.nT); fields.forEach((f, k) => { if (weights[k] > 0) for (let i = 0; i < out[c].length; i++) out[c][i] += weights[k] * f[c][i] }) }
   return out
+}
+// The chance fields for one day, hemisphere and whole Kp level, worked out the first time they are needed
+const levels = new Map(), fluxes = new Map()
+const remember = (map, limit, key, make) => {
+  if (!map.has(key)) { if (map.size >= limit) map.clear(); map.set(key, make()) }
+  return map.get(key)
+}
+function chanceLevel(day, south, k) {
+  return remember(levels, 60, `${day} ${south} ${k}`, () =>
+    chanceFields([remember(fluxes, 4, `${day} ${south}`, () => fluxFields(day, south))[k]])[0])
 }
 
 // ---------- how active ----------
@@ -261,40 +278,56 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const unit = a => { const n = Math.hypot(...a); return a.map(x => x / n) }
 
-const cache = new Map()
-export function computeFlight({ from, to, depMs, kp, n = 480 }) {
-  const { points, km } = greatCircle(from, to, n), durMs = km / 750 * 3600e3
-  const midMs = depMs + durMs / 2, doy = dayOfYear(midMs), w = kpWeights(midMs, kp)
-  const byHemi = {}, day = Math.round(doy)
-  const fieldsFor = south => byHemi[south] ??= (() => { const each = cache.get(`${day}${south}`) ?? chanceFields(fluxFields(day, south)); cache.set(`${day}${south}`, each); return { each, mean: blend(each, w) } })()
-  const peak = new Array(10).fill(0), S = []
-  for (let i = 0; i < n; i++) {
-    const ms = depMs + durMs * i / (n - 1), p = points[i], { lat, lon } = latLonOf(p), ss = subsolar(ms)
-    const { mlat, mlon } = toMag(lat, lon), mlt = mltOf(mlon, sunMagLon(ms)), am = Math.abs(mlat), f = fieldsFor(mlat < 0)
-    const sunAlt = sunAltitude(lat, lon, ss), dark = darkness(sunAlt)
-    for (let k = 0; k < 10; k++) if (w[k] > 0 && dark > 0) peak[k] = Math.max(peak[k], dark * sampleField(f.each[k].any, am, mlt))
+// What can be seen of the aurora from points along a flight, evenly spaced or not. Points are unit vectors (x to 0°, z to the
+// north pole) with the time (ms) at each. kpAt gives the activity at a moment; without it, any night at that time of year.
+export function seeAlong(points, times, kpAt = null) {
+  const n = points.length, mid = (times[0] + times[n - 1]) / 2, day = Math.round(dayOfYear(mid)), weights = kpAt ? null : kpWeights(mid, null), means = {}
+  const meanOf = south => means[south] ??= blend(weights.map((w, k) => w > 0 ? chanceLevel(day, south, k) : null), weights)
+  const readerFor = (south, ms) => {
+    if (!kpAt) { const f = meanOf(south); return (name, am, mlt) => sampleField(f[name], am, mlt) }
+    const kp = clamp(kpAt(ms), 0, 9), k = Math.min(Math.floor(kp), 8), t = kp - k, a = chanceLevel(day, south, k), b = t > 0 ? chanceLevel(day, south, k + 1) : a
+    return (name, am, mlt) => lerp(sampleField(a[name], am, mlt), sampleField(b[name], am, mlt), t)
+  }
+  const S = points.map((p, i) => {
+    const ms = times[i], { lat, lon } = latLonOf(p), { mlat, mlon } = toMag(lat, lon), sunAlt = sunAltitude(lat, lon, subsolar(ms))
+    return { ms, p, lat, lon, mlat, mlon, mlt: mltOf(mlon, sunMagLon(ms)), sunAlt, dark: darkness(sunAlt) }
+  })
+  const isInRange = s => Math.abs(s.mlat) >= G.m0, isWorthIt = S.some(s => s.dark > 0 && isInRange(s))      // otherwise skip the work: daylight, or too far from both ovals
+  S.forEach((s, i) => {
+    const { p, mlat, mlon, mlt, dark } = s, am = Math.abs(mlat)
     // Direction along the magnetic meridian, towards the magnetic pole, on the ground plane
     let dir = [0, 0, 1]
     if (am > 44.5) {
-      const s = Math.sign(mlat), q = fromMag(s * Math.min(am + 0.6, 89.9), mlon), r = fromMag(s * Math.max(am - 0.6, 44), mlon)
+      const h = Math.sign(mlat), q = fromMag(h * Math.min(am + 0.6, 89.9), mlon), r = fromMag(h * Math.max(am - 0.6, 44), mlon)
       dir = q.map((x, c) => x - r[c])
     }
-    dir = unit(dir.map((x, c) => x - p[c] * dot(dir, p)))
+    s.dir = unit(dir.map((x, c) => x - p[c] * dot(dir, p)))
     const next = points[Math.min(i + 1, n - 1)], prev = points[Math.max(i - 1, 0)]
-    const right = unit(cross(next.map((x, c) => x - prev[c]), p))       // starboard
-    const angleOf = side => sampleField(f.mean[`${side}Angle`], am, mlt) / Math.max(sampleField(f.mean[side], am, mlt), 1e-6)
-    S.push({ poleAngle: angleOf('pole'), equatorAngle: angleOf('equator'), ms, p, lat, lon, mlat, mlon, mlt, sunAlt, dark, dir, starboard: dot(dir, right),
-      pole: dark * sampleField(f.mean.pole, am, mlt), equator: dark * sampleField(f.mean.equator, am, mlt), any: dark * sampleField(f.mean.any, am, mlt) })
-  }
-  // Activity lasts for hours, so one level holds for the whole flight: average the best moment of each level
-  const chance = peak.reduce((s, v, k) => s + w[k] * v, 0)
-  // Chance on each side of the cabin
-  for (const s of S) {
+    s.starboard = dot(s.dir, unit(cross(next.map((x, c) => x - prev[c]), p)))
+    const read = isWorthIt && isInRange(s) ? readerFor(mlat < 0, s.ms) : () => 0
+    for (const side of ['pole', 'equator']) {
+      const chance = read(side, am, mlt)
+      s[side] = dark * chance
+      s[`${side}Angle`] = read(`${side}Angle`, am, mlt) / Math.max(chance, 1e-6)
+    }
+    s.any = dark * read('any', am, mlt)
+    // Chance on each side of the cabin
     const across = clamp(Math.abs(s.starboard) / Math.cos(60 * D2R), 0, 1)      // little to see dead ahead or behind
-    const poleRight = s.starboard >= 0
-    s.right = across * (poleRight ? s.pole : s.equator)
-    s.left = across * (poleRight ? s.equator : s.pole)
-    s.chance = s.any
-  }
-  return { samples: S, km, durMs, depMs, chance, weights: w, fields: byHemi, fieldsFor, doy, drawnKp: kp ?? medianKp(midMs) }
+    s.right = across * (s.starboard >= 0 ? s.pole : s.equator)
+    s.left = across * (s.starboard >= 0 ? s.equator : s.pole)
+  })
+  return S
+}
+
+export function computeFlight({ from, to, depMs, kp, n = 480 }) {
+  const { points, km } = greatCircle(from, to, n), durMs = km / 750 * 3600e3
+  const midMs = depMs + durMs / 2, doy = dayOfYear(midMs), day = Math.round(doy), w = kpWeights(midMs, kp)
+  const samples = seeAlong(points, points.map((_, i) => depMs + durMs * i / (n - 1)), kp == null ? null : () => kp)
+  const byHemi = {}
+  const fieldsFor = south => byHemi[south] ??= { mean: blend(w.map((x, k) => x > 0 ? chanceLevel(day, south, k) : null), w) }
+  // Activity lasts for hours, so one level holds for the whole flight: average the best moment of each level
+  const chance = w.reduce((sum, x, k) => x > 0
+    ? sum + x * samples.reduce((best, s) => s.dark > 0 && Math.abs(s.mlat) >= G.m0 ? Math.max(best, s.dark * sampleField(chanceLevel(day, s.mlat < 0, k).any, Math.abs(s.mlat), s.mlt)) : best, 0)
+    : sum, 0)
+  return { samples, km, durMs, depMs, chance, weights: w, fieldsFor, doy, drawnKp: kp ?? medianKp(midMs) }
 }
