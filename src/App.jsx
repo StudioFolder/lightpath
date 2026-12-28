@@ -24,7 +24,7 @@ import { loadAuroraTables, loadAuroraActivity, kpAt } from './services/aurora'
 import { interpolateTimestamp, createTimeToPath, samplePath, RouteCurve } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
-import LayersPanel from './components/LayersPanel'
+import LayersPanel, { LayerList } from './components/LayersPanel'
 import ShareButton from './components/ShareButton'
 import AnimationControls from './components/AnimationControls'
 import { Analytics } from '@vercel/analytics/react'
@@ -4376,6 +4376,24 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       
     }, [isBWMode])
 
+    const layerGroups = [
+      { name: 'Sky', layers: [
+        { id: 'aurora', name: 'Aurora', letter: 'N', isOn: showAurora, onToggle: () => setShowAurora(!showAurora) },
+        { id: 'moon', name: 'Moon', letter: 'M', isOn: showMoonPath, onToggle: () => setShowMoonPath(!showMoonPath), isDisabled: !flightResults },
+        { id: 'twilight', name: 'Twilight', letter: 'L', isOn: showTwilightLines, onToggle: () => setShowTwilightLines(!showTwilightLines) },
+      ] },
+      { name: 'Globe', layers: [
+        { id: 'airports', name: 'Airports', letter: 'A', isOn: showAirports, onToggle: () => setShowAirports(!showAirports) },
+        { id: 'graticule', name: 'Graticule', letter: 'G', isOn: showGraticule, onToggle: () => setShowGraticule(!showGraticule) },
+        { id: 'timezones', name: 'Timezones', letter: 'T', isOn: showTimezones, onToggle: () => setShowTimezones(!showTimezones) },
+        { id: 'airspace', name: 'Airspace', letter: 'F', isOn: showFirRegions, onToggle: () => setShowFirRegions(!showFirRegions) },
+      ] },
+      { name: 'View', layers: [
+        { id: 'follow', name: 'Follow Plane', isOn: followPlaneMode, onToggle: () => setFollowPlaneMode(!followPlaneMode), isDisabled: !flightResults },
+        { id: 'paper', name: 'Paper Mode', isOn: isBWMode, onToggle: () => setIsBWMode(!isBWMode) },
+      ] },
+    ]
+
     return (
       <div className={`app ${isLoading ? 'loading' : 'loaded'} ${isBWMode ? 'bw-mode' : ''} ${flightResults ? 'has-flight' : ''} ${showFlightStats ? 'stats-visible' : ''} ${isPlaying ? 'playing' : ''} ${showMobileMenu ? 'menu-open' : ''} ${isMobileMenuClosing ? 'menu-closing' : ''}`}>
         <div className="info-overlay">
@@ -4465,6 +4483,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
                   <ReactMarkdown components={{ a: ({node: _node, ...props}) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>{dataContent}</ReactMarkdown>
                 </div>
               )}
+
+              <LayerList groups={layerGroups} />
               
               </div>
               <div className="mobile-menu-bottom">
@@ -4552,23 +4572,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
             setIsLayersOpen(isOpen)
             if (isOpen) setExpandedSection(null)  // About and Data need the same space
           }}
-          groups={[
-            { name: 'Sky', layers: [
-              { id: 'aurora', name: 'Aurora', letter: 'N', isOn: showAurora, onToggle: () => setShowAurora(!showAurora) },
-              { id: 'moon', name: 'Moon', letter: 'M', isOn: showMoonPath, onToggle: () => setShowMoonPath(!showMoonPath), isDisabled: !flightResults },
-              { id: 'twilight', name: 'Twilight', letter: 'L', isOn: showTwilightLines, onToggle: () => setShowTwilightLines(!showTwilightLines) },
-            ] },
-            { name: 'Globe', layers: [
-              { id: 'airports', name: 'Airports', letter: 'A', isOn: showAirports, onToggle: () => setShowAirports(!showAirports) },
-              { id: 'graticule', name: 'Graticule', letter: 'G', isOn: showGraticule, onToggle: () => setShowGraticule(!showGraticule) },
-              { id: 'timezones', name: 'Timezones', letter: 'T', isOn: showTimezones, onToggle: () => setShowTimezones(!showTimezones) },
-              { id: 'airspace', name: 'Airspace', letter: 'F', isOn: showFirRegions, onToggle: () => setShowFirRegions(!showFirRegions) },
-            ] },
-            { name: 'View', layers: [
-              { id: 'follow', name: 'Follow Plane', isOn: followPlaneMode, onToggle: () => setFollowPlaneMode(!followPlaneMode), isDisabled: !flightResults },
-              { id: 'paper', name: 'Paper Mode', isOn: isBWMode, onToggle: () => setIsBWMode(!isBWMode) },
-            ] },
-          ]}
+          groups={layerGroups}
         />
 
         <FlightInputPanel

@@ -1,13 +1,21 @@
-/* Layers panel: a small button that opens into one list of switches. Bottom left, or bottom right on phones */
+/* Layers: one list of switches. In a panel at the bottom left, or in the menu on phones */
 
-.layers-panel {
+.layers-panel,
+.layer-list {
   --hi: rgba(255, 255, 255, 0.9);
   --mid: rgba(255, 255, 255, 0.6);
   --off: rgba(255, 255, 255, 0.22);
   --knob: #1c1e20;
-  --width: 224px;
   --row: 30px;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  color: var(--mid);
+  font-size: 13px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.layers-panel {
+  --width: 224px;
   position: absolute;
   left: 20px;
   bottom: 52px;
@@ -18,11 +26,7 @@
   -webkit-backdrop-filter: blur(15px);
   backdrop-filter: blur(15px);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-  color: var(--mid);
-  font-size: 13px;
   overflow: hidden;
-  user-select: none;
-  -webkit-user-select: none;
   transition: width 0.4s var(--ease), bottom 0.4s var(--ease), background 0.4s ease;
 }
 
@@ -31,7 +35,8 @@
   background: rgba(30, 30, 30, 0.35);
 }
 
-.layers-panel button {
+.layers-header,
+.layer-row {
   display: flex;
   align-items: center;
   width: 100%;
@@ -46,13 +51,14 @@
   transition: color 0.2s;
 }
 
-.layers-panel :focus-visible {
+.layers-header:focus-visible,
+.layer-row:focus-visible {
   outline: 1px solid var(--mid);
   outline-offset: -2px;
   border-radius: 24px;
 }
 
-.layers-panel .layers-header {
+.layers-header {
   height: 48px;
   color: var(--hi);
 }
@@ -121,16 +127,16 @@
 
 /* Rows */
 
-.layers-panel .layer-row {
+.layer-row {
   height: var(--row);
 }
 
-.layers-panel .layer-row[aria-checked="true"],
-.layers-panel .layer-row:not(:disabled):hover {
+.layer-row[aria-checked="true"],
+.layer-row:not(:disabled):hover {
   color: var(--hi);
 }
 
-.layers-panel .layer-row:disabled {
+.layer-row:disabled {
   opacity: 0.4;
   cursor: default;
 }
@@ -188,17 +194,17 @@
   transform: translateX(12px);
 }
 
-.layers-backdrop {
-  display: none;
-}
-
 /* Paper Mode */
 
-.bw-mode .layers-panel {
+.bw-mode .layers-panel,
+.bw-mode .layer-list {
   --hi: rgba(20, 20, 20, 0.92);
   --mid: rgba(40, 40, 40, 0.62);
   --off: rgba(40, 40, 40, 0.2);
   --knob: #fff;
+}
+
+.bw-mode .layers-panel {
   background: rgba(245, 245, 245, 0.95);
 }
 
@@ -210,58 +216,30 @@
   .layers-scroll { max-height: calc(100dvh - 72px); }
 }
 
-/* Phones: the button is round, and a tap outside closes the list */
+/* Phones: no panel. The list is in the menu, under Data */
 
 @media (max-width: 600px) {
-  .layers-panel {
-    --width: 232px;
-    --row: 42px;
-    left: auto;
-    right: 16px;
-    bottom: 16px;
-    z-index: 401;
-    background: rgba(30, 32, 35, 0.86);
+  .layers-panel { display: none; }
+
+  .layer-list {
+    --row: 35px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 32px;
+    align-items: start;
+    padding: 4px 16px 24px 20px;
     font-size: 14px;
   }
 
-  .layers-scroll { max-height: calc(100dvh - 150px); }
+  .layer-group:nth-child(2) { grid-row: span 2; }  /* Globe beside Sky and View */
+  .layer-group { padding-bottom: 8px; }
+  .layer-group h3 { padding-inline: 0; font-size: 12px; }
+  .layer-row { padding: 0; }
   .layer-switch { width: 36px; height: 20px; border-radius: 10px; }
   .layer-switch::after { width: 16px; height: 16px; }
   [aria-checked="true"] > .layer-switch::after { transform: translateX(16px); }
-
-  .layers-panel.collapsed {
-    bottom: 28px;
-    z-index: 5;
-    width: 48px;
-    background: rgba(30, 30, 30, 0.35);
-    transition: opacity 0.3s ease, bottom 0.3s ease;
-  }
-
-  .layers-panel.collapsed .layers-header { justify-content: center; padding: 0; }
-  .collapsed .layers-icon { margin: 0; }
-  .collapsed .layers-title,
-  .collapsed .layers-body { display: none; }
-
-  .app.has-flight .layers-panel.collapsed { bottom: 262px; }
-  .app.has-flight.stats-visible .layers-panel.collapsed { bottom: 312px; }
-
-  .app.playing .layers-panel.collapsed,
-  .app.menu-open .layers-panel.collapsed {
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .layers-backdrop.visible {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 400;
-  }
-
-  .bw-mode .layers-panel,
-  .bw-mode .layers-panel.collapsed { background: rgba(245, 245, 245, 0.95); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .layers-panel, .layers-panel * { transition: none !important; }
+  .layers-panel, .layers-panel *, .layer-list * { transition: none !important; }
 }
