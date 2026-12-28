@@ -8,20 +8,20 @@
 const EARTH_RADIUS_KM = 6371;
 const RAD = Math.PI / 180;
 
-// Evenly spaced points: one every 300 km, but enough to shape a short flight and
+// Evenly spaced points: one every 150 km, but enough to shape a short flight and
 // not so many that small turns come back on a long one
-const POINT_SPACING_KM = 300;
-const MIN_POINTS = 12;
-const MAX_POINTS = 40;
+const POINT_SPACING_KM = 150;
+const MIN_POINTS = 14;
+const MAX_POINTS = 60;
 
 const SAMPLES     = 400; // resolution of the smoothing itself
 const MAX_LOOP_KM = 200; // longest stretch still taken for a loop (a holding lap is about 50)
 
 // Smoothing distance, kept between a minimum and maximum share of the flight:
 // short flights play back in 2-3 seconds, so they need relatively more.
-const SMOOTHING_KM = 150;
-const SMOOTHING_MIN = 0.03;
-const SMOOTHING_MAX = 0.08;
+const SMOOTHING_KM = 75;
+const SMOOTHING_MIN = 0.012;
+const SMOOTHING_MAX = 0.06;
 
 const dot   = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

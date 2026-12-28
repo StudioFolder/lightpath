@@ -193,9 +193,10 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'invalid_flight' });
   }
 
-  // "track:" entries hold recorded tracks. The older "flight:" entries, built from
-  // airspace crossings, expire by themselves within 30 days.
-  const key = `track:${flight}`;
+  // Cached paths are already smoothed: change the number when the settings in
+  // _track.js change, or flights looked up before keep their old shape. Entries
+  // under older names expire by themselves within 30 days.
+  const key = `track2:${flight}`;
 
   if (redis) {
     try {
