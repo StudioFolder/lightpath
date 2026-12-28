@@ -5,11 +5,16 @@ Needs: pip install numpy scipy aacgmv2
        Kp record: https://kp.gfz.de/app/json/?start=2015-01-01T00:00:00Z&end=2026-12-27T00:00:00Z&index=Kp
 
 Usage: python3 scripts/build-aurora-tables.py <OvationPyme folder> <Kp json> public/aurora-tables.json
+
+Licensed under LGPL-3.0, like the table it builds: see licenses/README.md.
 """
 import base64, datetime as dt, json, sys
 import aacgmv2
 import numpy as np
 from scipy.ndimage import gaussian_filter
+
+NOTICE = ('Strength of the aurora derived from OvationPyme (Liam Kilcommons), LGPL-3.0. Kp statistics from GFZ Potsdam, CC BY 4.0. '
+          'See licenses/ in github.com/StudioFolder/lightpath')
 
 ovation, kp_file, out_file = sys.argv[1:4]
 PRE = f'{ovation}/ovationpyme/data/premodel/'
@@ -144,7 +149,7 @@ level = np.clip(np.floor(np.array(rec['Kp']) + .5), 0, 9).astype(int)
 pk = np.array([[np.mean(level[np.isin(month, [(m - 2) % 12 + 1, m, m % 12 + 1])] == k) for k in range(10)] for m in range(1, 13)])
 
 i16 = lambda A: base64.b64encode(np.round(A * 32767).astype('<i2').tobytes()).decode()
-json.dump(dict(epoch='2027.0', seasons=SEASONS, flux=base64.b64encode(FQ.tobytes()).decode(), fluxShape=list(FQ.shape),
+json.dump(dict(notice=NOTICE, epoch='2027.0', seasons=SEASONS, flux=base64.b64encode(FQ.tobytes()).decode(), fluxShape=list(FQ.shape),
                fwd=i16(FWD), fwdShape=list(FWD.shape), inv=i16(INV), invShape=list(INV.shape),
                pk=np.round(pk, 4).tolist(), starkov=STARKOV, sunOff=np.round(sun, 3).tolist()), open(out_file, 'w'))
 print('written', out_file)

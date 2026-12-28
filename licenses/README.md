@@ -1,0 +1,11 @@
+# Files with their own licence
+
+Lightpath is licensed under CC BY-NC 4.0 (see `LICENSE`), except for the files below. The non-commercial limit does not apply to them.
+
+## Aurora tables
+
+`public/aurora-tables.json` and the script that builds it, `scripts/build-aurora-tables.py`, are licensed under the [GNU Lesser General Public License, version 3](LGPL-3.0.txt), which builds on the [GNU General Public License, version 3](GPL-3.0.txt).
+
+- **Strength of the aurora:** computed from the OVATION Prime coefficients in [OvationPyme](https://github.com/lkilcommons/OvationPyme) by Liam Kilcommons, LGPL-3.0. The model is by Newell et al. ([2009](https://doi.org/10.1029/2009JA014326)), packaged as [ovation-prime](https://sourceforge.net/projects/ovation-prime/) by Redmon, Machol and Case. Changes by Studio Folder, December 2026: put on a grid of magnetic latitude, local time, season and Kp level; smoothed; widened above Kp 5. Everything needed to rebuild it is in the script.
+- **How often each Kp level occurs:** summarised by month from the [Kp record of GFZ Potsdam](https://kp.gfz.de/en/), CC BY 4.0. Matzka et al. ([2021](https://doi.org/10.1029/2020SW002641)).
+- **Magnetic coordinates:** computed with [aacgmv2](https://github.com/aburrell/aacgmv2).
