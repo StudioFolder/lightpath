@@ -157,6 +157,20 @@ const MAP_FRAGMENT = `
 
 // ---------- 3. the volume ----------
 
+// The green of oxygen, and how quickly light builds up to a solid colour. Anything that should look like
+// the oval's own light uses both, with auroraBlending
+export const AURORA_GLSL = `
+  const vec3 GREEN = vec3(0.20, 1.0, 0.44);
+  float glow(float light) { return 1.0 - exp(-0.74 * light); }
+`
+// Light adds up on the dark globe; in Paper Mode it is white ink on the globe and dark ink around it
+export const auroraBlending = (isPaper) => ({
+  blending: THREE.CustomBlending,
+  blendEquation: THREE.AddEquation,
+  blendSrc: isPaper ? THREE.OneFactor : THREE.OneMinusDstColorFactor,
+  blendDst: isPaper ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor,
+})
+
 const TOP_KM = 420, BOTTOM_KM = 92, EARTH_KM = 6371.2
 
 const VOLUME_VERTEX = `
@@ -174,7 +188,8 @@ const volumeFragment = (steps) => `
   uniform float uHeight; uniform float uPaper; uniform float uOpacity; uniform vec3 uPole; uniform sampler2D uMaps;
   varying vec3 vPosition;
   const int STEPS = ${steps};
-  const vec3 GREEN = vec3(0.20, 1.0, 0.44), RED = vec3(0.92, 0.24, 0.38);
+  const vec3 RED = vec3(0.92, 0.24, 0.38);
+  ${AURORA_GLSL}
 
   // r: light, g: midday, b: strength
   vec4 mapAt(vec3 n) {
@@ -214,7 +229,7 @@ const volumeFragment = (steps) => `
       }
       km0 = km1;
     }
-    float a = (1.0 - exp(-0.74 * light)) * uOpacity;
+    float a = glow(light) * uOpacity;
     if (a <= 0.0) discard;
 
     // Screens have only 256 steps per colour: a little noise in each colour hides them in the faint parts
@@ -271,7 +286,6 @@ export function createAuroraOval({ renderer, steps = 28 }) {
   const material = new THREE.ShaderMaterial({
     uniforms, vertexShader: VOLUME_VERTEX, fragmentShader: volumeFragment(steps),
     transparent: true, depthWrite: false, premultipliedAlpha: true,
-    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
   })
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(2, 128, 96), material)
   mesh.name = 'aurora-oval'
@@ -322,11 +336,9 @@ export function createAuroraOval({ renderer, steps = 28 }) {
     setHeight(times) { uniforms.uHeight.value = times },
     setOpacity(opacity) { uniforms.uOpacity.value = opacity },
 
-    /** Light adds up on the dark globe; in Paper Mode it is white ink on the globe and dark ink around it. */
     setPaper(isPaper) {
       uniforms.uPaper.value = isPaper ? 1 : 0
-      material.blendSrc = isPaper ? THREE.OneFactor : THREE.OneMinusDstColorFactor
-      material.blendDst = isPaper ? THREE.OneMinusSrcAlphaFactor : THREE.OneFactor
+      Object.assign(material, auroraBlending(isPaper))
     },
 
     prepare() {

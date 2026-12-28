@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import * as A from '../../src/utils/auroraUtils.js'
-import { createAuroraOval, SHADER_TOOLS } from '../../src/utils/auroraOval.js'
+import { createAuroraOval, auroraBlending, SHADER_TOOLS, AURORA_GLSL } from '../../src/utils/auroraOval.js'
 import TABLES from '../../public/aurora-tables.json'
 import earthURL from '../../public/earth-texture.webp'
 import oceanURL from '../../public/ocean-mask.webp'
@@ -167,20 +167,22 @@ function pathColour(angle, setting) {
 const pathGrey = angle => { const v = 1 - A.clamp((angle - 85) / 15, 0, 1); return [v, v, v] }
 
 const PATH_GAP = 0.02        // clear space from the middle of the path to the first ink, measured square to the path
-const sightUniforms = { ...shared, uProgress: { value: 0 }, uGap: { value: PATH_GAP }, uAlpha: { value: 1 } }
+// The strokes rise from the path like wings, at the angle above the horizon where the aurora is likeliest to be seen (times uTilt; 1 is true).
+// uLength is how long they are when the chance is 100% (the globe's radius is 2).
+const sightUniforms = { ...shared, uTilt: { value: 1 }, uLength: { value: 0.18 }, uProgress: { value: 0 }, uGap: { value: PATH_GAP }, uAlpha: { value: 1 } }
 const sightMat = new THREE.ShaderMaterial({
-  uniforms: sightUniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-  vertexShader: `${SHADER_TOOLS} attribute vec3 aFrom; attribute vec3 aDir; attribute vec3 aInfo; uniform float uGap; uniform vec2 uPx; uniform float uDpr; varying float vU; varying float vX; varying float vF; varying float vC; varying float vHalf;
-    void main(){ float len = aInfo.x * 0.3, gap = uGap / max(aInfo.z, 0.35); vec3 o = normalize(aFrom + aDir * gap / 2.0), q = normalize(aFrom + aDir * (gap + len) / 2.0);
-      vec4 a = projectionMatrix * viewMatrix * vec4(o * 2.012, 1.0), b = projectionMatrix * viewMatrix * vec4(q * 2.018, 1.0);
+  uniforms: sightUniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true, ...auroraBlending(false),
+  vertexShader: `${SHADER_TOOLS} attribute vec3 aFrom; attribute vec3 aDir; attribute vec4 aInfo; uniform float uGap; uniform float uTilt; uniform float uLength; uniform vec2 uPx; uniform float uDpr; varying float vU; varying float vX; varying float vF; varying float vC; varying float vHalf;
+    void main(){ float gap = uGap / max(aInfo.z, 0.35); float tilt = aInfo.w * uTilt; vec3 wing = aDir * cos(tilt) + aFrom * sin(tilt), o = aFrom * 2.01 + wing * gap, q = o + wing * aInfo.x * uLength;
+      vec4 a = projectionMatrix * viewMatrix * vec4(o, 1.0), b = projectionMatrix * viewMatrix * vec4(q, 1.0);
       vec2 d = b.xy / b.w * uPx - a.xy / a.w * uPx; d = length(d) < 1e-4 ? vec2(0.0, 1.0) : normalize(d);
       vec4 c = position.y < 0.5 ? a : b; c.xy += vec2(-d.y, d.x) * position.x * (0.55 * uDpr + 1.0) / uPx * c.w; gl_Position = c;
       vHalf = 0.55 * uDpr; vU = position.y; vX = position.x * (vHalf + 1.0); vF = aInfo.y; vC = aInfo.x; }`,
-  fragmentShader: `precision highp float; uniform float uPaper; uniform float uProgress; uniform float uAlpha; varying float vU; varying float vX; varying float vF; varying float vC; varying float vHalf;
+  fragmentShader: `precision highp float; ${AURORA_GLSL} uniform float uPaper; uniform float uProgress; uniform float uAlpha; varying float vU; varying float vX; varying float vF; varying float vC; varying float vHalf;
     void main(){ float a = (1.0 - smoothstep(vHalf - 0.6, vHalf + 0.7, abs(vX))) * (1.0 - 0.55 * vU) * 0.98 * uAlpha;
       a *= smoothstep(0.0, 1.0, (uProgress - vF) / max(1e-4, min(0.04, 1.0 - vF)));      // nothing ahead of the plane; each stroke fades in once it has passed
-      a *= mix(0.05, 1.0, pow(clamp(vC / 0.66, 0.0, 1.0), 1.8)); if (a < 0.004) discard;
-      gl_FragColor = vec4(vec3(1.0), a); }` })
+      a *= glow(vC * 2.0); if (a < 0.004) discard;      // the oval's own light, as strong as the chance; doubled because the gaps take half of it away
+      gl_FragColor = uPaper > 0.5 ? vec4(vec3(a), a) : vec4(GREEN * a, 0.0); }` })
 
 let flight = null, progress = 0, paper = false, tube = null, tubeColours = null, sight = null, airports = []
 const airportSprite = (code, dark) => { const c = document.createElement('canvas'); c.width = 260; c.height = 110; const x = c.getContext('2d')
@@ -208,8 +210,8 @@ function build(reframe) {
   for (let i = 0; i < n; i++) {
     const f = (i + 0.5) / n, x = f * (S.length - 1), a = S[Math.floor(x)], b = S[Math.min(Math.floor(x) + 1, S.length - 1)], t = x - Math.floor(x), mix = (u, v) => u + (v - u) * t
     const p = toScene(a.p).lerp(toScene(b.p), t).normalize(), d = toScene(a.dir).lerp(toScene(b.dir), t).normalize()
-    for (const [v, k] of [[mix(a.pole, b.pole), 1], [mix(a.equator, b.equator), -1]]) if (v > 0.004) { from.push(p.x, p.y, p.z); dir.push(d.x * k, d.y * k, d.z * k); info.push(v, f, Math.abs(mix(a.starboard, b.starboard))) } }
-  const q = quad(); q.setAttribute('aFrom', new THREE.InstancedBufferAttribute(new Float32Array(from), 3)); q.setAttribute('aDir', new THREE.InstancedBufferAttribute(new Float32Array(dir), 3)); q.setAttribute('aInfo', new THREE.InstancedBufferAttribute(new Float32Array(info), 3)); q.instanceCount = info.length / 3; sightUniforms.uGap.value = PATH_GAP * scale
+    for (const [v, k, angle] of [[mix(a.pole, b.pole), 1, mix(a.poleAngle, b.poleAngle)], [mix(a.equator, b.equator), -1, mix(a.equatorAngle, b.equatorAngle)]]) if (v > 0.004) { from.push(p.x, p.y, p.z); dir.push(d.x * k, d.y * k, d.z * k); info.push(v, f, Math.abs(mix(a.starboard, b.starboard)), angle * D2R) } }
+  const q = quad(); q.setAttribute('aFrom', new THREE.InstancedBufferAttribute(new Float32Array(from), 3)); q.setAttribute('aDir', new THREE.InstancedBufferAttribute(new Float32Array(dir), 3)); q.setAttribute('aInfo', new THREE.InstancedBufferAttribute(new Float32Array(info), 4)); q.instanceCount = info.length / 4; sightUniforms.uGap.value = PATH_GAP * scale
   sight = new THREE.Mesh(q, sightMat); sight.name = 'strokes'; sight.frustumCulled = false; sight.renderOrder = 5; sight.visible = $('showFlight').checked; flightGroup.add(sight)
 
   const [a, b] = route.id.split('-'); airports = [[a, S[0]], [b, S.at(-1)]].map(([code, s]) => {
@@ -275,7 +277,7 @@ function drawPlot() {
 
 // ---------------------------------------------------------------- modes and controls
 function setPaper(on) {
-  paper = on; document.body.classList.toggle('paper', on); oval.setPaper(on)
+  paper = on; document.body.classList.toggle('paper', on); oval.setPaper(on); Object.assign(sightMat, auroraBlending(on))
   scene.background.set(on ? '#f5f5f5' : '#2a2d31'); ambient.intensity = on ? 1.8 : 0.3; night.material.uniforms.overlayIntensity.value = on ? 0.55 : 0.65; earthMat.bumpScale = on ? 0 : 7
   if (earthUniforms) earthUniforms.oceanMask.value = on ? noOcean : oceanTex
   on ? glow.material.uniforms.glowColor.value.set(0.5, 0.5, 0.5) : glow.material.uniforms.glowColor.value.set(3, 3.5, 5); glow.material.blending = on ? THREE.NormalBlending : THREE.AdditiveBlending
@@ -293,6 +295,8 @@ $('kp').oninput = () => { $('fixed').checked = true; activity() }
 $('showOval').onchange = e => { oval.mesh.visible = e.target.checked }
 $('showIso').onchange = e => { iso.visible = e.target.checked }
 $('showFlight').onchange = e => { sight.visible = e.target.checked }
+$('tilt').oninput = e => { sightUniforms.uTilt.value = +e.target.value; $('tiltValue').textContent = +e.target.value === 1 ? 'true' : +e.target.value ? '×' + (+e.target.value).toFixed(1) : 'flat' }
+$('wing').oninput = e => { sightUniforms.uLength.value = +e.target.value; $('wingValue').textContent = Math.round(+e.target.value / 0.3 * 100) + '%' }
 $('paper').onchange = e => setPaper(e.target.checked)
 $('height').oninput = e => { oval.setHeight(+e.target.value); $('heightValue').textContent = +e.target.value === 1 ? 'true' : '×' + (+e.target.value).toFixed(1) }
 let playing = false, last = 0

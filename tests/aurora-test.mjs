@@ -28,6 +28,9 @@ const rings = [15, 74, 166, 258, 349].flatMap(doy => A.fluxFields(doy, false).ma
   for (let i = 0; i < 48; i++) { let peak = 0, j = 0; for (let m = 0; m < 46; m++) peak = Math.max(peak, F[m * 48 + i])
     while (F[j * 48 + i] < peak / 2) { worst = Math.max(worst, F[j * 48 + i] - F[(j + 1) * 48 + i]); j++ } } return worst }))
 check('strength never rises again outside the oval', Math.max(...rings), 0.001, 'erg cm⁻² s⁻¹')
+// Oslo–Tromsø flies straight towards the oval: the aurora ahead must climb steadily, from low on the horizon
+const climb = A.computeFlight({ from: [60.2, 11.1], to: [69.68, 18.92], depMs: Date.UTC(2027, 0, 15, 18), kp: null }).samples.map(s => s.poleAngle)
+expect(`aurora climbs as the flight nears it (${climb[0].toFixed(0)}° to ${climb.at(-1).toFixed(0)}°)`, climb.every((v, i) => i === 0 || v >= climb[i - 1] - 0.01) && climb[0] > 3 && climb.at(-1) < 45)
 expect('no aurora on a tropical flight (MAD–GRU)', fly([40.47, -3.56], [-23.43, -46.47], '2027-01-15T23:00Z') < 0.001)
 expect('no aurora in daylight (OSL–TOS at noon in June)', fly([60.2, 11.1], [69.68, 18.92], '2027-06-15T11:00Z') === 0)
 console.log(failed ? `${failed} failed` : 'All passed'); process.exit(failed ? 1 : 0)

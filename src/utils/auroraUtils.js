@@ -152,10 +152,11 @@ export const pSeen = f => SEEN_CEILING * f * f / (1 + f * f)
 
 // How well aurora d degrees away can be seen: fades between 4° and 12°, half at 8° (Case et al. 2016 found the limit
 // of real sightings 8° from the oval). Straight overhead is out of view from a side window (same limits as the moon).
-const reach = d => {
-  const g = d * D2R, elev = Math.atan2(Math.cos(g) - (RE + 11) / (RE + 110), Math.sin(g)) * R2D
-  return (1 - smoothstep(4, 12, d)) * (1 - clamp((elev - 45) / 30, 0, 1))
-}
+const CRUISE_KM = 11, AURORA_KM = 110           // height of the aircraft, and of the bright lower edge of the aurora
+const elevation = d => Math.atan2(Math.cos(d * D2R) - (RE + CRUISE_KM) / (RE + AURORA_KM), Math.sin(d * D2R)) * R2D
+const reach = d => (1 - smoothstep(4, 12, d)) * (1 - clamp((elevation(d) - 45) / 30, 0, 1))
+// Degrees above the horizon you see from the window, which from cruise height lies about 3.4° below level
+export const angleAbove = d => elevation(d) + Math.acos(RE / (RE + CRUISE_KM)) * R2D
 
 export const G = { m0: 35, dm: 1, nM: 56, nT: 48 }     // grid of the chance fields: |mlat| 35–90, MLT 0–24
 // For every place and hour, the best view of the aurora in any direction, split into the half of the sky towards the
@@ -172,12 +173,13 @@ function lookTable() {
       const dl = Math.atan2(Math.sin(A_) * Math.sin(g) * Math.cos(a), Math.cos(g) - Math.sin(a) * Math.sin(la))
       const y = (la * R2D - G.m0) / G.dm; if (y < 0) continue
       const y0 = Math.min(Math.floor(y), G.nM - 2), x = mod(dl * R2D / 7.5, G.nT), x0 = Math.floor(x)
-      row[half].push([y0, y - y0, x0, x - x0, w])
+      row[half].push([y0, y - y0, x0, x - x0, w, angleAbove(d)])
     }
     out.push(row)
   }
   return out
 }
+const FIELDS = ['pole', 'equator', 'any', 'poleAngle', 'equatorAngle']
 export function chanceFields(flux) {
   looks ??= lookTable()
   const [, , nFM, nFT] = T.fluxShape, { nM, nT } = G
@@ -188,24 +190,29 @@ export function chanceFields(flux) {
     const K = [0.06, 0.24, 0.4, 0.24, 0.06], q = new Float32Array(p.length)
     for (let i = 0; i < nM; i++) for (let t = 0; t < nT; t++) for (let k = -2; k <= 2; k++) q[i * nT + t] += K[k + 2] * p[i * nT + mod(t + k, nT)]
     p = q
-    const res = { pole: new Float32Array(p.length), equator: new Float32Array(p.length), any: new Float32Array(p.length) }
+    // Next to each chance, the chance times the angle at which to look for it: kept as a product so it can be averaged
+    // and interpolated like the chance itself, then divided by it at the end (see angleOf)
+    const res = Object.fromEntries(FIELDS.map(name => [name, new Float32Array(p.length)]))
     for (let i = 0; i < nM; i++) for (const half of ['pole', 'equator']) for (let t = 0; t < nT; t++) {
-      let best = 0
-      for (const [y0, ty, x0, tx, w] of looks[i][half]) {
+      let best = 0, sum = 0, total = 0
+      for (const [y0, ty, x0, tx, w, angle] of looks[i][half]) {
         const a = (t + x0) % nT, b = (a + 1) % nT, o = y0 * nT
         const v = w * ((p[o + a] * (1 - tx) + p[o + b] * tx) * (1 - ty) + (p[o + nT + a] * (1 - tx) + p[o + nT + b] * tx) * ty)
         if (v > best) best = v
+        const weight = v ** 4                // directions nearly as good as the best count, much weaker ones don't
+        sum += weight * angle; total += weight
       }
       res[half][i * nT + t] = best
+      res[`${half}Angle`][i * nT + t] = total > 0 ? best * sum / total : 0
     }
     // Directions lose their meaning at the magnetic pole itself: ease every hour into the same value there
-    for (const f of [res.pole, res.equator]) for (let i = nM - 13; i < nM; i++) {
-      let m = 0; for (let t = 0; t < nT; t++) m += Math.max(res.pole[i * nT + t], res.equator[i * nT + t]) / nT
+    for (const [pole, equator] of [[res.pole, res.equator], [res.poleAngle, res.equatorAngle]]) for (const f of [pole, equator]) for (let i = nM - 13; i < nM; i++) {
+      let m = 0; for (let t = 0; t < nT; t++) m += Math.max(pole[i * nT + t], equator[i * nT + t]) / nT
       const k = smoothstep(nM - 14, nM - 3, i); for (let t = 0; t < nT; t++) f[i * nT + t] += (m - f[i * nT + t]) * k
     }
     for (let i = 0; i < p.length; i++) res.any[i] = Math.max(res.pole[i], res.equator[i])
     // Even out the last grid steps (under 1° of latitude, half an hour of local time)
-    for (const f of [res.pole, res.equator, res.any]) for (let pass = 0; pass < 2; pass++) {
+    for (const f of Object.values(res)) for (let pass = 0; pass < 2; pass++) {
       const g = f.slice(), at = (i, t) => g[clamp(i, 0, nM - 1) * nT + mod(t, nT)]
       for (let i = 0; i < nM; i++) for (let t = 0; t < nT; t++) f[i * nT + t] = 0.25 * at(i, t) + 0.125 * (at(i - 1, t) + at(i + 1, t) + at(i, t - 1) + at(i, t + 1)) + 0.0625 * (at(i - 1, t - 1) + at(i - 1, t + 1) + at(i + 1, t - 1) + at(i + 1, t + 1))
     }
@@ -221,7 +228,7 @@ export function sampleField(f, amlat, mlt) {
 }
 export function blend(fields, weights) {
   const out = {}
-  for (const c of ['pole', 'equator', 'any']) { out[c] = new Float32Array(fields[0][c].length); fields.forEach((f, k) => { if (weights[k] > 0) for (let i = 0; i < out[c].length; i++) out[c][i] += weights[k] * f[c][i] }) }
+  for (const c of FIELDS) { out[c] = new Float32Array(fields[0][c].length); fields.forEach((f, k) => { if (weights[k] > 0) for (let i = 0; i < out[c].length; i++) out[c][i] += weights[k] * f[c][i] }) }
   return out
 }
 
@@ -275,7 +282,8 @@ export function computeFlight({ from, to, depMs, kp, n = 480 }) {
     dir = unit(dir.map((x, c) => x - p[c] * dot(dir, p)))
     const next = points[Math.min(i + 1, n - 1)], prev = points[Math.max(i - 1, 0)]
     const right = unit(cross(next.map((x, c) => x - prev[c]), p))       // starboard
-    S.push({ ms, p, lat, lon, mlat, mlon, mlt, sunAlt, dark, dir, starboard: dot(dir, right),
+    const angleOf = side => sampleField(f.mean[`${side}Angle`], am, mlt) / Math.max(sampleField(f.mean[side], am, mlt), 1e-6)
+    S.push({ poleAngle: angleOf('pole'), equatorAngle: angleOf('equator'), ms, p, lat, lon, mlat, mlon, mlt, sunAlt, dark, dir, starboard: dot(dir, right),
       pole: dark * sampleField(f.mean.pole, am, mlt), equator: dark * sampleField(f.mean.equator, am, mlt), any: dark * sampleField(f.mean.any, am, mlt) })
   }
   // Activity lasts for hours, so one level holds for the whole flight: average the best moment of each level
