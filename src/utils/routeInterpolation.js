@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { latLonToVector3 } from './geoUtils'
-import { greatCircle } from './auroraUtils'
+import { latLonToVector3 } from './geoUtils.js'
+import { greatCircle } from './auroraUtils.js'
 
 /**
  * Centripetal Catmull-Rom curve with adjustable tangent strength.
