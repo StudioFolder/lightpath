@@ -58,6 +58,7 @@ src/
     ├── solarUtils.js    # Solar position + moon visibility calculations
     ├── sceneUtils.js    # Label texture generation
     ├── animationUtils.js # Fade animations
+    ├── sceneWatcher.js  # Skips drawing while nothing moves
     ├── routeInterpolation.js # Real flight paths and timing
     ├── flightUrl.js     # Shareable links
     ├── captureUtils.js  # Screenshot capture for share cards
