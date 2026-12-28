@@ -15,6 +15,7 @@ import { latLonToVector3, getFlightScale, getViewportScale } from './utils/geoUt
 import { calculateSolarDeclination, getSubsolarPoint, getSunAngle, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
 import { createAirportLabelTexture, createTransitionLabelTexture } from './utils/sceneUtils'
 import { animateValue } from './utils/animationUtils'
+import { createSceneWatcher } from './utils/sceneWatcher'
 import { lookupFlight } from './services/fr24'
 import { interpolateTimestamp, createTimeToPath, RouteCurve } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
@@ -33,6 +34,13 @@ const ROUTE_CURVE_TENSION = 1
 // document body, and meta theme-color. Mirror values in App.css :root / .bw-mode.
 const BG_COLOR_DARK = '#2a2d31'   // tweak this to test color mode background
 const BG_COLOR_BW   = '#f5f5f5'
+
+// ===== DRAWING AND PLAYBACK (milliseconds) =====
+const MAX_IDLE_MS = 1000          // redraw at least this often, as a safety net
+const PHONE_MIN_FRAME_MS = 10     // caps 120 Hz phones at 60 frames a second, lets 60 and 90 Hz ones through
+const DOT_PULSE_MS = 30           // how often the location dot changes brightness
+const PANEL_UPDATE_MS = 30        // how often the slider and times follow the plane during playback
+const MAX_PLAYBACK_STEP_MS = 250  // after a pause (hidden tab, slow device), carry on instead of jumping ahead
 
 function App() {
   const navigate = useNavigate()
@@ -158,6 +166,7 @@ function App() {
   const isBWModeRef = useRef(false)
   const followPlaneModeRef = useRef(false)
   const isPlayingRef = useRef(false)
+  const playbackMsRef = useRef(null)  // how long the whole flight takes to play, null when paused
 
   // Scaling
   const viewportScaleRef = useRef(getViewportScale(window.innerWidth))
@@ -254,15 +263,19 @@ function App() {
     return points
   }
 
-  // Update twilight boundary lines based on sun direction. Runs every frame, so hidden
-  // lines are skipped: all of them while the layer is off (the default), and the
-  // night-side twilight lines always, as they are never shown.
+  // Update twilight boundary lines based on sun direction. Runs every frame, so lines
+  // already drawn for this time are skipped, and so are hidden ones: all of them while
+  // the layer is off (the default), and the night-side twilight lines always, as they
+  // are never shown.
   const updateTwilightLines = (sunDirection, currentTime) => {
     const lines = twilightLinesRef.current
     if (!lines.terminatorDay) return
 
+    const time = currentTime.getTime()
+
     const updateLine = (line, direction, elevationAngle) => {
-      if (!line.visible) return
+      if (!line.visible || line.userData.time === time) return
+      line.userData.time = time
 
       // Line2 uses a flat position array instead of setFromPoints
       const positions = []
@@ -977,7 +990,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     }
 
     // 5. Animation loop
+    const sceneWatcher = createSceneWatcher()
+    let frameRequest = null
     let lastFrameTime = 0
+    let lastDrawTime = -Infinity
+    let lastDrawId = null       // the renderer's own count, to notice drawing done elsewhere
+    let lastPulseTime = -Infinity
+    let lastPanelUpdate = 0
+    let needsDraw = true
     const isMobileDevice = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
 
     // Scratch objects for animation loop — reused every frame, never allocate inside animate()
@@ -1000,20 +1020,38 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     const _navLightPos = new THREE.Vector3()
 
     function animate(currentTime) {
-      requestAnimationFrame(animate)
-      
-      if (isMobileDevice) {
-        const isActive = isPlayingRef.current || followPlaneModeRef.current
-        const targetInterval = isActive ? 1000 / 60 : 1000 / 30
-        
-        if (currentTime - lastFrameTime < targetInterval) return
-        lastFrameTime = currentTime
+      frameRequest = requestAnimationFrame(animate)
+
+      const elapsed = Math.max(0, currentTime - lastFrameTime)
+      if (isMobileDevice && elapsed < PHONE_MIN_FRAME_MS) return
+      lastFrameTime = currentTime
+
+      // Playback: move by the time that has really passed, so the plane is always where
+      // it should be when the screen refreshes, whatever the refresh rate
+      const isPlayback = playbackMsRef.current !== null
+      if (isPlayback) {
+        const step = Math.min(elapsed, MAX_PLAYBACK_STEP_MS) / playbackMsRef.current
+        const progress = Math.min(animationProgressRef.current + step, 1)
+        animationProgressRef.current = progress
+
+        if (progress >= 1) {
+          playbackMsRef.current = null
+          setIsPlaying(false)
+          setShowFlightStats(true)
+        }
+        if (progress >= 1 || currentTime - lastPanelUpdate >= PANEL_UPDATE_MS) {
+          lastPanelUpdate = currentTime
+          setAnimationProgress(progress)
+        }
       }
-      
-      // Pulsate the dot brightness
-      const time = Date.now() * 0.002
-      const intensity = 0.5 + Math.sin(time) * 0.5
-      dotMaterial.emissiveIntensity = intensity
+
+      // Pulsate the dot brightness, unless the dot is on the far side of the globe
+      const isDotInView = dot.visible && dot.position.dot(camera.position) > 3.9
+      if (isDotInView && currentTime - lastPulseTime >= DOT_PULSE_MS) {
+        lastPulseTime = currentTime
+        const time = Date.now() * 0.002
+        dotMaterial.emissiveIntensity = 0.5 + Math.sin(time) * 0.5
+      }
 
       // Update sun position based on animation progress if flight is active
       if (flightDataRef.current && hasFlightPathRef.current) {
@@ -1299,10 +1337,23 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       
       controls.autoRotate = autoRotateRef.current
       controls.update()
+
+      // Drawing is the expensive part, so skip it when it would give the same picture.
+      // The canvas is also redrawn if something else has drawn on it (the share card).
+      const shouldDraw = needsDraw || isPlayback
+        || renderer.info.render.frame !== lastDrawId
+        || currentTime - lastDrawTime >= MAX_IDLE_MS
+        || sceneWatcher.hasChanged(scene, camera)
+      if (!shouldDraw) return
+
       renderer.render(scene, camera)
+      needsDraw = false
+      lastDrawTime = currentTime
+      lastDrawId = renderer.info.render.frame
+      if (!isPlayback) sceneWatcher.remember(scene, camera)
     }
     
-    animate()
+    animate(performance.now())
 
     // 6. Handle window resize
     function handleResize() {
@@ -1317,6 +1368,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       camera.aspect = width / renderHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(width, renderHeight);
+      needsDraw = true  // resizing clears the canvas
 
       // Update viewport scale for 3D element sizing
       viewportScaleRef.current = getViewportScale(width)
@@ -1335,6 +1387,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
     // 7. Cleanup
     return () => {
+      cancelAnimationFrame(frameRequest)
       window.removeEventListener('resize', handleResize)
       if (window.visualViewport) {
         window.visualViewport.removeEventListener('resize', handleResize)
@@ -3216,22 +3269,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       // Calculate total animation duration based on distance
       const animationDurationMs = (flightDistanceKm / kmPerSecond) * 1000
       
-      const updateInterval = 16
-      const increment = updateInterval / animationDurationMs
-      
-      const interval = setInterval(() => {
-        setAnimationProgress(prev => {
-          const newProgress = Math.min(prev + increment, 1.0)  // Clamp to exactly 1.0
-          animationProgressRef.current = newProgress
-          if (newProgress >= 1) {
-            setIsPlaying(false)
-            setShowFlightStats(true)
-          }
-          return newProgress
-        })
-      }, updateInterval)
-      
-      return () => clearInterval(interval)
+      // The animation loop does the rest
+      playbackMsRef.current = animationDurationMs
+
+      return () => {
+        playbackMsRef.current = null
+        // The panel follows a little behind the plane; line them up when playback stops
+        setAnimationProgress(animationProgressRef.current)
+      }
     }, [isPlaying, flightResults])
 
     // Helper for FIR toggle with mutual-exclusivity logic
