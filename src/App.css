@@ -102,33 +102,6 @@ body:has(.bw-mode) {
   color: var(--bw-text-primary);
 }
 
-.bw-mode .airport-toggle-overlay label,
-.bw-mode .graticule-toggle-overlay label,
-.bw-mode .timezone-toggle-overlay label,
-.bw-mode .twilight-toggle-overlay label,
-.bw-mode .fir-toggle-overlay label,
-.bw-mode .moon-toggle-overlay label {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .airport-toggle-overlay label:hover,
-.bw-mode .graticule-toggle-overlay label:hover,
-.bw-mode .timezone-toggle-overlay label:hover,
-.bw-mode .twilight-toggle-overlay label:hover,
-.bw-mode .fir-toggle-overlay label:hover,
-.bw-mode .moon-toggle-overlay label:hover {
-  color: var(--bw-text-secondary);
-}
-
-.bw-mode .airport-toggle-overlay label:has(input:checked),
-.bw-mode .graticule-toggle-overlay label:has(input:checked),
-.bw-mode .timezone-toggle-overlay label:has(input:checked),
-.bw-mode .twilight-toggle-overlay label:has(input:checked),
-.bw-mode .fir-toggle-overlay label:has(input:checked),
-.bw-mode .moon-toggle-overlay label:has(input:checked) {
-  color: var(--bw-text-primary);
-}
-
 .bw-mode .airport-name-inline {
   color: var(--bw-text-tertiary);
 }
@@ -136,21 +109,6 @@ body:has(.bw-mode) {
 .bw-mode .accordion-content h1,
 .bw-mode .accordion-content h2 {
   color: var(--bw-text-dark);
-}
-
-.bw-mode .bw-toggle-overlay label,
-.bw-mode .follow-toggle-overlay label {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .bw-toggle-overlay label:hover,
-.bw-mode .follow-toggle-overlay label:hover {
-  color: var(--bw-text-secondary);
-}
-
-.bw-mode .bw-toggle-overlay label:has(input:checked),
-.bw-mode .follow-toggle-overlay label:has(input:checked) {
-  color: var(--bw-text-primary);
 }
 
 /* Hover states */
@@ -289,36 +247,6 @@ body:has(.bw-mode) {
   border: none;
 }
 
-/* Toggle switches */
-.bw-mode .toggle-slider {
-  background-color: rgba(40, 40, 40, 0.15);
-}
-
-.bw-mode .toggle-slider:before {
-  background-color: rgba(40, 40, 40, 0.8);
-}
-
-.bw-mode .toggle-switch input:checked + .toggle-slider {
-  background-color: rgba(40, 40, 40, 0.5);
-}
-
-.bw-mode .toggle-switch input:disabled + .toggle-slider {
-  background-color: rgba(40, 40, 40, 0.1);
-}
-
-.bw-mode .toggle-switch input:disabled + .toggle-slider:before {
-  background-color: rgba(40, 40, 40, 0.3);
-}
-
-.bw-mode .follow-toggle-overlay input[type="checkbox"]:disabled + .toggle-slider {
-  background-color: rgba(40, 40, 40, 0.2);
-  opacity: 0.5;
-}
-
-.bw-mode .follow-toggle-overlay input[type="checkbox"]:disabled + .toggle-slider:before {
-  background-color: rgba(40, 40, 40, 0.5);
-}
-
 .bw-mode .swap-airports-btn {
   background: rgba(0, 0, 0, 0.06);
   border-color: rgba(0, 0, 0, 0.15);
@@ -410,32 +338,6 @@ body:has(.bw-mode) {
 }
 .bw-mode .input-clear-btn:hover {
   color: rgba(40, 40, 40, 0.8);
-}
-
-/* ========================================
-   4. SHARED UI COMPONENTS
-   ======================================== */
-
-.toggle-overlay {
-  position: absolute;
-  left: 28px;
-  pointer-events: all;
-}
-
-.toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
 }
 
 /* ========================================
@@ -2100,162 +2002,6 @@ canvas {
 }
 
 /* ========================================
-   14. TOGGLE OVERLAYS
-   ======================================== */
-
-.airport-toggle-overlay {
-  bottom: 230px;
-}
-
-.airport-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.airport-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.graticule-toggle-overlay {
-  bottom: 80px;
-}
-
-.graticule-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.graticule-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.timezone-toggle-overlay {
-  bottom: 140px;
-}
-
-.timezone-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.timezone-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.fir-toggle-overlay {
-  bottom: 110px;
-}
-
-.fir-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.fir-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.twilight-toggle-overlay {
-  bottom: 200px;
-}
-
-.twilight-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.twilight-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-}
-
-.moon-toggle-overlay {
-  bottom: 170px;
-}
-
-.moon-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.moon-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.airport-toggle-overlay label,
-.graticule-toggle-overlay label,
-.timezone-toggle-overlay label,
-.twilight-toggle-overlay label,
-.fir-toggle-overlay label,
-.moon-toggle-overlay label {
-  color: rgba(255, 255, 255, 0.5);
-  transition: color 0.2s;
-}
-
-.airport-toggle-overlay label:hover,
-.graticule-toggle-overlay label:hover,
-.timezone-toggle-overlay label:hover,
-.twilight-toggle-overlay label:hover,
-.fir-toggle-overlay label:hover,
-.moon-toggle-overlay label:hover {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.airport-toggle-overlay label:has(input:checked),
-.graticule-toggle-overlay label:has(input:checked),
-.timezone-toggle-overlay label:has(input:checked),
-.twilight-toggle-overlay label:has(input:checked),
-.fir-toggle-overlay label:has(input:checked),
-.moon-toggle-overlay label:has(input:checked) {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.key-circle {
-  font-feature-settings: "ss16";
-  font-size: 20px;
-  font-weight: 240;
-}
-
-.toggle-label-text {
-  position: relative;
-  top: -2px;
-}
-
-/* ========================================
    15. FOOTER
    ======================================== */
 
@@ -2544,117 +2290,6 @@ canvas {
 
 .accordion-less {
   margin-bottom: 0;
-}
-
-.bw-toggle-overlay {
-  position: absolute;
-  bottom: 310px;
-  left: 28px;
-  pointer-events: all;
-}
-
-.bw-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  cursor: pointer;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.5);
-  transition: color 0.2s;
-}
-
-.bw-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.follow-toggle-overlay {
-  position: absolute;
-  bottom: 280px;
-  left: 28px;
-  pointer-events: all;
-}
-
-.follow-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  cursor: pointer;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.5);
-  transition: color 0.2s;
-}
-
-.follow-toggle-overlay label:has(input:disabled) {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.follow-toggle-overlay input[type="checkbox"]:disabled + .toggle-slider {
-  background-color: rgba(255, 255, 255, 0.15);
-  opacity: 0.4;
-}
-
-.follow-toggle-overlay input[type="checkbox"]:disabled + .toggle-slider:before {
-  background-color: rgba(255, 255, 255, 0.4);
-}
-
-.bw-toggle-overlay label:hover,
-.follow-toggle-overlay label:hover {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.bw-toggle-overlay label:has(input:checked),
-.follow-toggle-overlay label:has(input:checked) {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.toggle-switch {
-  position: relative;
-  width: 32px;
-  height: 18px;
-  display: inline-block;
-}
-
-.toggle-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.toggle-slider {
-  position: absolute;
-  cursor: pointer;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: rgba(255, 255, 255, 0.3);
-  transition: 0.3s;
-  border-radius: 24px;
-}
-
-.toggle-slider:before {
-  position: absolute;
-  content: "";
-  height: 14px;
-  width: 14px;
-  left: 2px;
-  bottom: 2px;
-  background-color: white;
-  transition: 0.3s;
-  border-radius: 50%;
-}
-
-
-.toggle-switch input:checked + .toggle-slider {
-  background-color: #111111;
-}
-
-.toggle-switch input:checked + .toggle-slider:before {
-  transform: translateX(14px);
 }
 
 /* ========================================
@@ -2991,53 +2626,6 @@ canvas {
 
 .bw-mode .mobile-menu-divider {
   background: rgba(40, 40, 40, 0.2);
-}
-
-/* Mobile menu toggles section */
-.mobile-menu-toggles {
-  padding: 4px 0 16px 0;
-}
-
-.mobile-menu-toggle-item {
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px 8px 32px;
-  cursor: pointer;
-  border-radius: 8px;
-  transition: background 0.2s, opacity 0.3s ease;
-  margin-bottom: 4px;
-}
-
-.mobile-menu-toggle-item:hover {
-  background: none;
-}
-
-.bw-mode .mobile-menu-toggle-item:hover {
-  background: none;
-}
-
-.mobile-menu-toggle-item input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-  flex-shrink: 0;  /* Prevent checkbox from shrinking */
-  order: -1;  /* Ensure checkbox comes first */
-}
-
-.bw-mode .mobile-menu-toggle-item input[type="checkbox"] {
-  accent-color: #282828;
-}
-
-.mobile-menu-toggle-item span {
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 13px;
-}
-
-.bw-mode .mobile-menu-toggle-item span {
-  color: rgba(40, 40, 40, 0.9);
 }
 
 /* Mobile menu footer */
@@ -3698,61 +3286,6 @@ canvas {
     letter-spacing: 1px;
     padding: 9px 20px;
   }
-  
-  /* Hide toggles on mobile - now in hamburger menu */
-  .airport-toggle-overlay,
-  .graticule-toggle-overlay,
-  .timezone-toggle-overlay,
-  .twilight-toggle-overlay,
-  .fir-toggle-overlay,
-  .moon-toggle-overlay {
-    display: none;
-  }
-
-  .toggle-overlay label {
-    font-size: 12px;
-  }
-
-  /* Dynamic toggle positions - bottom by default */
-  .bw-toggle-overlay {
-    top: auto !important;
-    bottom: 28px !important;
-    left: auto !important;
-    right: 16px !important;
-    transition: opacity 0.3s ease, bottom 0.3s ease;
-  }
-
-  .follow-toggle-overlay {
-    top: auto !important;
-    bottom: 62px !important;
-    left: auto !important;
-    right: 16px !important;
-    transition: opacity 0.3s ease, bottom 0.3s ease;
-  }
-
-  .app.has-flight .bw-toggle-overlay {
-    bottom: 260px !important;
-    transition: bottom 0.3s ease !important;
-  }
-
-  .app.has-flight .follow-toggle-overlay {
-    bottom: 294px !important;
-    transition: bottom 0.3s ease !important;
-  }
-
-  .app.has-flight.stats-visible .bw-toggle-overlay {
-    bottom: 310px !important;
-  }
-
-  .app.has-flight.stats-visible .follow-toggle-overlay {
-    bottom: 344px !important;
-  }
-
-  .bw-toggle-overlay label,
-  .follow-toggle-overlay label {
-    flex-direction: row-reverse;
-    gap: 8px;
-  }
 
   /* Hide footer on mobile - now in hamburger menu */
   .footer-info {
@@ -3818,24 +3351,14 @@ canvas {
 
   /* No canvas movement - just fade overlays */
   .app.menu-open:not(.menu-closing) .animation-controls,
-  .app.menu-open:not(.menu-closing) .bw-toggle-overlay,
-  .app.menu-open:not(.menu-closing) .follow-toggle-overlay,
   .app.menu-open:not(.menu-closing) .flight-input-wrapper {
     opacity: 0;
     pointer-events: none;
   }
 
   .app.menu-open.menu-closing .animation-controls,
-  .app.menu-open.menu-closing .bw-toggle-overlay,
-  .app.menu-open.menu-closing .follow-toggle-overlay,
   .app.menu-open.menu-closing .flight-input-wrapper {
     opacity: 1;
-  }
-
-  .app.playing .bw-toggle-overlay,
-  .app.playing .follow-toggle-overlay {
-    opacity: 0;
-    pointer-events: none;
   }
 
   /* Hamburger line styles */
@@ -3950,39 +3473,6 @@ canvas {
     padding: 8px 18px;
   }
   
-  /* Keep all toggles visible, just adjust positions slightly */
-  .bw-toggle-overlay {
-    bottom: 330px;
-  }
-
-  .follow-toggle-overlay {
-    bottom: 300px;
-  }
-  
-  .airport-toggle-overlay {
-    bottom: 250px;
-  }
-
-  .twilight-toggle-overlay {
-    bottom: 220px;
-  }
-
-  .timezone-toggle-overlay {
-    bottom: 160px;
-  }
-
-  .fir-toggle-overlay {
-    bottom: 130px;
-  }
-
-  .graticule-toggle-overlay {
-    bottom: 100px;
-  }
-
-  .moon-toggle-overlay {
-    bottom: 190px;
-  }
-  
   .footer-info {
     font-size: 8px;
   }
@@ -4019,24 +3509,6 @@ canvas {
     font-size: 18px;
   }
   
-  .toggle-overlay {
-    bottom: auto;
-    top: auto;
-  }
-  
-  .bw-toggle-overlay,
-  .follow-toggle-overlay,
-  .airport-toggle-overlay,
-  .graticule-toggle-overlay,
-  .timezone-toggle-overlay,
-  .twilight-toggle-overlay,
-  .fir-toggle-overlay {
-    position: relative;
-    bottom: auto;
-    display: inline-block;
-    margin-right: 12px;
-  }
-  
   .app::after {
     content: '';
     position: absolute;
@@ -4064,30 +3536,9 @@ canvas {
     min-height: 36px;
   }
   
-  .toggle-overlay label {
-    padding: 4px 0;
-    min-height: 36px;
-  }
-  
-  /* Larger toggle switches for touch */
-  .toggle-switch {
-    width: 40px;
-    height: 22px;
-  }
-  
-  .toggle-slider:before {
-    height: 18px;
-    width: 18px;
-  }
-  
-  .toggle-switch input:checked + .toggle-slider:before {
-    transform: translateX(18px);
-  }
-  
   /* Prevent text selection on double-tap */
   .flight-input,
-  .animation-controls,
-  .toggle-overlay {
+  .animation-controls {
     -webkit-user-select: none;
     user-select: none;
   }
