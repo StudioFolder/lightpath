@@ -24,6 +24,7 @@ import { loadAuroraTables, loadAuroraActivity, kpAt } from './services/aurora'
 import { interpolateTimestamp, createTimeToPath, samplePath, RouteCurve } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
+import LayersPanel from './components/LayersPanel'
 import ShareButton from './components/ShareButton'
 import AnimationControls from './components/AnimationControls'
 import { Analytics } from '@vercel/analytics/react'
@@ -90,6 +91,8 @@ function App() {
   const [showTimezones, setShowTimezones] = useState(false)
   const [showFirRegions, setShowFirRegions] = useState(false)
   const [showMoonPath, setShowMoonPath] = useState(true)
+  const [showAurora, setShowAurora] = useState(true)
+  const [isLayersOpen, setIsLayersOpen] = useState(false)
   const [auroraNote, setAuroraNote] = useState(null)  // says where the aurora's strength comes from
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false)
   const [isPanelFading, setIsPanelFading] = useState(false) // Drives .fading class for mobile collapse/expand fade-then-switch pattern
@@ -135,6 +138,7 @@ function App() {
   const moonVisibilityPathRef = useRef(null)
   const auroraOvalRef = useRef(null)
   const auroraWingsRef = useRef(null)
+  const auroraShownRef = useRef(1)  // the layer's own opacity, 0 when it is switched off
   const auroraActivityRef = useRef({ previous: null, current: null, mix: 1 })  // see loadAuroraActivity; mix eases from one to the other
   const transitionLabelsRef = useRef([])
   const departureLabelRef = useRef(null)
@@ -186,6 +190,16 @@ function App() {
   const timezoneDataRef = useRef(null)
   const firDataRef = useRef(null)
   const highlightedFirRef = useRef(null)
+
+  // Every fade of the aurora goes through here, so none can bring it back while its layer is off
+  const setAuroraOpacity = (opacity) => {
+    const shown = auroraShownRef.current
+    for (const part of [auroraOvalRef.current, auroraWingsRef.current]) {
+      if (!part) continue
+      part.setOpacity(opacity * shown)
+      part.mesh.visible = shown > 0
+    }
+  }
 
   // Inverse of latLonToVector3: convert a point on the sphere back to lat/lon
   const vector3ToLatLon = (v) => {
@@ -887,7 +901,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         scene.add(auroraOval.mesh)
         auroraOvalRef.current = auroraOval
         auroraOval.setOpacity(0)
-        animateValue(0, 1, value => auroraOval.setOpacity(value))
+        animateValue(0, 1, value => setAuroraOpacity(value))
       })
       .catch(err => console.error('Error loading aurora data:', err))
 
@@ -2406,23 +2420,31 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       }, [flightPath, flightResults, departureTime, departureCode, arrivalCode])
 
+    // Fades a layer out, then removes it. It gives up its name at once, so that a quick
+    // second click finds the layer that replaced it, not the one already on its way out
+    const removeLayer = (name, opacity) => {
+      const layer = sceneRef.current.getObjectByName(name)
+      if (!layer) return
+      layer.name = ''
+      animateValue(opacity, 0, (v) => {
+        layer.traverse((child) => {
+          if (child.material) child.material.opacity = v
+        })
+      }, () => {
+        layer.removeFromParent()
+        layer.traverse((child) => {
+          if (child.geometry) child.geometry.dispose()
+          if (child.material) child.material.dispose()
+        })
+      })
+    }
+
     // Effect to show/hide all airports
     useEffect(() => {
       if (!sceneRef.current || !airports) return
       
-      // Remove existing airport dots with fade out
-      const existingDots = sceneRef.current.getObjectByName('airportDots')
-      if (existingDots) {
-        const material = existingDots.material
-        animateValue(material.opacity, 0, (v) => {
-          material.opacity = v
-        }, () => {
-          sceneRef.current.remove(existingDots)
-          existingDots.geometry.dispose()
-          material.dispose()
-        })
-      }
-      
+      removeLayer('airportDots', 0.8)
+
       if (!showAirports) return
       
       // Create points for all airports
@@ -2479,28 +2501,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     useEffect(() => {
       if (!sceneRef.current) return
       
-      // Remove existing graticule if exists
-      const existingGraticule = sceneRef.current.getObjectByName('graticule')
-      if (existingGraticule) {
-        animateValue(0.2, 0, (v) => {
-          existingGraticule.traverse((child) => {
-            if (child.material) child.material.opacity = v
-          })
-        }, () => {
-          sceneRef.current.remove(existingGraticule)
-          existingGraticule.traverse((child) => {
-            if (child.geometry) child.geometry.dispose()
-            if (child.material) child.material.dispose()
-          })
-        })
-      }
-      
+      removeLayer('graticule', 0.2)
+
       if (!showGraticule) return
+
+      let isWanted = true  // the file can arrive after the layer has been switched off again
       
       // Load and render graticule
       fetch('/graticule-10.geojson')
         .then(res => res.json())
         .then(data => {
+          if (!isWanted || !sceneRef.current) return
           const graticuleGroup = new THREE.Group()
           graticuleGroup.name = 'graticule'   
           
@@ -2555,7 +2566,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
         })
         .catch(err => console.error('Error loading graticule:', err))
-      
+
+      return () => { isWanted = false }
     }, [showGraticule])
 
     // Effect to show/hide timezone boundaries
@@ -2563,28 +2575,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (tooltipRef.current) tooltipRef.current.style.display = 'none'
       if (!sceneRef.current) return
       
-      // Remove existing timezones if exists
-      const existingTimezones = sceneRef.current.getObjectByName('timezone-boundaries')
-      if (existingTimezones) {
-        animateValue(0.3, 0, (v) => {
-          existingTimezones.traverse((child) => {
-            if (child.material) child.material.opacity = v
-          })
-        }, () => {
-          sceneRef.current.remove(existingTimezones)
-          existingTimezones.traverse((child) => {
-            if (child.geometry) child.geometry.dispose()
-            if (child.material) child.material.dispose()
-          })
-        })
-      }
-      
+      removeLayer('timezone-boundaries', 0.3)
+
       if (!showTimezones) return
+
+      let isWanted = true  // the file can arrive after the layer has been switched off again
       
       // Load and render timezone boundaries
       fetch('/timezones.geojson')
         .then(res => res.json())
         .then(data => {
+          if (!isWanted || !sceneRef.current) return
           timezoneDataRef.current = data
 
           const timezoneGroup = new THREE.Group()
@@ -2740,7 +2741,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           
         })
         .catch(err => console.error('Error loading timezone boundaries:', err))
-      
+
+      return () => { isWanted = false }
     }, [showTimezones])
 
     // Effect to show/hide FIR region boundaries
@@ -2749,26 +2751,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (!sceneRef.current) return
 
       // Remove existing FIR boundaries if exists
-      const existingFir = sceneRef.current.getObjectByName('fir-boundaries')
-      if (existingFir) {
-        animateValue(0.3, 0, (v) => {
-          existingFir.traverse((child) => {
-            if (child.material) child.material.opacity = v
-          })
-        }, () => {
-          sceneRef.current.remove(existingFir)
-          existingFir.traverse((child) => {
-            if (child.geometry) child.geometry.dispose()
-            if (child.material) child.material.dispose()
-          })
-        })
-      }
+      removeLayer('fir-boundaries', 0.3)
 
       if (!showFirRegions) return
+
+      let isWanted = true  // the file can arrive after the layer has been switched off again
 
       fetch('/fir-regions.geojson')
         .then(res => res.json())
         .then(data => {
+          if (!isWanted || !sceneRef.current) return
           firDataRef.current = data
 
           const firGroup = new THREE.Group()
@@ -2906,6 +2898,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         })
         .catch(err => console.error('Error loading FIR boundaries:', err))
 
+      return () => { isWanted = false }
     }, [showFirRegions])
 
     // Tooltip: show FIR name on hover when FIR boundaries are visible
@@ -3061,8 +3054,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
 
       const handleMouseMove = (e) => {
-        if (!showTimezones || !tooltipRef.current || !cameraRef.current || !sceneRef.current) {
+        // With both layers on, the airspace is the one named
+        if (!showTimezones || showFirRegions || !tooltipRef.current || !cameraRef.current || !sceneRef.current) {
           if (tooltipRef.current && !showFirRegions) tooltipRef.current.style.display = 'none'
+          if (highlightedTimezoneRef.current !== null) resetHighlight()
           return
         }
 
@@ -3284,6 +3279,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         wings.setPaper(isBWModeRef.current)
         wings.mesh.renderOrder = -0.5  // over the oval, under the path
         sceneRef.current.add(wings.mesh)
+        wings.setOpacity(auroraShownRef.current)
+        wings.mesh.visible = auroraShownRef.current > 0
         auroraWingsRef.current = wings
         return wings
       }
@@ -3301,7 +3298,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         const shown = auroraActivityRef.current = { previous: auroraActivityRef.current.current, current: activity, mix: 0 }
         easing = animateValue(0, 1, value => {
           shown.mix = value
-          if (isFirst) wings?.setOpacity(value)
+          if (isFirst) wings?.setOpacity(value * auroraShownRef.current)
         })
         setAuroraNote({ flightResults, label: activity.label })
       }
@@ -3316,6 +3313,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         removeWings()
       }
     }, [flightResults])
+
+    // Aurora layer: the oval and the strokes along the path. Not drawn at all while it is off
+    useEffect(() => {
+      const start = auroraShownRef.current
+      const easing = animateValue(start, showAurora ? 1 : 0, value => {
+        auroraShownRef.current = value
+        setAuroraOpacity(1)
+      })
+      return () => easing.cancel()
+    }, [showAurora])
 
     // Moon visibility path toggle (affects the 3D path only, not the moon stat)
     useEffect(() => {
@@ -3380,18 +3387,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
     }, [isPlaying, flightResults])
 
-    // Helper for FIR toggle with mutual-exclusivity logic
-    const toggleFirRegions = (nextValue) => {
-      if (nextValue) {
-        setShowGraticule(false)
-        setShowTimezones(false)
-        setTimeout(() => setShowFirRegions(true), 50)
-      } else {
-        setShowFirRegions(false)
-        setTimeout(() => setShowGraticule(true), 50)
-      }
-    }
-
     // Keyboard controls for animation
     useEffect(() => {
       const handleKeyPress = (e) => {
@@ -3404,6 +3399,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         // Leave browser shortcuts (Cmd+F, Ctrl+L, ...) alone
         if (e.metaKey || e.ctrlKey || e.altKey) return
         
+        // The space bar flips a switch reached with the Tab key
+        if (e.code === 'Space' && e.target.getAttribute?.('role') === 'switch') return
+
         // Only respond to spacebar when there's a flight
         if (e.code === 'Space' && hasFlightPathRef.current) {
           e.preventDefault()
@@ -3436,35 +3434,27 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
         // T for timezones toggle
         if (e.key === 't' || e.key === 'T') {
-          if (!showTimezones) {
-            setShowGraticule(false)
-            setShowFirRegions(false)
-            setTimeout(() => setShowTimezones(true), 50)
-          } else {
-            setShowTimezones(false)
-            setTimeout(() => setShowGraticule(true), 50)
-          }
+          setShowTimezones(prev => !prev)
         }
 
         // G for graticule toggle
         if (e.key === 'g' || e.key === 'G') {
-          if (!showGraticule) {
-            setShowTimezones(false)
-            setShowFirRegions(false)
-            setTimeout(() => setShowGraticule(true), 50)
-          } else {
-            setShowGraticule(false)
-          }
+          setShowGraticule(prev => !prev)
+        }
+
+        // F for FIR regions toggle
+        if (e.key === 'f' || e.key === 'F') {
+          setShowFirRegions(prev => !prev)
+        }
+
+        // N for the aurora (northern lights)
+        if (e.key === 'n' || e.key === 'N') {
+          setShowAurora(prev => !prev)
         }
 
         // L for twilight lines toggle
         if (e.key === 'l' || e.key === 'L') {
           setShowTwilightLines(prev => !prev)
-        }
-
-        // F for FIR regions toggle
-        if (e.key === 'f' || e.key === 'F') {
-          toggleFirRegions(!showFirRegions)
         }
 
         // M for moon path toggle
@@ -3480,7 +3470,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         window.removeEventListener('keydown', handleKeyPress)
       }
 
-    }, [showTimezones, showGraticule, showFirRegions])
+    }, [])
 
     const centerCameraOnFlight = (departure, arrival, flightDistance) => {
       const camera = cameraRef.current
@@ -4106,6 +4096,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         }
         
         setExpandedSection(section)
+        setIsLayersOpen(false)
       } catch (error) {
         console.error('Error loading content:', error)
       }
@@ -4297,8 +4288,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         if (planeIconRef.current) {
           planeIconRef.current.material.opacity = planeOriginalOpacity * fadeT
         }
-        auroraOvalRef.current?.setOpacity(fadeT)
-        auroraWingsRef.current?.setOpacity(fadeT)
+        setAuroraOpacity(fadeT)
         
         // Swap textures at midpoint
         if (t >= 0.5 && !texturesSwapped) {
@@ -4478,81 +4468,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
               
               </div>
               <div className="mobile-menu-bottom">
-              
-              <div className="mobile-menu-toggles">
-                <label className="mobile-menu-toggle-item">
-                  <input
-                    type="checkbox"
-                    checked={showAirports}
-                    onChange={(e) => setShowAirports(e.target.checked)}
-                  />
-                  <span>Airports</span>
-                </label>
-
-                <label className="mobile-menu-toggle-item">
-                  <input
-                    type="checkbox"
-                    checked={showTwilightLines}
-                    onChange={(e) => setShowTwilightLines(e.target.checked)}
-                  />
-                  <span>Twilight</span>
-                </label>
-
-                <label className="mobile-menu-toggle-item">
-                  <input
-                    type="checkbox"
-                    checked={showMoonPath}
-                    onChange={(e) => setShowMoonPath(e.target.checked)}
-                  />
-                  <span>Moon</span>
-                </label>
-
-                <label className="mobile-menu-toggle-item">
-                  <input
-                    type="checkbox"
-                    checked={showTimezones}
-                    onChange={(e) => {
-                      const checked = e.target.checked
-                      if (checked) {
-                        setShowGraticule(false)
-                        setShowFirRegions(false)
-                        setTimeout(() => setShowTimezones(true), 50)
-                      } else {
-                        setShowTimezones(false)
-                        setTimeout(() => setShowGraticule(true), 50)
-                      }
-                    }}
-                  />
-                  <span>Timezones</span>
-                </label>
-
-                <label className="mobile-menu-toggle-item">
-                  <input
-                    type="checkbox"
-                    checked={showFirRegions}
-                    onChange={(e) => toggleFirRegions(e.target.checked)}
-                  />
-                  <span>Airspace</span>
-                </label>
-
-                <label className="mobile-menu-toggle-item">
-                  <input
-                    type="checkbox"
-                    checked={showGraticule}
-                    onChange={(e) => {
-                      const checked = e.target.checked
-                      if (checked) {
-                        setShowTimezones(false)
-                        setShowFirRegions(false)
-                        setTimeout(() => setShowGraticule(true), 50)
-                      } else {
-                        setShowGraticule(false)
-                      }
-                    }}
-                  />
-                  <span>Graticule</span>
-                </label>
-              </div>
 
               <div className="mobile-menu-footer">
                 <img 
@@ -4611,91 +4526,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
         </div>
 
-        <div className="airport-toggle-overlay toggle-overlay">
-          <label>
-            <input
-              type="checkbox"
-              checked={showAirports}
-              onChange={(e) => setShowAirports(e.target.checked)}
-            />
-            <span><span className="key-circle">Ⓐ</span> <span className="toggle-label-text">Airports</span></span>
-          </label>
-        </div>
-
-        <div className="twilight-toggle-overlay toggle-overlay">
-          <label>
-            <input
-              type="checkbox"
-              checked={showTwilightLines}
-              onChange={(e) => setShowTwilightLines(e.target.checked)}
-            />
-            <span><span className="key-circle">Ⓛ</span> <span className="toggle-label-text">Twilight</span></span>
-          </label>
-        </div>
-
-        <div className="moon-toggle-overlay toggle-overlay">
-          <label>
-            <input
-              type="checkbox"
-              checked={showMoonPath}
-              onChange={(e) => setShowMoonPath(e.target.checked)}
-            />
-            <span><span className="key-circle">Ⓜ</span> <span className="toggle-label-text">Moon</span></span>
-          </label>
-        </div>
-
-        <div className="timezone-toggle-overlay toggle-overlay">
-          <label>
-            <input
-              type="checkbox"
-              checked={showTimezones}
-              onChange={(e) => {
-                const checked = e.target.checked
-                if (checked) {
-                  setShowGraticule(false)
-                  setShowFirRegions(false)
-                  setTimeout(() => setShowTimezones(true), 50)
-                } else {
-                  setShowTimezones(false)
-                  setTimeout(() => setShowGraticule(true), 50)
-                }
-              }}
-            />
-            <span><span className="key-circle">Ⓣ</span> <span className="toggle-label-text">Timezones</span></span>
-          </label>
-        </div>
-
-        <div className="fir-toggle-overlay toggle-overlay">
-          <label>
-            <input
-              type="checkbox"
-              checked={showFirRegions}
-              onChange={(e) => toggleFirRegions(e.target.checked)}
-            />
-            <span><span className="key-circle">Ⓕ</span> <span className="toggle-label-text">Airspace</span></span>
-          </label>
-        </div>
-
-        <div className="graticule-toggle-overlay toggle-overlay">
-          <label>
-            <input
-              type="checkbox"
-              checked={showGraticule}
-              onChange={(e) => {
-                const checked = e.target.checked
-                if (checked) {
-                  setShowTimezones(false)
-                  setShowFirRegions(false)
-                  setTimeout(() => setShowGraticule(true), 50)
-                } else {
-                  setShowGraticule(false)
-                }
-              }}
-            />
-            <span><span className="key-circle">Ⓖ</span> <span className="toggle-label-text">Graticule</span></span>
-          </label>
-        </div>
-
         <div className="footer-info">
           <img 
             src={isBWMode ? "/github-icon-bw.svg" : "/github-icon.svg"}
@@ -4712,39 +4542,35 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           <a href="mailto:lightpath@studiofolder.it">Get in touch</a>
         </div>
 
-        {auroraNote && auroraNote.flightResults === flightResults && (
+        {showAurora && auroraNote?.flightResults === flightResults && (
           <div className="aurora-note">{auroraNote.label}</div>
         )}
 
-        <div className="bw-toggle-overlay">
-          <label>
-            <div className="toggle-switch">
-              <input 
-                type="checkbox"
-                checked={isBWMode}
-                onChange={(e) => setIsBWMode(e.target.checked)}
-              />
-              <span className="toggle-slider"></span>
-            </div>
-            <span>Paper Mode</span>
-          </label>
-        </div>
+        <LayersPanel
+          isOpen={isLayersOpen}
+          onOpenChange={(isOpen) => {
+            setIsLayersOpen(isOpen)
+            if (isOpen) setExpandedSection(null)  // About and Data need the same space
+          }}
+          groups={[
+            { name: 'Sky', layers: [
+              { id: 'aurora', name: 'Aurora', letter: 'N', isOn: showAurora, onToggle: () => setShowAurora(!showAurora) },
+              { id: 'moon', name: 'Moon', letter: 'M', isOn: showMoonPath, onToggle: () => setShowMoonPath(!showMoonPath), isDisabled: !flightResults },
+              { id: 'twilight', name: 'Twilight', letter: 'L', isOn: showTwilightLines, onToggle: () => setShowTwilightLines(!showTwilightLines) },
+            ] },
+            { name: 'Globe', layers: [
+              { id: 'airports', name: 'Airports', letter: 'A', isOn: showAirports, onToggle: () => setShowAirports(!showAirports) },
+              { id: 'graticule', name: 'Graticule', letter: 'G', isOn: showGraticule, onToggle: () => setShowGraticule(!showGraticule) },
+              { id: 'timezones', name: 'Timezones', letter: 'T', isOn: showTimezones, onToggle: () => setShowTimezones(!showTimezones) },
+              { id: 'airspace', name: 'Airspace', letter: 'F', isOn: showFirRegions, onToggle: () => setShowFirRegions(!showFirRegions) },
+            ] },
+            { name: 'View', layers: [
+              { id: 'follow', name: 'Follow Plane', isOn: followPlaneMode, onToggle: () => setFollowPlaneMode(!followPlaneMode), isDisabled: !flightResults },
+              { id: 'paper', name: 'Paper Mode', isOn: isBWMode, onToggle: () => setIsBWMode(!isBWMode) },
+            ] },
+          ]}
+        />
 
-        <div className="follow-toggle-overlay">
-          <label>
-            <div className="toggle-switch">
-              <input 
-                type="checkbox"
-                checked={followPlaneMode}
-                onChange={(e) => setFollowPlaneMode(e.target.checked)}
-                disabled={!flightResults}
-              />
-              <span className="toggle-slider"></span>
-            </div>
-            <span>Follow Plane</span>
-          </label>
-        </div>
-        
         <FlightInputPanel
           departureCode={departureCode}
           arrivalCode={arrivalCode}
