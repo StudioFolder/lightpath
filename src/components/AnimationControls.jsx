@@ -14,6 +14,7 @@ export default function AnimationControls({
   isBWMode,
   // Callbacks
   onProgressChange,
+  onScrubbing,
   setIsPlaying,
   setIsPanelCollapsed,
   setShowFlightStats,
@@ -28,7 +29,7 @@ export default function AnimationControls({
     : null
 
   // animationProgress is a fraction of the flight's time; distance follows the path
-  const pathProgress = flightData?.timeToPath ? flightData.timeToPath(animationProgress) : animationProgress
+  const pathProgress = flightData ? flightData.route.placeAt(animationProgress) : animationProgress
 
   if (!flightResults) {
     return <div className="animation-controls" />
@@ -139,10 +140,12 @@ export default function AnimationControls({
             const handleUp = () => {
               document.removeEventListener('mousemove', handleMove)
               document.removeEventListener('mouseup', handleUp)
+              onScrubbing(false)
               svg.style.cursor = 'pointer'
             }
             
             svg.style.cursor = 'grabbing'
+            onScrubbing(true)
             handleMove(e)
             document.addEventListener('mousemove', handleMove)
             document.addEventListener('mouseup', handleUp)
@@ -162,9 +165,11 @@ export default function AnimationControls({
             
             const handleTouchEnd = () => {
               document.removeEventListener('touchmove', handleTouchMove)
-              document.removeEventListener('touchend', handleTouchEnd)
+              for (const name of ['touchend', 'touchcancel']) document.removeEventListener(name, handleTouchEnd)
+              onScrubbing(false)
             }
             
+            onScrubbing(true)
             if (e.touches.length > 0) {
               const touch = e.touches[0]
               const x = (touch.clientX - rect.left) / rect.width * 400
@@ -174,7 +179,7 @@ export default function AnimationControls({
             }
             
             document.addEventListener('touchmove', handleTouchMove, { passive: false })
-            document.addEventListener('touchend', handleTouchEnd)
+            for (const name of ['touchend', 'touchcancel']) document.addEventListener(name, handleTouchEnd)
           }}
         >
           <defs>

@@ -36,8 +36,3 @@ export function animateValue(from, to, onUpdate, onComplete, duration = 400) {
     cancel: () => { cancelled = true }
   }
 }
-
-/** From 0 to 1 over this many milliseconds, slowing down at the end. Returns a controller with cancel(). */
-export function animateOver(duration, onUpdate) {
-  return animateValue(0, 1, onUpdate, undefined, duration)
-}

@@ -16,7 +16,7 @@ const PADDING = 9               // at the two ends
 const SPACE = 5                 // between the text and the icon
 const GAP = 9                   // from the point on the globe to the label
 const MARGIN = 12               // from the edge of the screen
-const SHADOW = 16               // how far the shadow goes
+const SHADOW = 12               // how far the shadow goes
 const DETAIL = 4                // text is drawn this many times larger, for sharp screens and the share card
 const FONT = `${TEXT * DETAIL}px ABCRepro, system-ui, -apple-system, sans-serif`
 
@@ -112,7 +112,7 @@ const FRAGMENT = `
       float line = 1.0 - smoothstep(0.5 - edge, 0.5 + edge, abs(away + 0.5));
       glass = mix(glass, vec3(0.196), 0.4 * line * uPaper);
     }
-    float shade = mix(0.2, 0.08, uPaper) * (1.0 - smoothstep(-6.0, ${SHADOW - 4}.0, pill(vAt + vec2(0.0, 3.0))));
+    float shade = mix(0.07, 0.04, uPaper) * (1.0 - smoothstep(-6.0, ${SHADOW - 4}.0, pill(vAt + vec2(0.0, 3.0))));
 
     vec2 on = vAt / uHalf * 0.5 + 0.5;
     float ink = max(abs(vAt.x) - uHalf.x, abs(vAt.y) - uHalf.y) < 0.0 ? texture2D(uInk, on).a : 0.0;
@@ -192,17 +192,16 @@ async function createLabel({ text, icon, at, away }) {
 /**
  * The labels at the two ends of a route, each beyond its end, clear of the line.
  *
- * @param {THREE.Vector3[]} points - along the route, evenly spaced
+ * @param {THREE.Vector3[]} places - departure and arrival
+ * @param {THREE.Vector3[]} ways - from each of them, away from the line
  * @param {string} from
  * @param {string} to
  * @returns {Promise<THREE.Mesh[]>}
  */
-export function createEndLabels(points, from, to) {
-  const near = Math.max(1, Math.round((points.length - 1) * 0.05))      // the way the line leaves, without the first turns of a real flight
-  const start = points[0], end = points.at(-1)
+export function createEndLabels(places, ways, from, to) {
   return Promise.all([
-    createLabel({ text: from, icon: 'departure', at: start, away: start.clone().sub(points[near]) }),
-    createLabel({ text: to, icon: 'arrival', at: end, away: end.clone().sub(points.at(-1 - near)) }),
+    createLabel({ text: from, icon: 'departure', at: places[0], away: ways[0] }),
+    createLabel({ text: to, icon: 'arrival', at: places[1], away: ways[1] }),
   ])
 }
 
@@ -217,7 +216,7 @@ export function createEndLabels(points, from, to) {
  * @param {boolean} isBW - Whether to use BW mode colors
  * @returns {Promise<THREE.CanvasTexture>}
  */
-export function createTransitionLabelTexture(timeText, transitionType, isBW) {
+function createTransitionLabelTexture(timeText, transitionType, isBW) {
   return new Promise((resolve) => {
     const canvas = document.createElement('canvas')
     const context = canvas.getContext('2d')

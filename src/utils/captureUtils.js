@@ -5,8 +5,7 @@ import { setLabelsForCard } from './sceneUtils'
 const WIDTH = 2160
 const HEIGHT = 2880
 const AIRPORT_DOTS_CAPTURE_MULTIPLIER = 1.0
-const TRANSITION_LABEL_CAPTURE_SCALE = 1.5
-const AIRPORT_LABEL_UNIT = 4.6      // pixels on the card for each pixel on screen
+const UNIT = 4.6      // pixels on the card for each pixel on screen, for the line and the labels
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -27,7 +26,8 @@ export function preloadLogo(isBWMode) {
   return logoCache[src]
 }
 
-export async function captureFlightImage(renderer, scene, progressTubeMesh, transitionLabels, flightCurve, flightData, isBWMode) {
+/** @param {THREE.Scene} scene - its userData.showForCard comes from App.jsx */
+export async function captureFlightImage(renderer, scene, flightData) {
   const { departure, arrival, distance } = flightData
 
   // --- Camera positioning (independent from interactive view) ---
@@ -124,102 +124,7 @@ export async function captureFlightImage(renderer, scene, progressTubeMesh, tran
   renderer.setPixelRatio(1)
   renderer.setSize(WIDTH, HEIGHT, false)
 
-  // Force full path visibility for capture
-  let savedStart, savedCount
-  if (progressTubeMesh) {
-    const geo = progressTubeMesh.geometry
-    savedStart = geo.drawRange.start
-    savedCount = geo.drawRange.count
-    const totalIndices = geo.index ? geo.index.count : geo.attributes.position.count
-    geo.setDrawRange(0, totalIndices)
-  }
-
-  // The strokes towards the aurora follow the plane too: show them all
-  const auroraProgress = scene.getObjectByName('aurora-wings')?.material.uniforms.uProgress
-  const savedAuroraProgress = auroraProgress?.value
-  if (auroraProgress) auroraProgress.value = 1
-
-  // Force all transition labels and rings visible at correct positions
-  const savedLabelStates = []
-  if (transitionLabels && transitionLabels.length > 0 && flightCurve) {
-    const elementScale = transitionLabels[0].parent?.userData?.elementScale || 1.0
-    transitionLabels.forEach(label => {
-      const ring = label.userData.ring
-      savedLabelStates.push({
-        label,
-        visible: label.visible,
-        opacity: label.material.opacity,
-        position: label.position.clone(),
-        ringVisible: ring?.visible,
-        ringOpacity: ring?.material?.opacity,
-        ringPosition: ring?.position?.clone(),
-      })
-
-      // Position using curve
-      const t = label.userData.transitionT
-      const point = flightCurve.getPoint(t)
-      const offset = point.clone().normalize().multiplyScalar(0.06 * elementScale)
-      label.position.copy(point).add(offset)
-      label.visible = true
-      label.material.opacity = 1
-
-      // Save and apply independent capture scale for transition labels
-      savedLabelStates[savedLabelStates.length - 1].labelScale = label.scale.clone()
-      label.scale.multiplyScalar(TRANSITION_LABEL_CAPTURE_SCALE)
-
-      if (ring) {
-        ring.position.copy(point)
-        ring.visible = true
-        ring.material.opacity = 1
-        savedLabelStates[savedLabelStates.length - 1].ringScale = ring.scale.clone()
-        ring.scale.multiplyScalar(TRANSITION_LABEL_CAPTURE_SCALE)
-      }
-    })
-  }
-
-  // Scale flight group elements for portrait frame
-  let captureScaleRatio
-  if (distance >= 7500) {
-    captureScaleRatio = 2.5
-  } else if (distance >= 5000) {
-    captureScaleRatio = 1.8
-  } else if (distance >= 2000) {
-    captureScaleRatio = 1.4
-  } else if (distance >= 500) {
-    captureScaleRatio = 1.2
-  } else {
-    captureScaleRatio = 1.0
-  }
-  const savedScales = []
-  const flightGroup = progressTubeMesh?.parent
-  flightGroup?.userData.moonPath?.show(1, isBWMode)      // the next frame puts it back to where the plane is
-  if (flightGroup) {
-    flightGroup.traverse(child => {
-      if (child === progressTubeMesh) return  // Don't scale the tube itself
-      // Skip transition labels and rings — they have their own scale
-      if (transitionLabels && transitionLabels.includes(child)) return
-      if (transitionLabels && transitionLabels.some(l => l.userData.ring === child)) return
-      // Only the dots of the two airports: the rest is drawn around the centre of the globe, or has a size of its own
-      if (child.isMesh && !child.userData.isLabel && child.position.lengthSq() > 0) {
-        savedScales.push({
-          object: child,
-          scale: child.scale.clone(),
-        })
-        child.scale.multiplyScalar(captureScaleRatio)
-      }
-    })
-  }
-
-  // Hide thin base tube to prevent ghost line artifact in capture
-  let thinTubeSaved = null
-  if (flightGroup) {
-    flightGroup.children.forEach(child => {
-      if (child.isMesh && child !== progressTubeMesh && child.material?.transparent && child.material?.opacity <= 0.3) {
-        thinTubeSaved = { mesh: child, visible: child.visible }
-        child.visible = false
-      }
-    })
-  }
+  scene.userData.showForCard(captureCamera, 2 * Math.tan(captureCamera.fov / 2 * Math.PI / 180) / HEIGHT * UNIT)
 
   // Scale airport dots layer for high-res capture
   const airportDots = scene.getObjectByName('airportDots')
@@ -232,7 +137,7 @@ export async function captureFlightImage(renderer, scene, progressTubeMesh, tran
     airportDots.material.needsUpdate = true
   }
 
-  setLabelsForCard(AIRPORT_LABEL_UNIT)
+  setLabelsForCard(UNIT)
 
   // The sky may be dark for the moment on show. The next frame sets it again
   if (scene.userData.skyColor) scene.background.copy(scene.userData.skyColor)
@@ -245,38 +150,6 @@ export async function captureFlightImage(renderer, scene, progressTubeMesh, tran
   if (airportDots && savedPointSize !== null) {
     airportDots.material.size = savedPointSize
     airportDots.material.needsUpdate = true
-  }
-
-  // Restore thin base tube
-  if (thinTubeSaved) {
-    thinTubeSaved.mesh.visible = thinTubeSaved.visible
-  }
-
-  // Restore element scales
-  savedScales.forEach(({ object, scale }) => {
-    object.scale.copy(scale)
-  })
-
-  // Restore transition labels
-  savedLabelStates.forEach(({ label, visible, opacity, position, labelScale, ringVisible, ringOpacity, ringPosition, ringScale }) => {
-    label.visible = visible
-    label.material.opacity = opacity
-    label.position.copy(position)
-    if (labelScale) label.scale.copy(labelScale)
-    const ring = label.userData.ring
-    if (ring) {
-      ring.visible = ringVisible
-      ring.material.opacity = ringOpacity
-      if (ringPosition) ring.position.copy(ringPosition)
-      if (ringScale) ring.scale.copy(ringScale)
-    }
-  })
-
-  if (auroraProgress) auroraProgress.value = savedAuroraProgress
-
-  // Restore original draw range
-  if (progressTubeMesh) {
-    progressTubeMesh.geometry.setDrawRange(savedStart, savedCount)
   }
 
   // Copy rendered frame to a 2D canvas (same color pipeline as viewport — no conversion needed)

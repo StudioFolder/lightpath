@@ -11,29 +11,28 @@ import { Line2 } from 'three/examples/jsm/lines/Line2.js'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
 import { useNavigate, useParams } from 'react-router-dom'
-import { latLonToVector3, getFlightScale, getViewportScale, estimateFlightHours } from './utils/geoUtils'
-import { lightColour, paperColour, skyDarkness } from './utils/lightColours'
+import { latLonToVector3, getViewportScale } from './utils/geoUtils'
 import { indexAirports, searchAirports as searchAirportIndex } from './utils/airportSearch'
-import { getSubsolarPoint, getSunAngle, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
-import { createEndLabels, createTimeLabel, createTransitionLabelTexture, setLabelsPaper } from './utils/sceneUtils'
-import { animateValue, animateOver } from './utils/animationUtils'
+import { getSubsolarPoint, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
+import { setLabelsPaper } from './utils/sceneUtils'
+import { animateValue } from './utils/animationUtils'
 import { createSceneWatcher } from './utils/sceneWatcher'
 import { medianKp } from './utils/auroraUtils'
 import { createAuroraOval } from './utils/auroraOval'
-import { createAuroraWings } from './utils/auroraWings'
 import { createAir } from './utils/air'
 import { addRelief } from './utils/relief'
 import { createMoon } from './utils/moon'
-import { createMoonPath } from './utils/moonPath'
 import { createIce } from './utils/ice'
 import { createOpeningFlight } from './utils/openingFlight'
-import { createRoutePreview } from './utils/routePreview'
+import { createSearchedFlight } from './utils/searchedFlight'
+import { createGlobeCamera, routeViewOf } from './utils/globeCamera'
+import { layOut, placesAlong, pathOf } from './utils/flightScene'
 import { createCameraView } from './utils/cameraView'
 import { createSkyClock } from './utils/skyClock'
 import { lookupFlight } from './services/fr24'
 import { loadAuroraTables, loadAuroraActivity, typicalAurora, kpAt } from './services/aurora'
 import { seeAuroraAlong } from './services/auroraAlong'
-import { interpolateTimestamp, createTimeToPath, samplePath, RouteCurve } from './utils/routeInterpolation'
+import { createFlownPath } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
 import LayersPanel, { LayerList } from './components/LayersPanel'
@@ -60,9 +59,11 @@ const PHONE_MIN_FRAME_MS = 10     // caps 120 Hz phones at 60 frames a second, l
 const DOT_PULSE_MS = 30           // how often the location dot changes brightness
 const AURORA_REFRESH_MS = 15 * 60 * 1000  // how often to ask for newer aurora activity
 const AURORA_SAMPLES = 480          // points along the path where the chance of an aurora is worked out
+const LIGHT_SAMPLES = 2000          // the same for daylight and the moon
 const PANEL_UPDATE_MS = 30        // how often the slider and times follow the plane during playback
-const OPENING_WAIT_MS = 5000      // the opening flight waits this long at most for the rest of the globe to load
-const MAX_PLAYBACK_STEP_MS = 250  // after a pause (hidden tab, slow device), carry on instead of jumping ahead
+const LOADING_WAIT_MS = 5000      // a flight waits this long at most for the rest of the globe to load
+
+const isMotionReduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 // Relief of the globe: from 7 (far) to 14 (close), by the camera's distance
 const bumpFromRadius = (r) => 7 + (3.5 - Math.max(2.3, Math.min(3.5, r))) / (3.5 - 2.3) * 7
@@ -159,17 +160,11 @@ function App() {
   const lastMousePos = useRef(null)
 
   // Three.js Scene Objects - Visualization
-  const flightLineRef = useRef(null)
-  const progressTubeRef = useRef(null)
-  const moonVisibilityPathRef = useRef(null)
+  const searchedRef = useRef(null)  // the estimated route and the flight that was searched, see searchedFlight.js
   const auroraOvalRef = useRef(null)
-  const auroraWingsRef = useRef(null)
   const auroraShownRef = useRef(1)  // the layer's own opacity, 0 when it is switched off
   const moonShownRef = useRef(1)
   const auroraActivityRef = useRef({ previous: null, current: null, mix: 1 })  // see loadAuroraActivity; mix eases from one to the other
-  const transitionLabelsRef = useRef([])
-  const planeIconRef = useRef(null)
-  const navLightsRef = useRef({ port: null, starboard: null })
   const twilightSphereRef = useRef(null)
   const airRef = useRef(null)    // the glow around the globe
   const iceRef = useRef(null)    // sea ice and glaciers, see ice.js
@@ -191,24 +186,18 @@ function App() {
   const oceanShaderUniformsRef = useRef(null)
   const oceanMaskTextureRef = useRef(null)
   const ambientLightRef = useRef(null)
-  const planeTextureRef = useRef(null)
-  const planeBWTextureRef = useRef(null)
   
   // Animation & Flight Data
   const flightDataRef = useRef(null)
   const animationProgressRef = useRef(0)
-  const hasFlightPathRef = useRef(false)
-  const callsignControlPointsRef = useRef(null)
-  const callsignArcLengthFractionsRef = useRef(null)
+  const isScrubbingRef = useRef(false)  // the slider is being held
   
   // Feature Toggles (synced with state)
   const autoRotateRef = useRef(true)
   const showPlaneIconRef = useRef(true)
-  const showMoonPathRef = useRef(true)
   const isBWModeRef = useRef(false)
   const followPlaneModeRef = useRef(false)
   const isPlayingRef = useRef(false)
-  const playbackMsRef = useRef(null)  // how long the whole flight takes to play, null when paused
 
   // Scaling
   const viewportScaleRef = useRef(getViewportScale(window.innerWidth))
@@ -221,30 +210,21 @@ function App() {
 
   // Before a flight is played
   const openingRef = useRef(null)          // see openingFlight.js
-  const openingWaitsForRef = useRef(new Set(['globe', 'relief', 'aurora', 'names']))  // slow to load or prepare: once the flight moves, nothing should hold it up
+  const loadingRef = useRef(new Set(['globe', 'relief', 'aurora', 'names']))  // slow to load or prepare: once a flight moves, nothing should hold it up
   const openingNoteRef = useRef(null)
-  const routePreviewRef = useRef(null)     // see routePreview.js
-  const previewTimeRef = useRef(null)      // take-off of the route being looked at (ms)
-  const cameraMoveRef = useRef(null)       // the camera move under way, with cancel()
-  const panelBottomRef = useRef(0)  // how far down the search panel reaches; the opening flights stay clear of it
-  const auroraFadeRef = useRef({ opacity: 0, share: 1 })  // share: of the oval alone, 0 while a flight is seen from above
-  const isSearchingRef = useRef(false)
+  const lookingAtTimeRef = useRef(null)    // take-off of what has been chosen in the panel, before Start (ms)
+  const globeCameraRef = useRef(null)      // moves the camera, see globeCamera.js
+  const panelBottomRef = useRef(0)  // how far down the search panel reaches; the flights stay clear of it
+  const playbackTopRef = useRef({ now: Infinity, withStats: Infinity })  // and where the playback panel begins
+  const auroraFadeRef = useRef({ opacity: 0, share: 1 })  // share: 0 once a flight has landed
 
-  const setAuroraPart = (part, opacity) => {
-    if (!part) return
-    part.setOpacity(opacity)
-    part.mesh.visible = opacity > 0
-  }
-  const setOvalShare = (share) => {
-    auroraFadeRef.current.share = share
-    setAuroraPart(auroraOvalRef.current, auroraFadeRef.current.opacity * auroraShownRef.current * share)
-  }
-
-  // Every fade of the aurora goes through here, so none can bring it back while its layer is off
-  const setAuroraOpacity = (opacity) => {
-    auroraFadeRef.current.opacity = opacity
-    setAuroraPart(auroraWingsRef.current, opacity * auroraShownRef.current)
-    setOvalShare(auroraFadeRef.current.share)
+  // Every fade of the aurora's oval goes through here, so none can bring it back while its layer is off
+  const setOval = (change) => {
+    const { opacity, share } = Object.assign(auroraFadeRef.current, change)
+    const oval = auroraOvalRef.current, shown = opacity * auroraShownRef.current * share
+    if (!oval) return
+    oval.setOpacity(shown)
+    oval.mesh.visible = shown > 0
   }
 
   // Inverse of latLonToVector3: convert a point on the sphere back to lat/lon
@@ -462,9 +442,6 @@ function App() {
       
       setIsMobile(isMobileDevice || (isTouchDevice && isSmallScreen))
 
-      if (isMobileDevice || (isTouchDevice && isSmallScreen)) {
-        setFollowPlaneMode(true)
-      }
     }
     
     checkMobile()
@@ -477,19 +454,19 @@ function App() {
   // first view doesn't get slower; until then cities are found by the names they are shown with.
   useEffect(() => {
     if (isLoading) return
-    openingWaitsForRef.current.delete('globe')
+    loadingRef.current.delete('globe')
     fetch('/city-names.json')
       .then(res => res.json())
       .then(setCityNames)
       .catch(err => {
         console.error('Error loading city names:', err)
-        openingWaitsForRef.current.delete('names')
+        loadingRef.current.delete('names')
       })
   }, [isLoading])
 
   const airportIndex = useMemo(() => airports && indexAirports(airports, cityNames ?? undefined), [airports, cityNames])
   useEffect(() => {
-    if (cityNames) openingWaitsForRef.current.delete('names')
+    if (cityNames) loadingRef.current.delete('names')
   }, [cityNames])
 
   // Load about content on mount (for mobile menu)
@@ -643,7 +620,7 @@ function App() {
     const bumpTexture = asGreyscale(new THREE.TextureLoader().load(isMobile ? '/earth-bump-mobile.jpg' : '/earth-bump.jpg', () => {
       bumpTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
       renderer.initTexture(bumpTexture)
-      openingWaitsForRef.current.delete('relief')
+      loadingRef.current.delete('relief')
     }))
 
     const ice = createIce({ oceanMask: oceanMaskTexture, anisotropy: renderer.capabilities.getMaxAnisotropy(), pixelRatio: renderer.getPixelRatio() })
@@ -704,24 +681,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     // Load plane icon
     const planeTexture = new THREE.TextureLoader().load('/plane-icon.svg', checkAllLoaded)
     const planeBWTexture = new THREE.TextureLoader().load('/plane-icon-bw.svg')
-    planeTextureRef.current = planeTexture
-    planeBWTextureRef.current = planeBWTexture
-
-    // Create a plane mesh instead of sprite
-    const planeSize = window.innerWidth <= 600 ? 0.06 : 0.04
-    const planeGeometry = new THREE.PlaneGeometry(planeSize, planeSize)
-    planeGeometry.rotateX(Math.PI / 2)  // Rotate geometry 90° around X axis
-    planeGeometry.rotateY(Math.PI)
-    const planeMaterial = new THREE.MeshBasicMaterial({
-      map: planeTexture,
-      transparent: true,
-      side: THREE.DoubleSide
-    })
-    const planeMesh = new THREE.Mesh(planeGeometry, planeMaterial)
-    planeMesh.visible = false
-
-    scene.add(planeMesh)
-    planeIconRef.current = planeMesh
 
     // Create nav light glow texture (radial gradient on canvas)
     const navGlowCanvas = document.createElement('canvas')
@@ -737,31 +696,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     ctx.fillRect(0, 0, 64, 64)
     const navGlowTexture = new THREE.CanvasTexture(navGlowCanvas)
 
-    const navLightSize = planeSize * 0.55
-    const createNavLight = (color) => {
-      const mat = new THREE.SpriteMaterial({
-        map: navGlowTexture,
-        color: color,
-        transparent: true,
-        opacity: 0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-      const sprite = new THREE.Sprite(mat)
-      sprite.scale.set(navLightSize, navLightSize, 1)
-      sprite.visible = false
-      scene.add(sprite)
-      return sprite
-    }
-    navLightsRef.current.port = createNavLight(0xffffff)
-    navLightsRef.current.starboard = createNavLight(0xffffff)
-
     // The glow of the air, and in Paper Mode a soft edge
     const air = createAir()
     scene.add(air)
     airRef.current = air
 
-    // The moon, for the opening flights
+    // The moon, for the flights
     const moon = createMoon(oceanMaskTexture, texture => renderer.initTexture(texture), ice.uniforms)
     scene.add(moon.group)
     const glowGeometry = new THREE.SphereGeometry(2.05, 64, 64)
@@ -824,7 +764,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           const userLon = position.coords.longitude
           positionDotAtLocation(userLat, userLon)
           dot.visible = true
-          centerCameraOnLocation(userLat, userLon)
+          if (!searchedRef.current?.isShown) centerCameraOnLocation(userLat, userLon)      // the answer can come late
         },
         (_error) => {
           centerCameraOnLocation(45.464, 9.190)
@@ -985,12 +925,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         auroraOvalRef.current = auroraOval
         auroraOval.setOpacity(0)
         renderer.compile(auroraOval.mesh, camera, scene)      // now, not when the camera goes down to the plane
-        animateValue(0, 1, value => setAuroraOpacity(value))
-        openingWaitsForRef.current.delete('aurora')
+        animateValue(0, 1, opacity => setOval({ opacity }))
+        loadingRef.current.delete('aurora')
       })
       .catch(err => {
         console.error('Error loading aurora data:', err)
-        openingWaitsForRef.current.delete('aurora')
+        loadingRef.current.delete('aurora')
       })
 
     // The middle of the flight sets the time of year, so it can't jump on the way
@@ -1074,9 +1014,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     }
 
     const skyClock = createSkyClock()
-    let ovalAlone = 1      // the aurora's oval on the globe when no opening flight plays, 0 to 1
+    let ovalShown = 1      // 0 to 1, without what the camera's height takes away
 
     // Lights the globe for the moment on show. seasonTime sets the time of year of the aurora and of the sea ice
+    // 0 when the whole globe is seen, 1 beside a plane. The opening comes in over the flight that was searched
+    const getCloseness = () => opening.closeness + searched.closeness * (1 - opening.strength)
+
+    // Returns that moment: it takes a while to get there when another one is wanted
     function updateSun(source, time, seasonTime, elapsed, moveMs) {
       const sky = skyClock.at(source, time, seasonTime, elapsed, moveMs)
       const phi = (90 - sky.latitude) * (Math.PI / 180)
@@ -1101,40 +1045,64 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       air.material.uniforms.uSun.value.copy(sunDirection)
       reliefUniforms.uReliefSun.value.copy(sunDirection)
 
-      // The oval is part of the sky, and goes when a flight is seen from above: there the strokes along
-      // the path tell of the aurora. Beside the plane it is dimmed, or it would fill the picture
-      const wanted = isSearchingRef.current ? 0 : 1
-      ovalAlone += (wanted - ovalAlone) * (1 - Math.exp(-elapsed / 250))
-      if (Math.abs(wanted - ovalAlone) < 0.004) ovalAlone = wanted
-      const share = sky.aurora * (ovalAlone * (1 - opening.strength) + opening.closeness * (1 - 0.45 * opening.closeness))
-      if (auroraFadeRef.current.share !== share) setOvalShare(share)
+      // The oval is part of the sky while a flight plays, dimmed beside the plane, or it would fill the
+      // picture. It goes when the plane has landed: there the strokes along the path tell of the aurora
+      const wanted = (opening.isOver ? searched : opening).isTold ? 0 : 1
+      ovalShown += (wanted - ovalShown) * (1 - Math.exp(-elapsed / 350))
+      if (Math.abs(wanted - ovalShown) < 0.004) ovalShown = wanted
+      const share = sky.aurora * ovalShown * (1 - 0.45 * getCloseness())
+      if (auroraFadeRef.current.share !== share) setOval({ share })
       updateAurora(new Date(sky.ms), sunDirection, new Date(sky.season))
 
       ice.update(sky.season, elapsed)
       material.iceVersion = ice.version  // so that sceneWatcher notices when the ice changes
+      return sky.ms
     }
 
-    // The flight that plays until something is searched
+    // The flight that plays until something is searched, and the ones that are searched. They share
+    // everything but the camera's place when the whole globe is seen: see flightScene.js
     const cameraView = createCameraView(camera)
-    const opening = createOpeningFlight({
+    const globeCamera = createGlobeCamera(camera, controls, distance => {
+      targetBumpScaleRef.current = bumpFromRadius(distance)
+      if (!isBWModeRef.current) material.bumpScale = targetBumpScaleRef.current
+    })
+    globeCameraRef.current = globeCamera
+    const forFlights = {
       planeTexture,
       planePaperTexture: planeBWTexture,
       glowTexture: navGlowTexture,
       warmUp: (thing) => thing.isTexture ? renderer.initTexture(thing) : renderer.compile(thing, camera, scene),
-      seeAurora: seeAuroraAlong,
-      isStill: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    })
-    scene.add(opening.group)
+    }
+    const opening = createOpeningFlight({ ...forFlights, seeAurora: seeAuroraAlong, isStill: isMotionReduced() })
+    const searched = createSearchedFlight({ ...forFlights, camera, globeCamera })
+    scene.add(opening.group, searched.group)
     for (const group of [opening.group, moon.group]) renderer.compile(group, camera, scene)      // now, not when the plane or the moon first appears
     openingRef.current = opening
+    searchedRef.current = searched
     if (isOpening) opening.begin()
-    const endOpening = () => setIsOpening(false)  // touching the globe hands it over
-    renderer.domElement.addEventListener('pointerdown', endOpening)
-    let openingSince = null
+
+    // Touching the globe ends the opening flights. Turning it leaves the plane, while the flight goes on
+    let touchedAt = null
+    const onPointerDown = ({ clientX, clientY, pointerType }) => {
+      setIsOpening(false)
+      touchedAt = { clientX, clientY, far: pointerType === 'mouse' ? 4 : 8 }
+    }
+    const onPointerMove = ({ clientX, clientY }) => {
+      if (!touchedAt || Math.hypot(clientX - touchedAt.clientX, clientY - touchedAt.clientY) < touchedAt.far) return
+      touchedAt = null
+      globeCamera.letGo()
+      if (searched.leavePlane()) setFollowPlaneMode(false)
+    }
+    const onPointerUp = () => { touchedAt = null }
+    renderer.domElement.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('pointermove', onPointerMove)
+    for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, onPointerUp)
+
+    let loadedAt = null
     let openingDeparture = null
-    let panelBottom = null
+    const room = { top: null, bottom: null, bottomAtEnd: null }      // between the search and the playback panels
     let lastNoteUpdate = 0
-    let flightNight = 0      // how dark the sky is for the flight that was searched
+    let night = 0            // how dark the sky is
 
     // 5. Animation loop
     const sceneWatcher = createSceneWatcher()
@@ -1147,24 +1115,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     let needsDraw = true
     const isMobileDevice = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
 
-    // Scratch objects for animation loop — reused every frame, never allocate inside animate()
-    const _tangent = new THREE.Vector3()
-    const _normal = new THREE.Vector3()
-    const _right = new THREE.Vector3()
-    const _up = new THREE.Vector3()
-    const _surfaceOffset = new THREE.Vector3()
-    const _forwardOffset = new THREE.Vector3()
-    const _matrix = new THREE.Matrix4()
-    const _planeNormal = new THREE.Vector3()
-    const _south = new THREE.Vector3()
-    const _east = new THREE.Vector3()
-    const _actualSouth = new THREE.Vector3()
-    const _tiltedNormal = new THREE.Vector3()
-    const _currentNormal = new THREE.Vector3()
-    const _targetNormal = new THREE.Vector3()
-    const _axis = new THREE.Vector3()
-    const _camTarget = new THREE.Vector3()
-    const _navLightPos = new THREE.Vector3()
+    // Reused every frame: never allocate inside animate()
     const _screen = new THREE.Vector2()
 
     function animate(currentTime) {
@@ -1174,23 +1125,39 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (isMobileDevice && elapsed < PHONE_MIN_FRAME_MS) return
       lastFrameTime = currentTime
 
-      // Playback: move by the time that has really passed, so the plane is always where
-      // it should be when the screen refreshes, whatever the refresh rate
-      const isPlayback = playbackMsRef.current !== null
-      if (isPlayback) {
-        const step = Math.min(elapsed, MAX_PLAYBACK_STEP_MS) / playbackMsRef.current
-        const progress = Math.min(animationProgressRef.current + step, 1)
-        animationProgressRef.current = progress
+      const { width, height } = renderer.getSize(_screen)
+      loadedAt ??= loadingRef.current.has('globe') ? null : currentTime
+      const isReady = loadedAt !== null && (loadingRef.current.size === 0 || currentTime - loadedAt > LOADING_WAIT_MS)
 
-        if (progress >= 1) {
-          playbackMsRef.current = null
-          setIsPlaying(false)
-          setShowFlightStats(true)
-        }
+      // Where the panels leave room. They change size at once, and the camera takes its time
+      const { now: bottom, withStats } = playbackTopRef.current
+      for (const [side, wanted] of [['top', panelBottomRef.current], ['bottom', Math.min(height, bottom)], ['bottomAtEnd', Math.min(height, withStats)]]) {
+        room[side] = room[side] === null ? wanted : room[side] + (wanted - room[side]) * (1 - Math.exp(-elapsed / 350))
+      }
+      const screen = { width, height, ...room }
+      const layers = { moon: moonShownRef.current, aurora: auroraShownRef.current, plane: showPlaneIconRef.current ? 1 : 0 }
+
+      // The flight that was searched. It keeps its own time; the slider and the times follow it, and move it when they are used
+      globeCamera.update(elapsed)
+      const progress = searched.update(elapsed, {
+        progress: animationProgressRef.current,
+        isPlaying: isPlayingRef.current,
+        isWaiting: !isReady || !opening.isOver,
+        isFollowing: followPlaneModeRef.current,
+        isScrubbing: isScrubbingRef.current,
+        screen, layers,
+      })
+      if (progress !== animationProgressRef.current) {
+        animationProgressRef.current = progress
         if (progress >= 1 || currentTime - lastPanelUpdate >= PANEL_UPDATE_MS) {
           lastPanelUpdate = currentTime
           setAnimationProgress(progress)
         }
+      }
+      if (progress >= 1 && isPlayingRef.current && !isScrubbingRef.current) {
+        isPlayingRef.current = false
+        setIsPlaying(false)
+        setShowFlightStats(true)
       }
 
       // Pulsate the dot brightness, unless the dot is on the far side of the globe
@@ -1201,33 +1168,27 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         dotMaterial.emissiveIntensity = 0.5 + Math.sin(time) * 0.5
       }
 
-      // Light the globe for the opening flight, the flight being played, the route being looked at, or now
+      // Light the globe for the opening flight, the flight or the route that was searched, a flight number that was found, or now
+      let skyTime
       if (!opening.isEnding) {
         // From one flight to the next the sun takes as long as the globe, and waits for it after a hiccup
         const { departure } = opening
-        updateSun(`opening ${departure}`, opening.time, departure, Math.min(elapsed, 50), opening.strength === 1 ? opening.turnMs : 1500)
+        skyTime = updateSun(`opening ${departure}`, opening.time, departure, Math.min(elapsed, 50), opening.strength === 1 ? opening.turnMs : 1500)
         if (departure !== openingDeparture) {
           openingDeparture = departure
           setOpeningDeparture(departure)
         }
-      } else if (flightDataRef.current && hasFlightPathRef.current) {
-        const { departureTime, flightDurationMs } = flightDataRef.current
-        const start = departureTime.getTime()
-        updateSun(`from ${start}`, start + animationProgressRef.current * flightDurationMs, start + flightDurationMs / 2, elapsed)
-      } else if (previewTimeRef.current) {
-        updateSun(`from ${previewTimeRef.current}`, previewTimeRef.current, previewTimeRef.current, elapsed)
+      } else if (searched.isShown) {
+        const { route } = searched
+        skyTime = updateSun(searched.timeOf, searched.time, searched.flight ? route.leaves + route.lasts / 2 : route.leaves, elapsed)
       } else {
-        updateSun('now', Date.now(), Date.now(), elapsed)
+        const time = lookingAtTimeRef.current ?? Date.now()
+        skyTime = updateSun(lookingAtTimeRef.current === null ? 'now' : `${time} 0`, time, time, elapsed)
       }
 
       // The opening flight moves only once everything heavy is in place
       if (!opening.isOver) {
-        openingSince ??= openingWaitsForRef.current.has('globe') ? null : currentTime
-        const isReady = openingSince !== null && (openingWaitsForRef.current.size === 0 || currentTime - openingSince > OPENING_WAIT_MS)
-        const { width, height } = renderer.getSize(_screen)
-        const bottom = panelBottomRef.current
-        panelBottom = panelBottom === null ? bottom : panelBottom + (bottom - panelBottom) * (1 - Math.exp(-elapsed / 350))
-        opening.update(elapsed, !isReady, { width, height, panelBottom }, { moon: moonShownRef.current, aurora: auroraShownRef.current })
+        opening.update(elapsed, !isReady, screen, layers)
         if (openingNoteRef.current && currentTime - lastNoteUpdate > 100) {
           lastNoteUpdate = currentTime
           const { title, line } = opening.caption
@@ -1236,246 +1197,20 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           if (second.textContent !== line) second.textContent = line
         }
       }
-      atmosphereGlow.material.uniforms.share.value = (1 - air.material.uniforms.uOpacity.value) * (1 - opening.strength)
-      reliefUniforms.uRelief.value = isBWModeRef.current ? 0 : opening.closeness
-      air.material.uniforms.uCloseness.value = opening.closeness
-      moon.update(opening.time, reliefUniforms.uReliefSun.value, opening.presence * moonShownRef.current, opening.closeness, isBWModeRef.current)
+      const isMoving = opening.isMoving || searched.isMoving, closeness = getCloseness()
+      const darkness = opening.darkness + searched.darkness * (1 - opening.strength), { presence } = opening.isOver ? searched : opening
+      atmosphereGlow.material.uniforms.share.value = (1 - air.material.uniforms.uOpacity.value) * (1 - opening.strength) * (1 - closeness)
+      reliefUniforms.uRelief.value = isBWModeRef.current ? 0 : closeness
+      air.material.uniforms.uCloseness.value = closeness
+      moon.update(opening.isOver ? skyTime : opening.time, reliefUniforms.uReliefSun.value, presence * moonShownRef.current, closeness, isBWModeRef.current, isMoving ? elapsed : 0)
       for (const uniform of [reliefUniforms.uReliefMoon, air.material.uniforms.uMoon]) uniform.value.copy(moon.direction)
       reliefUniforms.uMoonlight.value = air.material.uniforms.uMoonlight.value = moon.light
 
-      // How far along the path the plane is. animationProgressRef is a fraction of
-      // the flight's *time*; on flight-mode routes the two differ (see createTimeToPath).
-      const pathProgress = flightDataRef.current?.timeToPath
-        ? flightDataRef.current.timeToPath(animationProgressRef.current)
-        : animationProgressRef.current
-
-      // Update flight path progress visualization
-      if (hasFlightPathRef.current && flightLineRef.current && flightLineRef.current.userData.routeCurve) {
-        const progress = pathProgress
-
-        auroraWingsRef.current?.setProgress(progress)
-
-        // Reveal progress tube via drawRange
-        if (progressTubeRef.current && progress > 0) {
-          const geo = progressTubeRef.current.geometry
-          const totalIndices = geo.index ? geo.index.count : geo.attributes.position.count
-          progressTubeRef.current.geometry.setDrawRange(0, Math.floor(progress * totalIndices))
-        } else if (progressTubeRef.current) {
-          progressTubeRef.current.geometry.setDrawRange(0, 0)
-        }
-
-        moonVisibilityPathRef.current?.show(progress, isBWModeRef.current)
-
-        // Update pre-created transition labels and rings visibility
-        transitionLabelsRef.current.forEach(label => {
-          const transitionT = label.userData.transitionT
-          const ring = label.userData.ring
-
-          if (transitionT <= progress) {
-            label.visible = true
-            const fadeProgress = (progress - transitionT) / 0.02
-            label.material.opacity = Math.min(fadeProgress, 1)
-
-            if (ring) {
-              ring.visible = true
-              ring.material.opacity = Math.min(fadeProgress, 1)
-            }
-          } else {
-            label.visible = false
-            label.material.opacity = 0
-            if (ring) {
-              ring.visible = false
-              ring.material.opacity = 0
-            }
-          }
-        })
-      }
-
-      // Update plane icon position and rotation
-      let planeNight = 0
-      if (hasFlightPathRef.current && flightLineRef.current && planeIconRef.current) {
-        const progress = pathProgress
-        const curve = flightLineRef.current.userData.routeCurve
-        
-        if (curve && progress > 0 && progress < 1) {
-          // Get current position
-          const isCallsignMode = flightLineRef.current?.userData.isCallsignMode
-          const position = isCallsignMode ? curve.getPointAt(progress) : curve.getPoint(progress)
-          if (isCallsignMode) position.normalize().multiplyScalar(2.01)
-
-          // Get tangent (direction of travel)
-          _tangent.copy(isCallsignMode ? curve.getTangentAt(progress) : curve.getTangent(progress)).normalize()
-          
-          // Get normal (pointing away from Earth)
-          _normal.copy(position).normalize()
-          
-          // Calculate right vector
-          _right.crossVectors(_tangent, _normal).normalize()
-          
-          // Recalculate up to ensure orthogonal
-          _up.crossVectors(_right, _tangent).normalize()
-          
-          // Position plane slightly above surface and ahead along the path
-          const eScale = flightLineRef.current?.userData.elementScale || 1.0
-          _surfaceOffset.copy(_normal).multiplyScalar(0.02 * eScale)
-          _forwardOffset.copy(_tangent).multiplyScalar(0.035 * eScale)
-          planeIconRef.current.position.copy(position).add(_surfaceOffset).add(_forwardOffset)
-
-          // Camera follow mode
-          if (followPlaneModeRef.current && isPlayingRef.current) {
-            // Disable OrbitControls when following
-            controls.enabled = false
-            
-            // Store original distance when first enabling follow mode
-            if (!camera.userData.followModeDistance) {
-              camera.userData.followModeDistance = camera.position.length()
-            }
-            
-            // Use stored distance
-            const targetDistance = camera.userData.followModeDistance
-            
-            // Get plane's normal (pointing away from Earth)
-            _planeNormal.copy(position).normalize()
-            
-            // Create a tilt: shift camera 10° toward south, scaled for short flights
-            const followScaleFactor = flightLineRef.current?.userData.scaleFactor || 1.0
-            const tiltAngle = (10 * followScaleFactor) * Math.PI / 180
-            
-            // Calculate "south" direction (perpendicular to plane normal, toward negative latitude)
-            _south.set(0, -1, 0)
-            _east.crossVectors(_planeNormal, _south).normalize()
-            _actualSouth.crossVectors(_east, _planeNormal).normalize()
-            
-            // Tilt the normal slightly toward south
-            _tiltedNormal.copy(_planeNormal)
-              .multiplyScalar(Math.cos(tiltAngle))
-              .add(_actualSouth.multiplyScalar(Math.sin(tiltAngle)))
-              .normalize()
-            
-            // Position camera at tilted angle
-            _camTarget.copy(_tiltedNormal).multiplyScalar(targetDistance)
-            
-            // Smooth camera movement using spherical interpolation (slerp)
-            _currentNormal.copy(camera.position).normalize()
-            _targetNormal.copy(_camTarget).normalize()
-            
-            const angle = _currentNormal.angleTo(_targetNormal)
-            
-            if (angle < 0.0001) {
-              // Already at target
-              camera.position.copy(_camTarget)
-            } else if (angle > Math.PI - 0.0001) {
-              // Opposite positions - use linear interpolation
-              camera.position.lerp(_camTarget, 0.05)
-            } else {
-              // Normal case - use spherical interpolation
-              const lerpAmount = 0.05
-              _axis.crossVectors(_currentNormal, _targetNormal).normalize()
-              const quaternion = new THREE.Quaternion().setFromAxisAngle(_axis, angle * lerpAmount)
-              _currentNormal.applyQuaternion(quaternion)
-              
-              // Apply the distance (keeps constant zoom)
-              camera.position.copy(_currentNormal.multiplyScalar(targetDistance))
-            }
-            
-            // Point camera at Earth center (0,0,0)
-            camera.lookAt(0, 0, 0)
-            
-            // Update controls target to Earth center
-            controls.target.set(0, 0, 0)
-          } else {
-            // Re-enable OrbitControls when not following or paused
-            controls.enabled = true
-            
-            // Clear stored distance when disabling follow mode
-            camera.userData.followModeDistance = null
-            
-            // Make sure controls target is at Earth center
-            controls.target.set(0, 0, 0)
-          }
-          
-          // Set orientation using basis vectors
-          _matrix.makeBasis(_right, _up, _tangent.negate())
-          planeIconRef.current.quaternion.setFromRotationMatrix(_matrix)
-          
-          // Fade out near the end
-          let opacity = 1
-          if (progress > 0.95) {
-            opacity = (1 - progress) / 0.05  // Fade out in last 5%
-          }
-          
-          planeIconRef.current.material.opacity = showPlaneIconRef.current ? opacity : 0
-          planeIconRef.current.visible = showPlaneIconRef.current && opacity > 0
-
-          // Get lat/lon from the position on the path, for the light there
-          const posLen = position.length()
-          const lat = Math.asin(position.y / posLen) * 180 / Math.PI
-          const lon = Math.atan2(position.z, -position.x) * 180 / Math.PI - 180
-          const { departureTime: depTime, flightDurationMs: durMs } = flightDataRef.current ?? {}
-          const sunAngle = depTime ? getSunAngle(lat, lon, new Date(depTime.getTime() + animationProgressRef.current * durMs)) : 0
-          planeNight = skyDarkness(sunAngle)
-
-          // Nav lights — visible only in color mode during astronomical twilight/darkness
-          const portLight = navLightsRef.current.port
-          const starLight = navLightsRef.current.starboard
-          if (portLight && starLight) {
-            const showNav = showPlaneIconRef.current && !isBWModeRef.current && opacity > 0
-            if (showNav && flightDataRef.current) {
-              // Fade in during astronomical twilight (102-108°), full in darkness (>108°)
-              const twilightFactor = Math.max(0, Math.min(1, (sunAngle - 102) / 6))
-
-              if (twilightFactor > 0) {
-                // Double flash then pause: two rapid flashes within a ~2s cycle
-                const cycleMs = 2000
-                const t = (currentTime % cycleMs) / cycleMs  // 0..1 over cycle
-                // Flash 1: t 0.00-0.08, Flash 2: t 0.12-0.20, dark rest of cycle
-                const flash1 = t < 0.08 ? Math.sin(t / 0.08 * Math.PI) : 0
-                const flash2 = (t >= 0.12 && t < 0.20) ? Math.sin((t - 0.12) / 0.08 * Math.PI) : 0
-                const navPulse = Math.max(flash1, flash2)
-                const navOpacity = twilightFactor * (0.05 + 0.95 * navPulse) * opacity
-
-                // Position on wingtips: half-span = planeSize * scale.x / 2
-                const basePlaneSize = window.innerWidth <= 600 ? 0.06 : 0.04
-                const wingOffset = basePlaneSize * (planeIconRef.current.scale.x || 1) * 0.5
-
-                // Shift back from plane center to wing line (_tangent is negated at this point, so adding moves backward)
-                const backOffset = 0.007 * (flightLineRef.current?.userData.elementScale || 1.0)
-                _navLightPos.copy(planeIconRef.current.position).addScaledVector(_tangent, backOffset)
-                portLight.position.copy(_navLightPos).addScaledVector(_right, -wingOffset)
-                portLight.material.opacity = navOpacity
-                portLight.visible = true
-
-                starLight.position.copy(_navLightPos).addScaledVector(_right, wingOffset)
-                starLight.material.opacity = navOpacity
-                starLight.visible = true
-              } else {
-                portLight.visible = false
-                starLight.visible = false
-              }
-            } else {
-              portLight.visible = false
-              starLight.visible = false
-            }
-          }
-
-        } else {
-          planeIconRef.current.visible = false
-          if (navLightsRef.current.port) navLightsRef.current.port.visible = false
-          if (navLightsRef.current.starboard) navLightsRef.current.starboard.visible = false
-          // Re-enable OrbitControls when animation ends or is outside valid range
-          if (controls) {
-            controls.enabled = true
-            camera.userData.followModeDistance = null
-            controls.target.set(0, 0, 0)
-          }
-        }
-      }
-
-      // The sky darkens while the plane is in the night (not in Paper Mode). It follows a little
-      // behind, so that it never jumps when playback starts or the slider is moved
-      flightNight += (planeNight - flightNight) * (1 - Math.exp(-elapsed / 500))
-      if (Math.abs(planeNight - flightNight) < 0.002) flightNight = planeNight
-      scene.background.copy(skyColorRef.current).lerp(nightColor, Math.max(opening.darkness, flightNight) * air.material.uniforms.uOpacity.value)
+      // The sky darkens while the plane is in the night (not in Paper Mode). For a flight that was
+      // searched it follows a little behind, so that it never jumps
+      night += (darkness - night) * (opening.strength === 1 ? 1 : 1 - Math.exp(-elapsed / 500))
+      if (Math.abs(darkness - night) < 0.002) night = darkness
+      scene.background.copy(skyColorRef.current).lerp(nightColor, night * air.material.uniforms.uOpacity.value)
 
       // Keep location dot constant size, accounting for viewport width
       const currentDistance = camera.position.length()
@@ -1488,7 +1223,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       // Drawing is the expensive part, so skip it when it would give the same picture.
       // The canvas is also redrawn if something else has drawn on it (the share card).
-      const isMoving = isPlayback || opening.isMoving
       const shouldDraw = needsDraw || isMoving
         || renderer.info.render.frame !== lastDrawId
         || currentTime - lastDrawTime >= MAX_IDLE_MS
@@ -1496,8 +1230,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (!shouldDraw) return
 
       if (auroraOvalRef.current?.mesh.visible) auroraOvalRef.current.prepare()
-      const { width, height } = renderer.getSize(_screen)
-      cameraView.draw(() => renderer.render(scene, camera), width, height, opening)
+      cameraView.draw(() => renderer.render(scene, camera), width, height, [searched, opening])
       needsDraw = false
       lastDrawTime = currentTime
       lastDrawId = renderer.info.render.frame
@@ -1505,6 +1238,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     }
     
     animate(performance.now())
+
+    // For the share card: the whole flight in its colours, and a quiet sky. The next frame puts everything back
+    scene.userData.showForCard = (cardCamera, pixel) => {
+      searched.showWhole(cardCamera, pixel, { moon: moonShownRef.current, aurora: auroraShownRef.current })
+      reliefUniforms.uRelief.value = air.material.uniforms.uCloseness.value = 0
+      reliefUniforms.uMoonlight.value = air.material.uniforms.uMoonlight.value = 0
+      moon.group.visible = false
+      if (auroraOvalRef.current) auroraOvalRef.current.mesh.visible = false
+      auroraFadeRef.current.share = null
+    }
 
     // 6. Handle window resize
     function handleResize() {
@@ -1544,12 +1287,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         window.visualViewport.removeEventListener('resize', handleResize)
       }
       isDisposed = true
-      renderer.domElement.removeEventListener('pointerdown', endOpening)
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointermove', onPointerMove)
+      for (const name of ['pointerup', 'pointercancel']) window.removeEventListener(name, onPointerUp)
       opening.dispose()
+      searched.dispose()
       moon.dispose()
       ice.dispose()
       iceRef.current = null
-      openingRef.current = null
+      openingRef.current = searchedRef.current = globeCameraRef.current = null
       auroraOvalRef.current?.dispose()
       auroraOvalRef.current = null
       renderer.dispose()
@@ -1557,70 +1303,32 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     }
   }, [])
 
-    const disposeObjects = (...objects) => {
-      for (const object of objects) {
-        object.removeFromParent()
-        object.traverse(({ geometry, material }) => {
-          geometry?.dispose()
-          material?.map?.dispose()
-          material?.dispose()
-        })
-      }
-    }
-
-    const removeFlight = () => {
-      if (flightLineRef.current) disposeObjects(flightLineRef.current)
-      flightLineRef.current = null
-      progressTubeRef.current = null
-      moonVisibilityPathRef.current = null
-      hasFlightPathRef.current = false
-      transitionLabelsRef.current = []
-    }
-
     // Take the flight off the globe and forget it
     const clearFlight = () => {
-      removeFlight()
-
-      // Reset flight path state
+      searchedRef.current?.clear()
       setFlightPath(null)
       setFlightResults(null)
       setIsPanelCollapsed(false)
       setShowFlightStats(false)
-      for (const plane of [planeIconRef.current, navLightsRef.current.port, navLightsRef.current.starboard]) {
-        if (plane) plane.visible = false  // the animation loop only looks after them while there is a flight
-      }
-
-      // Reset animation
       setAnimationProgress(0)
       animationProgressRef.current = 0
       setIsPlaying(false)
-
       moveOutToHome()
     }
 
     // Short flights are seen from closer by: back to where the whole globe is in view
     const moveOutToHome = () => {
-      const camera = cameraRef.current
-      const controls = controlsRef.current
-      if (!camera || !controls) return
-      cameraMoveRef.current?.cancel()
-      const distance = camera.position.length()
-      controls.minDistance = Math.min(3.0, distance)
-      controls.maxDistance = Math.max(HOME_DISTANCE, distance)
-      targetBumpScaleRef.current = bumpFromRadius(HOME_DISTANCE)
-      cameraMoveRef.current = animateValue(distance, HOME_DISTANCE, (value) => {
-        camera.position.setLength(value)
-        if (!isBWModeRef.current && earthMaterialRef.current) earthMaterialRef.current.bumpScale = bumpFromRadius(value)
-      }, () => {
-        controls.minDistance = 3.0
-        controls.maxDistance = HOME_DISTANCE
-      })
+      if (cameraRef.current) globeCameraRef.current?.goTo(cameraRef.current.position.clone().setLength(HOME_DISTANCE), 1000)
     }
 
-    // Clear the flight when departure or arrival is being edited
+    // A flight is for its two airports and its moment: when one of them is edited it goes, and the
+    // globe shows the estimated route again, in the light and the ice of the day now chosen
     useEffect(() => {
       if (flightPath || flightResults) clearFlight()
     }, [searchEditing])
+    useEffect(() => {
+      if (flightPath && flightDataRef.current.departureTime.getTime() !== departureTime.getTime()) clearFlight()
+    }, [departureTime])
 
     // The logo: back to how the site opens, with an empty panel and the whole globe turning.
     // Layers and Paper Mode stay as they are.
@@ -1645,7 +1353,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
     // The opening flight: from loading, or from a click on the logo, until something is searched
     const isSearching = !!(departureAirport || arrivalAirport || callsignSearchResult || flightPath)
-    useEffect(() => { isSearchingRef.current = isSearching }, [isSearching])
     const isReadingGlobe = showTimezones || showFirRegions  // pointing at a zone needs the usual view
     if (isOpening && (isSearching || isReadingGlobe)) setIsOpening(false)
 
@@ -1670,24 +1377,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     // Real flights, and the light along the way, wait for Start.
     const canPreview = searchMode === 'route' && !!departureAirport && !!arrivalAirport && departureCode !== arrivalCode
       && !flightPath && !pendingUrlFlight && !pendingCallsignStart
+    const estimateRoute = () => layOut({ from: { ...departureAirport, code: departureCode }, to: { ...arrivalAirport, code: arrivalCode }, departure: departureTime })
     useEffect(() => {
-      if (!canPreview || !sceneRef.current) return
-
-      const preview = createRoutePreview({
-        departure: departureAirport, arrival: arrivalAirport, departureCode, arrivalCode,
-        isBW: isBWModeRef.current, viewportScale: viewportScaleRef.current,
-      })
-      sceneRef.current.add(preview.group)
-      routePreviewRef.current = preview
-      centerCameraOnFlight(departureAirport, arrivalAirport, preview.distance)
+      if (!canPreview || !searchedRef.current) return
+      searchedRef.current.look(estimateRoute(), viewportScaleRef.current)
+      return () => { if (!searchedRef.current?.flight) searchedRef.current?.clear() }
+    }, [canPreview, departureAirport, arrivalAirport, departureCode, arrivalCode, departureTime])
+    useEffect(() => {
+      if (!canPreview) return
+      globeCameraRef.current?.goTo(routeViewOf(estimateRoute(), isMobile))
       setAutoRotate(false)
-
-      const drawing = animateOver(1300, value => preview.draw(value))
-      return () => {
-        drawing.cancel()
-        routePreviewRef.current = null
-        animateValue(1, 0, value => preview.setOpacity(value), () => preview.dispose())
-      }
     }, [canPreview, departureAirport, arrivalAirport, departureCode, arrivalCode])
 
     // When the route goes without a flight taking its place, the globe goes back to turning
@@ -1700,14 +1399,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       hadPreviewRef.current = canPreview
     }, [canPreview, flightPath])
 
+    // A flight number that was found has a day too, but no route on the globe before Start
+    const isLookingAtFlight = searchMode === 'callsign' && !!callsignSearchResult
     useEffect(() => {
-      routePreviewRef.current?.setPaper(isBWMode)
-      openingRef.current?.setPaper(isBWMode)
-    }, [isBWMode])
-
-    useEffect(() => {
-      previewTimeRef.current = canPreview ? departureTime.getTime() : null
-    }, [canPreview, departureTime])
+      lookingAtTimeRef.current = isLookingAtFlight ? departureTime.getTime() : null
+    }, [isLookingAtFlight, departureTime])
 
     useEffect(() => {
       const wrapper = document.querySelector('.flight-input-wrapper')
@@ -1725,388 +1421,26 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
     }, [panelKey])
 
-    // Effect to draw flight path when flightPath state changes
+    // The playback panel opens upwards for the details of the flight, which come back when it lands
     useEffect(() => {
-      if (!flightPath || !sceneRef.current) return
-
-      removeFlight()
-      let isCurrent = true
-
-      const { departure, arrival } = flightPath
-
-      // Create a group to hold everything
-      const flightGroup = new THREE.Group()
-
-      // Calculate route path: CatmullRom from FR24 control points (callsign mode)
-      // or great circle SLERP (route mode)
-      const numPoints = 100
-      const radius = 2.01
-      const callsignCPs = callsignControlPointsRef.current
-
-      const points = []
-      let angle = 0  // used only in SLERP segmentData below
-
-      // callsignSourceCurve: the CatmullRom built directly from FR24 control points.
-      // Used for arc-length parameterization (getPointAt) and arcLengthFractions.
-      let callsignSourceCurve = null
-
-      if (callsignCPs) {
-        const cpVecs = callsignCPs.map(cp => latLonToVector3(cp.lat, cp.lon, radius))
-        callsignSourceCurve = new RouteCurve(cpVecs, ROUTE_CURVE_TENSION)
-        for (let i = 0; i <= numPoints; i++) {
-          const pt = callsignSourceCurve.getPointAt(i / numPoints)
-          pt.normalize().multiplyScalar(radius)
-          points.push(pt)
-        }
-      } else {
-        // Get start and end points as 3D vectors
-        const start = latLonToVector3(departure.lat, departure.lon, 1)
-        const end = latLonToVector3(arrival.lat, arrival.lon, 1)
-
-        // Calculate angle between vectors
-        angle = start.angleTo(end)
-
-        for (let i = 0; i <= numPoints; i++) {
-          const fraction = i / numPoints
-          const point = new THREE.Vector3()
-          if (angle === 0) {
-            point.copy(start)
-          } else {
-            const sinAngle = Math.sin(angle)
-            const a = Math.sin((1 - fraction) * angle) / sinAngle
-            const b = Math.sin(fraction * angle) / sinAngle
-            point.x = a * start.x + b * end.x
-            point.y = a * start.y + b * end.y
-            point.z = a * start.z + b * end.z
-          }
-          point.normalize().multiplyScalar(radius)
-          points.push(point)
-        }
-      }
-
-      // Compute arc-length fractions for callsign mode (used for time interpolation)
-      let arcLengthFractions = null
-      if (callsignSourceCurve) {
-        const lengths = callsignSourceCurve.getLengths(callsignCPs.length - 1)
-        const total = lengths[lengths.length - 1]
-        arcLengthFractions = lengths.map(l => l / total)
-        callsignArcLengthFractionsRef.current = arcLengthFractions
-      }
-
-      // Calculate day/night segments along the route with sun angle
-      if (!flightResults || !departureTime) {
-        console.error('Missing flight data for color coding')
+      const panel = document.querySelector('.animation-controls'), stats = panel.querySelector('.flight-stats')
+      if (!flightResults || !stats) {
+        playbackTopRef.current = { now: Infinity, withStats: Infinity }
         return
       }
-
-      const segmentData = []
-      const lat1 = departure.lat * Math.PI / 180
-      const lon1 = departure.lon * Math.PI / 180
-      const lat2 = arrival.lat * Math.PI / 180
-      const lon2 = arrival.lon * Math.PI / 180
-
-      const flightDurationMs = flightDataRef.current?.flightDurationMs ?? ((flightResults.durationHours * 60 + flightResults.durationMins) * 60 * 1000)
-
-      for (let i = 0; i < numPoints; i++) {
-        const fraction = (i + 0.5) / numPoints
-
-        // Calculate lat/lon at this point
-        let lat, lon
-        if (callsignCPs) {
-          const pt = callsignSourceCurve.getPointAt(fraction)
-          pt.normalize().multiplyScalar(radius)
-          lat = Math.asin(pt.y / radius) * 180 / Math.PI
-          lon = Math.atan2(pt.z, -pt.x) * 180 / Math.PI - 180
-        } else {
-          const a = Math.sin((1 - fraction) * angle) / Math.sin(angle)
-          const b = Math.sin(fraction * angle) / Math.sin(angle)
-          const x = a * Math.cos(lat1) * Math.cos(lon1) + b * Math.cos(lat2) * Math.cos(lon2)
-          const y = a * Math.cos(lat1) * Math.sin(lon1) + b * Math.cos(lat2) * Math.sin(lon2)
-          const z = a * Math.sin(lat1) + b * Math.sin(lat2)
-          lat = Math.atan2(z, Math.sqrt(x * x + y * y)) * 180 / Math.PI
-          lon = Math.atan2(y, x) * 180 / Math.PI
-        }
-
-        // Calculate time at this point
-        const timeAtPoint = callsignCPs
-          ? interpolateTimestamp(callsignCPs, fraction, arcLengthFractions)
-          : new Date(departureTime.getTime() + fraction * flightDurationMs)
-
-        // Get sun angle (degrees from subsolar point)
-        const sunAngle = getSunAngle(lat, lon, timeAtPoint)
-        const inDaylight = sunAngle < 90
-
-        segmentData.push({
-          index: i,
-          inDaylight,
-          sunAngle  // Store the angle for gradient calculations
-        })
+      const measure = () => {
+        const now = panel.offsetTop, content = Math.max(...[...stats.children].map(stat => stat.offsetHeight))
+        const taken = stats.offsetHeight + parseFloat(getComputedStyle(stats).marginBottom)
+        playbackTopRef.current = { now, withStats: now + taken - content - 25 }      // 25: its padding, line and margin
       }
-
-      // Pre-calculate colors for entire path - BOTH color and B&W versions
-        const preCalculatedColorsColor = []
-        const preCalculatedColorsBW = []
-        const preCalculatedTransitions = []
-        let lastWasDaylight = segmentData[0].sunAngle < 95
-
-        for (let i = 0; i < segmentData.length; i++) {
-          const segmentInfo = segmentData[i]
-          const sunAngle = segmentInfo.sunAngle
-          
-          // Detect sunset vs sunrise
-          let isSunset = false
-          if (i > 0) {
-            const earlierAngle = segmentData[Math.max(0, i - 1)].sunAngle
-            isSunset = sunAngle > earlierAngle
-          }
-          
-          preCalculatedColorsColor.push(lightColour(sunAngle, isSunset))
-          preCalculatedColorsBW.push(paperColour(sunAngle))
-          
-          // Detect daylight/darkness transitions (civil twilight boundary at ~96°)
-          const isDaylight = sunAngle < 96  // 90° + 6° (civil twilight)
-
-          if (i > 0 && isDaylight !== lastWasDaylight) {
-            const t = i / segmentData.length
-            let hours, minutes
-            if (callsignCPs) {
-              const depMs = new Date(callsignCPs[0].timestamp).getTime()
-              const elapsedMs = interpolateTimestamp(callsignCPs, t, arcLengthFractions).getTime() - depMs
-              hours = Math.floor(elapsedMs / 3600000)
-              minutes = Math.floor((elapsedMs % 3600000) / 60000)
-            } else {
-              const elapsedMs = t * flightDurationMs
-              hours = Math.floor(elapsedMs / 3600000)
-              minutes = Math.floor((elapsedMs % 3600000) / 60000)
-            }
-
-            preCalculatedTransitions.push({
-              index: i,
-              t: t,
-              time: `${hours}h ${minutes}m`,
-              type: isDaylight ? 'sunrise' : 'sunset'
-            })
-            lastWasDaylight = isDaylight
-          }
-        }
-
-        // Group consecutive segments by day/night
-        const segments = []
-        let currentSegment = {
-          startIndex: 0,
-          endIndex: 0,
-          inDaylight: segmentData[0].inDaylight
-        }
-
-        for (let i = 1; i < segmentData.length; i++) {
-          if (segmentData[i].inDaylight === currentSegment.inDaylight) {
-            currentSegment.endIndex = i
-          } else {
-            currentSegment.endIndex = i
-            segments.push(currentSegment)
-            currentSegment = {
-              startIndex: i,
-              endIndex: i,
-              inDaylight: segmentData[i].inDaylight
-            }
-          }
-        }
-        currentSegment.endIndex = numPoints - 1
-        segments.push(currentSegment)
-
-        // Distance-based and viewport scaling
-        const { scaleFactor } = getFlightScale(flightResults.distance)
-        const vScale = viewportScaleRef.current
-        const elementScale = scaleFactor * vScale
-        flightGroup.userData.routePoints = points
-        flightGroup.userData.scaleFactor = scaleFactor
-        flightGroup.userData.elementScale = elementScale
-        flightGroup.userData.isCallsignMode = !!callsignCPs
-
-        // Create the thin gray base path
-        const thinTubeGeometry = new THREE.TubeGeometry(
-          new THREE.CatmullRomCurve3(points),
-          points.length,
-          0.002 * elementScale,
-          12,
-          false
-        )
-        const thinTubeMaterial = new THREE.MeshBasicMaterial({ 
-          color: 0xffffff,
-          transparent: true,
-          opacity: 0.3
-        })
-        const thinTube = new THREE.Mesh(thinTubeGeometry, thinTubeMaterial)
-        flightGroup.add(thinTube)
-
-        // Store points for animated thick tube
-        flightGroup.userData.routeCurve = new THREE.CatmullRomCurve3(points)
-        flightGroup.userData.segmentData = segmentData
-        flightGroup.userData.preCalculatedColorsColor = preCalculatedColorsColor
-        flightGroup.userData.preCalculatedColorsBW = preCalculatedColorsBW
-        flightGroup.userData.preCalculatedTransitions = preCalculatedTransitions
-
-        // === Pre-build full progress tube (revealed via drawRange during animation) ===
-        const fullProgressPoints = []
-        const fullNumSamples = 800
-        for (let i = 0; i <= fullNumSamples; i++) {
-          const frac = i / fullNumSamples
-          const fp = callsignCPs
-            ? flightGroup.userData.routeCurve.getPointAt(frac)
-            : flightGroup.userData.routeCurve.getPoint(frac)
-          if (callsignCPs) fp.normalize().multiplyScalar(radius)
-          fullProgressPoints.push(fp)
-        }
-
-        const fullTubeSegments = Math.min(fullProgressPoints.length * 2, 1600)
-        const fullTubeGeo = new THREE.TubeGeometry(
-          new THREE.CatmullRomCurve3(fullProgressPoints),
-          fullTubeSegments,
-          0.006 * elementScale,
-          12,
-          false
-        )
-
-        // Build color arrays for both modes
-        const totalVerts = fullTubeGeo.attributes.position.count
-        const vertsPerSample = totalVerts / fullProgressPoints.length
-
-        const fullColorArrColor = new Float32Array(totalVerts * 3)
-        const fullColorArrBW = new Float32Array(totalVerts * 3)
-
-        for (let i = 0; i < totalVerts; i++) {
-          // Map vertex to its position along the path (0–1)
-          const pathT = (i / vertsPerSample) / fullProgressPoints.length
-          
-          // Interpolate into the pre-calculated color array
-          const exactIndex = pathT * preCalculatedColorsColor.length
-          const lo = Math.min(Math.floor(exactIndex), preCalculatedColorsColor.length - 1)
-          const hi = Math.min(lo + 1, preCalculatedColorsColor.length - 1)
-          const frac = exactIndex - lo
-
-          // Color mode
-          const cLo = preCalculatedColorsColor[lo]
-          const cHi = preCalculatedColorsColor[hi]
-          fullColorArrColor[i * 3]     = cLo.r + (cHi.r - cLo.r) * frac
-          fullColorArrColor[i * 3 + 1] = cLo.g + (cHi.g - cLo.g) * frac
-          fullColorArrColor[i * 3 + 2] = cLo.b + (cHi.b - cLo.b) * frac
-
-          // BW mode
-          const bLo = preCalculatedColorsBW[lo]
-          const bHi = preCalculatedColorsBW[hi]
-          fullColorArrBW[i * 3]     = bLo.r + (bHi.r - bLo.r) * frac
-          fullColorArrBW[i * 3 + 1] = bLo.g + (bHi.g - bLo.g) * frac
-          fullColorArrBW[i * 3 + 2] = bLo.b + (bHi.b - bLo.b) * frac
-        }
-
-        // Apply initial color mode
-        const initialColorArr = isBWModeRef.current ? fullColorArrBW : fullColorArrColor
-        fullTubeGeo.setAttribute('color', new THREE.BufferAttribute(initialColorArr.slice(), 3))
-        fullTubeGeo.setDrawRange(0, 0)
-
-        const fullTubeMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true })  // transparent only so that it's drawn after the aurora
-        const fullTube = new THREE.Mesh(fullTubeGeo, fullTubeMat)
-        flightGroup.add(fullTube)
-        progressTubeRef.current = fullTube
-
-        // Store color arrays for BW switching
-        flightGroup.userData.fullColorArrayColor = fullColorArrColor
-        flightGroup.userData.fullColorArrayBW = fullColorArrBW
-
-        // When the moon can be seen, and from which side
-        if (flightResults.moonData?.perPoint) {
-          const { routeCurve } = flightGroup.userData
-          const moonPath = createMoonPath({
-            perPoint: flightResults.moonData.perPoint,
-            pointAt: t => callsignCPs ? routeCurve.getPointAt(t) : routeCurve.getPoint(t),
-            headingAt: t => callsignCPs ? routeCurve.getTangentAt(t) : routeCurve.getTangent(t),
-            scale: elementScale,
-            isReal: !!callsignCPs,
-          })
-          moonPath.group.visible = showMoonPathRef.current
-          flightGroup.add(moonPath.group)
-          flightGroup.userData.moonPath = moonPath      // the share card shows all of it
-          moonVisibilityPathRef.current = moonPath
-        }
-
-        // Pre-create transition labels and rings
-        const transitionCurve = flightGroup.userData.routeCurve
-        const timeLabels = []
-        preCalculatedTransitions.forEach((trans, idx) => {
-          // Compute right-hand side vector relative to direction of travel
-          const tPoint = callsignCPs ? transitionCurve.getPointAt(trans.t) : transitionCurve.getPoint(trans.t)
-          const tNormal = tPoint.clone().normalize()
-          const tTangent = (callsignCPs ? transitionCurve.getTangentAt(trans.t) : transitionCurve.getTangent(trans.t)).normalize()
-          const tBinormal = new THREE.Vector3().crossVectors(tTangent, tNormal).normalize()
-
-          // Geographic heuristic: choose side based on path orientation
-          const horizontalMag = Math.sqrt(tTangent.x * tTangent.x + tTangent.z * tTangent.z)
-          const isNorthSouth = Math.abs(tTangent.y) > horizontalMag * 0.7
-
-          if (isNorthSouth) {
-            // Path runs mostly north-south: place label to the east side
-            if (tBinormal.x < 0) tBinormal.negate()
-          } else {
-            // Path runs mostly east-west: place label to the north side
-            if (tBinormal.y < 0) tBinormal.negate()
-          }
-
-          // If a previous transition is very close (<5% of curve), alternate sides
-          if (idx > 0 && Math.abs(trans.t - preCalculatedTransitions[idx - 1].t) < 0.05) {
-            tBinormal.negate()
-          }
-
-          // Create the ring (torus) at transition point
-          const ringGeometry = new THREE.TorusGeometry(0.008 * elementScale, 0.002 * elementScale, 8, 32)
-          const ringMaterial = new THREE.MeshBasicMaterial({
-            color: isBWMode ? 0x1a1a1a : 0xffffff,
-            transparent: true,
-            opacity: 0
-          })
-          const ring = new THREE.Mesh(ringGeometry, ringMaterial)
-          ring.visible = false
-          ring.position.copy(tNormal).multiplyScalar(radius)
-          ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tTangent)
-          ring.userData.transitionT = trans.t
-          flightGroup.add(ring)
-
-          // The time, a little above the globe and beside the path
-          timeLabels.push(createTimeLabel(trans.time, trans.type, isBWModeRef.current).then(label => {
-            label.scale.set((isMobile ? 0.22 : 0.17) * elementScale, (isMobile ? 0.08 : 0.06) * elementScale, 1)
-            label.position.copy(tNormal).multiplyScalar(radius + 0.03 * elementScale).addScaledVector(tBinormal, 0.04 * elementScale)
-            label.visible = false
-            Object.assign(label.userData, { transitionT: trans.t, timeText: trans.time, transitionType: trans.type, ring })
-            return label
-          }))
-        })
-
-        // Add airport markers (dots)
-        const dotGeometry = new THREE.SphereGeometry(0.01 * elementScale, 16, 16)
-        const dotMaterial = new THREE.MeshBasicMaterial({ color: isBWMode ? 0x1a1a1a : 0xe0e0e0 })
-      
-      const departureDot = new THREE.Mesh(dotGeometry, dotMaterial)
-      departureDot.position.copy(latLonToVector3(departure.lat, departure.lon, 2.01))
-      flightGroup.add(departureDot)
-      
-      const arrivalDot = new THREE.Mesh(dotGeometry, dotMaterial)
-      arrivalDot.position.copy(latLonToVector3(arrival.lat, arrival.lon, 2.01))
-      flightGroup.add(arrivalDot)
-
-      // The flight goes on the globe once its labels are ready
-      const addFlight = async () => {
-        const [ends, times] = await Promise.all([createEndLabels(points, departureCode, arrivalCode), Promise.all(timeLabels)])
-        if (!isCurrent || !sceneRef.current) return disposeObjects(flightGroup, ...ends, ...times)
-        flightGroup.add(...ends, ...times)
-        transitionLabelsRef.current = times
-        sceneRef.current.add(flightGroup)
-        flightLineRef.current = flightGroup
-        hasFlightPathRef.current = true
+      const observer = new ResizeObserver(measure)
+      observer.observe(panel)
+      window.addEventListener('resize', measure)
+      return () => {
+        observer.disconnect()
+        window.removeEventListener('resize', measure)
       }
-
-      addFlight()
-      return () => { isCurrent = false }
-
-      }, [flightPath, flightResults, departureTime, departureCode, arrivalCode])
+    }, [flightResults])
 
     // Fades a layer out, then removes it. It gives up its name at once, so that a quick
     // second click finds the layer that replaced it, not the one already on its way out
@@ -2608,7 +1942,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
 
       const handleMouseMove = (e) => {
-        if (!showFirRegions || !tooltipRef.current || !cameraRef.current || !sceneRef.current) {
+        if (!showFirRegions || !tooltipRef.current || !cameraRef.current || !sceneRef.current || searchedRef.current?.closeness > 0) {
           if (tooltipRef.current) tooltipRef.current.style.display = 'none'
           return
         }
@@ -2743,7 +2077,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       const handleMouseMove = (e) => {
         // With both layers on, the airspace is the one named
-        if (!showTimezones || showFirRegions || !tooltipRef.current || !cameraRef.current || !sceneRef.current) {
+        if (!showTimezones || showFirRegions || !tooltipRef.current || !cameraRef.current || !sceneRef.current || searchedRef.current?.closeness > 0) {
           if (tooltipRef.current && !showFirRegions) tooltipRef.current.style.display = 'none'
           if (highlightedTimezoneRef.current !== null) resetHighlight()
           return
@@ -2770,7 +2104,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           try {
             const tz = tzlookup(lat, lon)
             // Offsets depend on the date (DST), so use the flight's when there is one
-            const flight = hasFlightPathRef.current ? flightDataRef.current : null
+            const flight = searchedRef.current?.flight ? flightDataRef.current : null
             const offsetDate = flight
               ? new Date(flight.departureTime.getTime() + animationProgressRef.current * flight.flightDurationMs)
               : new Date()
@@ -2951,40 +2285,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       let isCurrent = true
       let easing = null
 
-      const removeWings = () => {
-        const wings = auroraWingsRef.current
-        if (!wings) return
-        wings.mesh.removeFromParent()
-        wings.dispose()
-        auroraWingsRef.current = null
-      }
-
-      const drawWings = (samples) => {
-        const km = flightResults.distance
-        const wings = createAuroraWings({ samples, km, scale: getFlightScale(km).scaleFactor * viewportScaleRef.current })
-        wings.setPaper(isBWModeRef.current)
-        wings.mesh.renderOrder = -0.5  // over the oval, under the path
-        sceneRef.current.add(wings.mesh)
-        wings.setOpacity(auroraShownRef.current)
-        wings.mesh.visible = auroraShownRef.current > 0
-        auroraWingsRef.current = wings
-        return wings
-      }
-
       const load = async () => {
         const start = flight ? flight.departureTime.getTime() : Date.now()
-        const path = flight && samplePath(flight, callsignControlPointsRef.current, ROUTE_CURVE_TENSION, AURORA_SAMPLES)
+        const path = flight && pathOf(flight.route, AURORA_SAMPLES)
         const activity = isOpening ? typicalAurora(openingDeparture ?? Date.now()) : await loadAuroraActivity(start, start + (flight?.flightDurationMs ?? 0))
         const samples = path && await seeAuroraAlong(path, activity.series).catch(() => null)
         if (!isCurrent || !sceneRef.current) return
-        const isFirst = !auroraWingsRef.current
-        removeWings()
-        const wings = samples ? drawWings(samples) : null
+        if (flight) searchedRef.current?.setAurora(samples)
         const shown = auroraActivityRef.current = { previous: auroraActivityRef.current.current, current: activity, mix: 0 }
-        easing = animateValue(0, 1, value => {
-          shown.mix = value
-          if (isFirst) wings?.setOpacity(value * auroraShownRef.current)
-        })
+        easing = animateValue(0, 1, value => { shown.mix = value })
         setAuroraNote({ flightResults, isOpening, label: activity.label })
       }
 
@@ -2995,7 +2304,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         clearInterval(timer)
         easing?.cancel()
         auroraActivityRef.current.mix = 1
-        removeWings()
       }
     }, [flightResults, isOpening, openingDeparture])
 
@@ -3004,7 +2312,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       const start = auroraShownRef.current
       const easing = animateValue(start, showAurora ? 1 : 0, value => {
         auroraShownRef.current = value
-        setAuroraOpacity(1)
+        setOval({ opacity: 1 })
       })
       return () => easing.cancel()
     }, [showAurora])
@@ -3018,12 +2326,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       return () => easing.cancel()
     }, [showSeaIce])
 
-    // Moon layer: the line along the path, and the moon itself in the opening flights. Not the moon stat
+    // Moon layer: the line along the path, and the moon itself. Not the moon stat
     useEffect(() => {
-      showMoonPathRef.current = showMoonPath
-      if (moonVisibilityPathRef.current) {
-        moonVisibilityPathRef.current.group.visible = showMoonPath
-      }
       const easing = animateValue(moonShownRef.current, showMoonPath ? 1 : 0, value => { moonShownRef.current = value })
       return () => easing.cancel()
     }, [showMoonPath])
@@ -3058,30 +2362,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
     }, [isBWMode])
 
+    // The panel follows a little behind the plane; line them up when playback stops
     useEffect(() => {
-      if (!isPlaying || !flightDataRef.current) return
-      
-      // Get flight distance in km from flightResults
-      const flightDistanceKm = flightResults ? parseFloat(flightResults.distance) : 5000
-      
-      // Define speed in km per second of animation
-      // Slower for short flights so the animation doesn't feel rushed
-      // 400 km/s above 2000km, scaling down to 150 km/s for very short flights
-      const kmPerSecond = flightDistanceKm >= 2000 ? 400 : 
-        150 + (250 * Math.max(0, (flightDistanceKm - 200) / 1800))
-      
-      // Calculate total animation duration based on distance
-      const animationDurationMs = (flightDistanceKm / kmPerSecond) * 1000
-      
-      // The animation loop does the rest
-      playbackMsRef.current = animationDurationMs
-
-      return () => {
-        playbackMsRef.current = null
-        // The panel follows a little behind the plane; line them up when playback stops
-        setAnimationProgress(animationProgressRef.current)
-      }
-    }, [isPlaying, flightResults])
+      if (!isPlaying) setAnimationProgress(animationProgressRef.current)
+    }, [isPlaying])
 
     // Keyboard controls for animation
     useEffect(() => {
@@ -3099,7 +2383,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         if (e.code === 'Space' && e.target.getAttribute?.('role') === 'switch') return
 
         // Only respond to spacebar when there's a flight
-        if (e.code === 'Space' && hasFlightPathRef.current) {
+        if (e.code === 'Space' && searchedRef.current?.flight) {
           e.preventDefault()
           
           if (animationProgressRef.current >= 1) {
@@ -3173,234 +2457,54 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
     }, [])
 
-    // To above the middle of the flight (on phones above the departure), a little to the south
-    const centerCameraOnFlight = (departure, arrival, flightDistance) => {
-      const camera = cameraRef.current
-      const controls = controlsRef.current
-      if (!camera || !controls) return
-      cameraMoveRef.current?.cancel()
-      let isCancelled = false
-      cameraMoveRef.current = { cancel: () => { isCancelled = true } }
+    /**
+     * Puts a flight on the globe and lets it take off. For all of them: estimated, from the list, by number, and from a link.
+     * @param {object} route - from layOut
+     * @param {object} departure - airport
+     * @param {object} arrival - airport
+     */
+    const showFlight = (route, departure, arrival) => {
+      const places = placesAlong(route, LIGHT_SAMPLES), minutes = (ms) => Math.round(ms / 60_000)
+      const total = minutes(route.lasts)
+      const daylight = Math.min(total, minutes(places.reduce((sum, { lat, lon, time, durationMs }) => sum + (isPointInDaylight(lat, lon, time) ? durationMs : 0), 0)))
+      const darkness = total - daylight
+      const moonData = computeMoonSummary(places, route.leaves, route.lasts)
 
-      const { cameraRadius, scaleFactor } = getFlightScale(flightDistance)
-      const radius = cameraRadius
-
-      // Widen OrbitControls limits to allow smooth transition from current to target distance
-      const currentDistance = camera.position.length()
-      controls.minDistance = Math.min(currentDistance, cameraRadius) - 0.2
-      controls.maxDistance = Math.max(currentDistance, cameraRadius) + 0.2
-
-      const above = latLonToVector3(departure.lat, departure.lon, 1)
-      if (!isMobile) above.add(latLonToVector3(arrival.lat, arrival.lon, 1)).normalize()
-      const tiltAngle = (10 * scaleFactor) * Math.PI / 180
-      const south = new THREE.Vector3(0, -1, 0)
-      const east = new THREE.Vector3().crossVectors(above, south).normalize()
-      const actualSouth = new THREE.Vector3().crossVectors(east, above).normalize()
-      const targetPosition = above.multiplyScalar(Math.cos(tiltAngle)).addScaledVector(actualSouth, Math.sin(tiltAngle)).setLength(radius)
-
-      // Smooth animation to target position
-      const startPosition = camera.position.clone()
-      const startRadius = camera.position.length()
-      const duration = 1500
-      const startTime = Date.now()
-
-      const startBump = bumpFromRadius(startRadius)
-      const endBump = bumpFromRadius(radius)
-      targetBumpScaleRef.current = endBump
-
-      const animateCamera = () => {
-        if (isCancelled) return
-        const elapsed = Date.now() - startTime
-        const progress = Math.min(elapsed / duration, 1)
-
-        const eased = progress < 0.5
-          ? 2 * progress * progress
-          : 1 - Math.pow(-2 * progress + 2, 2) / 2
-
-        // Spherical interpolation (slerp) - maintain constant distance from origin
-        const startNormal = startPosition.clone().normalize()
-        const targetNormal = targetPosition.clone().normalize()
-
-        // Calculate angle between start and target
-        const angle = startNormal.angleTo(targetNormal)
-
-        // Interpolate distance from current to target
-        const currentRadius = startRadius + (radius - startRadius) * eased
-
-        // Interpolate bump scale with camera distance
-        if (!isBWMode && earthMaterialRef.current) {
-          earthMaterialRef.current.bumpScale = startBump + (endBump - startBump) * eased
-        }
-
-        // Handle edge case where positions are identical or opposite
-        if (angle < 0.0001) {
-          camera.position.copy(startNormal.clone().multiplyScalar(currentRadius))
-        } else if (angle > Math.PI - 0.0001) {
-          // Positions are opposite - use linear interpolation
-          camera.position.lerpVectors(startPosition, targetPosition, eased)
-        } else {
-          // Normal case - use spherical interpolation
-          const axis = new THREE.Vector3().crossVectors(startNormal, targetNormal).normalize()
-          const quaternion = new THREE.Quaternion().setFromAxisAngle(axis, angle * eased)
-          const interpolatedNormal = startNormal.clone().applyQuaternion(quaternion)
-
-          // Apply interpolated radius (smooth zoom)
-          camera.position.copy(interpolatedNormal.multiplyScalar(currentRadius))
-        }
-
-        camera.lookAt(0, 0, 0)
-        controls.update()
-
-        if (progress < 1) {
-          requestAnimationFrame(animateCamera)
-        } else {
-          // Tighten OrbitControls limits to final distance
-          controls.minDistance = cameraRadius - 0.2
-          controls.maxDistance = cameraRadius + 0.2
-        }
-      }
-
-      animateCamera()
-    }
-
-    const calculateFlight = () => {
-      callsignControlPointsRef.current = null
-      callsignArcLengthFractionsRef.current = null
-      setPlayedFlight(null)
-
-      if (!airports) {
-        return
-      }
-      
-      const departure = airports[departureCode]
-      const arrival = airports[arrivalCode]
-      
-      if (!departure) {
-        return
-      }
-      
-      if (!arrival) {
-        return
-      }
-      
-      
-      // Calculate great circle distance
-      const lat1 = departure.lat * Math.PI / 180
-      const lon1 = departure.lon * Math.PI / 180
-      const lat2 = arrival.lat * Math.PI / 180
-      const lon2 = arrival.lon * Math.PI / 180
-      
-      const earthRadius = 6371 // km
-      const angularDistance = Math.acos(
-        Math.sin(lat1) * Math.sin(lat2) + 
-        Math.cos(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1)
-      )
-      const distance = earthRadius * angularDistance
-      
-      const flightDurationHours = estimateFlightHours(distance)
-      const flightDurationMs = flightDurationHours * 60 * 60 * 1000
-      
-      
-      // Sample points along the route and check daylight
-      const numSamples = 2000
-      let daylightSegments = 0
-      const flightPoints = []
-
-      for (let i = 0; i < numSamples; i++) {  // Changed to < instead of <=
-        const fraction = (i + 0.5) / numSamples  // Sample at midpoint of each segment
-
-        // Calculate position along route
-        const a = Math.sin((1 - fraction) * angularDistance) / Math.sin(angularDistance)
-        const b = Math.sin(fraction * angularDistance) / Math.sin(angularDistance)
-
-        const x = a * Math.cos(lat1) * Math.cos(lon1) + b * Math.cos(lat2) * Math.cos(lon2)
-        const y = a * Math.cos(lat1) * Math.sin(lon1) + b * Math.cos(lat2) * Math.sin(lon2)
-        const z = a * Math.sin(lat1) + b * Math.sin(lat2)
-
-        const lat = Math.atan2(z, Math.sqrt(x * x + y * y)) * 180 / Math.PI
-        const lon = Math.atan2(y, x) * 180 / Math.PI
-
-        // Calculate time at this point
-        const timeAtPoint = new Date(departureTime.getTime() + fraction * flightDurationMs)
-
-        // Store for moon computation
-        flightPoints.push({ lat, lon, time: timeAtPoint })
-
-        // Check if in daylight
-        const inDaylight = isPointInDaylight(lat, lon, timeAtPoint)
-
-        if (inDaylight) {
-          daylightSegments++
-        }
-      }
-
-      // Convert segment counts to time
-      const totalFlightMins = Math.round(flightDurationHours * 60)
-      const daylightTotalMins = Math.round((daylightSegments / numSamples) * totalFlightMins)
-      const darknessTotalMins = totalFlightMins - daylightTotalMins
-
-      // Convert back to hours:minutes
-      const totalDurationHours = Math.floor(totalFlightMins / 60)
-      const totalDurationMins = totalFlightMins % 60
-
-      const daylightHours = Math.floor(daylightTotalMins / 60)
-      const daylightMins = daylightTotalMins % 60
-
-      const darknessHours = Math.floor(darknessTotalMins / 60)
-      const darknessMins = darknessTotalMins % 60
-
-      // Compute moon visibility
-      const moonData = computeMoonSummary(flightPoints, departureTime.getTime(), flightDurationMs)
-
-      const results = {
-        distance: Math.round(distance),
-        duration: flightDurationHours.toFixed(1),
-        durationHours: totalDurationHours,
-        durationMins: totalDurationMins,
-        daylightHours,
-        daylightMins,
-        darknessHours,
-        darknessMins,
-        moonData
-      }
-      
-      setFlightResults(results)
-      setFollowPlaneMode(true)
-      setIsPanelCollapsed(true)
-      setShowFlightStats(true)
-
-      // Trigger flight path drawing
+      setFlightResults({
+        distance: Math.round(route.km),
+        duration: (route.lasts / 3_600_000).toFixed(1),
+        durationHours: Math.floor(total / 60),
+        durationMins: total % 60,
+        daylightHours: Math.floor(daylight / 60),
+        daylightMins: daylight % 60,
+        darknessHours: Math.floor(darkness / 60),
+        darknessMins: darkness % 60,
+        moonData,
+      })
+      flightDataRef.current = { departure, arrival, departureTime, flightDurationMs: route.lasts, route }
       setFlightPath({ departure, arrival })
-
-      // Store flight data for animation
-      flightDataRef.current = {
-        departure,
-        arrival,
-        departureTime,
-        flightDurationMs
-      }
-
-      // Reset animation progress when new flight is calculated
+      setIsPanelCollapsed(true)
       setAnimationProgress(0)
       animationProgressRef.current = 0
 
-      // Center camera on flight path
-      centerCameraOnFlight(departure, arrival, distance)
-
-      // Scale plane icon for flight distance
-      const { scaleFactor } = getFlightScale(distance)
-      const planeScale = scaleFactor * viewportScaleRef.current * (isMobile ? 1 : 1.2)
-      if (planeIconRef.current) {
-        planeIconRef.current.scale.set(planeScale, 1, planeScale)
-      }
-
-      // Stop auto-rotation when flight is calculated
+      searchedRef.current.begin(route, { moon: moonData?.perPoint, viewportScale: viewportScaleRef.current })
+      globeCameraRef.current.goTo(routeViewOf(route, isMobile))
       setAutoRotate(false)
       autoRotateRef.current = false
 
-      // Update URL with flight parameters
-      navigate(buildRoutePath(departureCode, arrivalCode, departureTime), { replace: true })
+      // Off it goes, unless motion is switched off: then it is seen from above, and waits for Play
+      const takesOff = !isMotionReduced()
+      setFollowPlaneMode(takesOff)
+      setIsPlaying(takesOff)
+      setShowFlightStats(!takesOff)
+    }
 
+    const calculateFlight = () => {
+      const departure = airports?.[departureCode], arrival = airports?.[arrivalCode]
+      if (!departure || !arrival) return
+      setPlayedFlight(null)
+      showFlight(layOut({ from: { ...departure, code: departureCode }, to: { ...arrival, code: arrivalCode }, departure: departureTime }), departure, arrival)
+      navigate(buildRoutePath(departureCode, arrivalCode, departureTime), { replace: true })
     }
 
     const handleCallsignSearch = async (inputOverride) => {
@@ -3473,8 +2577,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           return
         }
 
-        setDepartureCode(departureAirportObj.iata || summary.orig_icao)
-        setArrivalCode(arrivalAirportObj.iata || destIcao)
+        const from = { ...departureAirportObj, code: departureAirportObj.iata || summary.orig_icao }
+        const to = { ...arrivalAirportObj, code: arrivalAirportObj.iata || destIcao }
+        setDepartureCode(from.code)
+        setArrivalCode(to.code)
         setDepartureAirport(departureAirportObj)
         setArrivalAirport(arrivalAirportObj)
 
@@ -3489,9 +2595,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
         // Fallback: insufficient waypoints — degrade to great circle
         if (controlPointsWithTime.length < 2) {
-          callsignControlPointsRef.current = null
-          callsignArcLengthFractionsRef.current = null
-          calculateFlight()
+          setPlayedFlight(null)
+          showFlight(layOut({ from, to, departure: departureTime }), departureAirportObj, arrivalAirportObj)
+          navigate(buildRoutePath(from.code, to.code, departureTime), { replace: true })
           return
         }
 
@@ -3524,121 +2630,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           }
         }
 
-        callsignControlPointsRef.current = filteredControlPoints
-
-        // Great circle distance for camera/scale
-        const lat1 = departureAirportObj.lat * Math.PI / 180
-        const lon1 = departureAirportObj.lon * Math.PI / 180
-        const lat2 = arrivalAirportObj.lat * Math.PI / 180
-        const lon2 = arrivalAirportObj.lon * Math.PI / 180
-        const earthRadius = 6371
-        const angularDistance = Math.acos(
-          Math.sin(lat1) * Math.sin(lat2) +
-          Math.cos(lat1) * Math.cos(lat2) * Math.cos(lon2 - lon1)
-        )
-        const distance = earthRadius * angularDistance
-
-        // Duration from relative offsets
-        const durationMs = totalDurationMs
-        const durationHours = durationMs / 3_600_000
-        const totalFlightMins = Math.round(durationHours * 60)
-
-        // Sample daylight along the route using user-chosen date + offsets
-        const numSamples = 2000
-        let daylightMs = 0
-        const cpVecs = callsignControlPointsRef.current.map(cp => latLonToVector3(cp.lat, cp.lon, 2.01))
-        const catmullCurve = new RouteCurve(cpVecs, ROUTE_CURVE_TENSION)
-
-        const lengths = catmullCurve.getLengths(callsignControlPointsRef.current.length - 1)
-        const totalLen = lengths[lengths.length - 1]
-        const arcLengthFractions = lengths.map(l => l / totalLen)
-        callsignArcLengthFractionsRef.current = arcLengthFractions
-
-        // Compute real route distance by summing haversine segments along the CatmullRom curve
-        const routeSamples = 500
-        let realDistanceKm = 0
-        let prevLat = null, prevLon = null
-        for (let i = 0; i <= routeSamples; i++) {
-          const fraction = i / routeSamples
-          const pt = catmullCurve.getPointAt(fraction)
-          pt.normalize().multiplyScalar(2.01)
-          const sLat = Math.asin(pt.y / 2.01) * 180 / Math.PI
-          const sLon = Math.atan2(pt.z, -pt.x) * 180 / Math.PI - 180
-          if (prevLat !== null) {
-            const dLat = (sLat - prevLat) * Math.PI / 180
-            const dLon = (sLon - prevLon) * Math.PI / 180
-            const a = Math.sin(dLat / 2) ** 2 +
-              Math.cos(prevLat * Math.PI / 180) * Math.cos(sLat * Math.PI / 180) *
-              Math.sin(dLon / 2) ** 2
-            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-            realDistanceKm += 6371 * c
-          }
-          prevLat = sLat
-          prevLon = sLon
-        }
-
-        // Samples are evenly spaced along the path, not in time, so each one carries
-        // the time the plane spends in it
-        const flightPoints = []
-        for (let i = 0; i < numSamples; i++) {
-          const fraction = (i + 0.5) / numSamples
-          const sampleMs = interpolateTimestamp(filteredControlPoints, (i + 1) / numSamples, arcLengthFractions)
-            - interpolateTimestamp(filteredControlPoints, i / numSamples, arcLengthFractions)
-          const pt = catmullCurve.getPointAt(fraction)
-          pt.normalize().multiplyScalar(2.01)
-          const lat = Math.asin(pt.y / 2.01) * 180 / Math.PI
-          const lon = Math.atan2(pt.z, -pt.x) * 180 / Math.PI - 180
-          const timeAtPoint = interpolateTimestamp(filteredControlPoints, fraction, arcLengthFractions)
-          flightPoints.push({ lat, lon, time: timeAtPoint, durationMs: sampleMs })
-          if (isPointInDaylight(lat, lon, timeAtPoint)) daylightMs += sampleMs
-        }
-
-        const daylightTotalMins = Math.min(totalFlightMins, Math.round(daylightMs / 60_000))
-        const darknessTotalMins = totalFlightMins - daylightTotalMins
-
-        // Compute moon visibility
-        const moonData = computeMoonSummary(flightPoints, departureTime.getTime(), durationMs)
-
-        const results = {
-          distance: Math.round(realDistanceKm),
-          duration: durationHours.toFixed(1),
-          durationHours: Math.floor(totalFlightMins / 60),
-          durationMins: totalFlightMins % 60,
-          daylightHours: Math.floor(daylightTotalMins / 60),
-          daylightMins: daylightTotalMins % 60,
-          darknessHours: Math.floor(darknessTotalMins / 60),
-          darknessMins: darknessTotalMins % 60,
-          moonData
-        }
-
         setPlayedFlight((summary.flight || flightNumber).replace(/\s+/g, ''))
-        setFlightResults(results)
-        setFollowPlaneMode(true)
-        setIsPanelCollapsed(true)
-        setShowFlightStats(true)
-        setFlightPath({ departure: departureAirportObj, arrival: arrivalAirportObj })
-
-        flightDataRef.current = {
-          departure: departureAirportObj,
-          arrival: arrivalAirportObj,
-          departureTime: departureTime,
-          flightDurationMs: durationMs,
-          timeToPath: createTimeToPath(filteredControlPoints, arcLengthFractions),
-        }
-
-        setAnimationProgress(0)
-        animationProgressRef.current = 0
-
-        centerCameraOnFlight(departureAirportObj, arrivalAirportObj, distance)
-
-        const { scaleFactor } = getFlightScale(distance)
-        const planeScale = scaleFactor * viewportScaleRef.current
-        if (planeIconRef.current) {
-          planeIconRef.current.scale.set(planeScale, 1, planeScale)
-        }
-
-        setAutoRotate(false)
-        autoRotateRef.current = false
+        const route = layOut({ from, to, departure: departureTime, lasts: totalDurationMs, path: createFlownPath(filteredControlPoints, ROUTE_CURVE_TENSION) })
+        showFlight(route, departureAirportObj, arrivalAirportObj)
 
         const dt = DateTime.fromJSDate(departureTime, { zone: 'utc' })
         navigate(`/flight/${flightNumber.trim()}/${dt.toFormat('yyyy-MM-dd')}/${dt.toFormat('HHmm')}`, { replace: true })
@@ -3683,6 +2677,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       setAnimationProgress(newProgress)
       animationProgressRef.current = newProgress
     }
+    const handleScrubbing = (isScrubbing) => { isScrubbingRef.current = isScrubbing }
 
     const searchAirports = (query) => airportIndex ? searchAirportIndex(airportIndex, query) : []
 
@@ -3788,9 +2783,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       const startAmbient = ambientLightRef.current?.intensity || 0.3
       const startOverlay = twilightSphereRef.current?.material.uniforms.overlayIntensity.value || 0.65
       
-      const newPlaneTexture = isBWMode ? planeBWTextureRef.current : planeTextureRef.current
-      const planeOriginalOpacity = planeIconRef.current?.material.opacity || 1
-      
       // Track if textures have been swapped (at midpoint)
       let texturesSwapped = false
       
@@ -3877,78 +2869,26 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           })
         }
 
-        // Interpolate departure/arrival dots color
-        if (flightLineRef.current) {
-          const startDotColor = isBWMode ? new THREE.Color(0xe0e0e0) : new THREE.Color(0x1a1a1a)
-          const endDotColor = isBWMode ? new THREE.Color(0x1a1a1a) : new THREE.Color(0xe0e0e0)
-          const currentDotColor = new THREE.Color().lerpColors(startDotColor, endDotColor, easeT)
-          
-          flightLineRef.current.traverse((child) => {
-            if (child.isMesh && child.geometry.type === 'SphereGeometry') {
-              child.material.color.copy(currentDotColor)
-            }
-          })
-        }
-        
         setLabelsPaper(isBWMode ? easeT : 1 - easeT)
 
-        // Fade the plane: fade out first half, swap at midpoint, fade in second half
-        const fadeT = t < 0.5 ? 1 - (t * 2) : (t - 0.5) * 2  // 1->0->1
-        
-        if (planeIconRef.current) {
-          planeIconRef.current.material.opacity = planeOriginalOpacity * fadeT
-        }
-        setAuroraOpacity(fadeT)
+        setOval({ opacity: t < 0.5 ? 1 - t * 2 : t * 2 - 1 })      // out, and in again in its other colours
         
         // Swap textures at midpoint
         if (t >= 0.5 && !texturesSwapped) {
           texturesSwapped = true
           auroraOvalRef.current?.setPaper(isBWMode)
-          auroraWingsRef.current?.setPaper(isBWMode)
-          
-          // Swap plane texture
-          if (planeIconRef.current && newPlaneTexture) {
-            planeIconRef.current.material.map = newPlaneTexture
-            planeIconRef.current.material.needsUpdate = true
-          }
-
-          // Swap progress tube colors
-          if (progressTubeRef.current && flightLineRef.current) {
-            const colorArr = isBWMode
-              ? flightLineRef.current.userData.fullColorArrayBW
-              : flightLineRef.current.userData.fullColorArrayColor
-            if (colorArr) {
-              progressTubeRef.current.geometry.attributes.color.array.set(colorArr)
-              progressTubeRef.current.geometry.attributes.color.needsUpdate = true
-            }
-          }
+          openingRef.current?.setPaper(isBWMode)
+          searchedRef.current?.setPaper(isBWMode)
           
           // Toggle ocean mask for BW mode
           if (oceanShaderUniformsRef.current && oceanShaderUniformsRef.current.oceanMask) {
             oceanShaderUniformsRef.current.oceanMask.value = isBWMode ? new THREE.Texture() : oceanMaskTextureRef.current
           }
 
-          // Update the times of sunsets and sunrises, and their rings
-          transitionLabelsRef.current.forEach(label => {
-            createTransitionLabelTexture(label.userData.timeText, label.userData.transitionType, isBWMode).then(texture => {
-              label.material.map.dispose()
-              label.material.map = texture
-              label.material.needsUpdate = true
-            })
-            const ring = label.userData.ring
-            if (ring) {
-              ring.material.color.setHex(isBWMode ? 0x1a1a1a : 0xffffff)
-            }
-          })
         }
         
         if (t < 1) {
           requestAnimationFrame(animateTransition)
-        } else {
-          // Ensure final opacities are restored
-          if (planeIconRef.current) {
-            planeIconRef.current.material.opacity = planeOriginalOpacity
-          }
         }
       }
       
@@ -4195,9 +3135,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         <ShareButton
           rendererRef={rendererRef}
           sceneRef={sceneRef}
-          progressTubeRef={progressTubeRef}
-          transitionLabelsRef={transitionLabelsRef}
-          flightLineRef={flightLineRef}
           departureAirport={departureAirport}
           arrivalAirport={arrivalAirport}
           departureCode={departureCode}
@@ -4231,6 +3168,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
             callsignDisplay={playedFlight}
             isBWMode={isBWMode}
             onProgressChange={handleProgressChange}
+            onScrubbing={handleScrubbing}
             setIsPlaying={setIsPlaying}
             setIsPanelCollapsed={setIsPanelCollapsed}
             setShowFlightStats={setShowFlightStats}

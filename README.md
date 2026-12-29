@@ -67,14 +67,16 @@ src/
     ├── geoUtils.js      # Coordinate conversion + flight scaling
     ├── airportSearch.js # Airport search, local city names included
     ├── solarUtils.js    # Solar position + moon visibility calculations
+    ├── flightScene.js   # How a flight looks and moves: path, plane, camera, summary
     ├── openingFlight.js # The flights that play when the site opens
-    ├── routePreview.js  # Estimated route on the globe before Start
-    ├── cameraView.js    # Draws with the opening flights' own camera
+    ├── searchedFlight.js # The estimated route and the flight that was searched
+    ├── globeCamera.js   # Moves of the camera over the whole globe
+    ├── cameraView.js    # Draws with the flights' own camera
     ├── skyClock.js      # The moment the globe is lit for
     ├── lightColours.js  # Colours of a path and darkness of the sky, by the light
     ├── air.js           # Glow of the air around the globe
     ├── relief.js        # Mountains with shadows, seen from close by
-    ├── moon.js          # The moon of the opening flights, and its light on the sea
+    ├── moon.js          # The moon, and its light on the sea
     ├── moonPath.js      # When the moon can be seen, beside the path
     ├── ice.js           # Sea ice by day of the year, glaciers and ice shelves
     ├── auroraUtils.js   # Aurora calculation
@@ -83,7 +85,7 @@ src/
     ├── sceneUtils.js    # Labels on the globe
     ├── animationUtils.js # Fade animations
     ├── sceneWatcher.js  # Skips drawing while nothing moves
-    ├── routeInterpolation.js # Real flight paths and timing
+    ├── routeInterpolation.js # The path and timing of real flights
     ├── flightUrl.js     # Shareable links
     ├── captureUtils.js  # Screenshot capture for share cards
     ├── cardGenerator.js # Share card image generation
@@ -113,7 +115,8 @@ tests/
 ├── aurora-test.mjs      # Aurora calculation against the reference libraries
 ├── aurora-activity-test.mjs # Which activity a flight gets
 ├── ice-test.mjs         # Which sea ice a date gets, whole files
-└── opening-flight-test.mjs # Smooth camera and light, plane in sight, right times, place of the moon
+├── opening-flight-test.mjs # Smooth camera and light, plane in sight, right times, place of the moon
+└── searched-flight-test.mjs # The same for searched flights, with the slider, turning the globe and other dates
 
 public/
 ├── airports.json        # Pre-built airport database (~8,400 airports)
@@ -152,6 +155,7 @@ node tests/flight-lookup-test.mjs
 node tests/route-flights-test.mjs
 node tests/airport-search-test.mjs
 node tests/opening-flight-test.mjs
+node tests/searched-flight-test.mjs
 node tests/aurora-test.mjs
 node tests/aurora-activity-test.mjs
 node tests/ice-test.mjs

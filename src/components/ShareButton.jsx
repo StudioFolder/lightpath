@@ -7,9 +7,6 @@ import { shareImage } from '../utils/shareUtils'
 export default function ShareButton({
   rendererRef,
   sceneRef,
-  progressTubeRef,
-  transitionLabelsRef,
-  flightLineRef,
   departureAirport,
   arrivalAirport,
   departureCode,
@@ -45,15 +42,11 @@ export default function ShareButton({
         captureFlightImage(
           rendererRef.current,
           sceneRef.current,
-          progressTubeRef.current,
-          transitionLabelsRef.current,
-          flightLineRef.current?.userData?.routeCurve,
           {
             departure: departureAirport,
             arrival: arrivalAirport,
             distance: flightResults.distance,
-          },
-          isBWMode
+          }
         ),
         new Promise(r => setTimeout(r, 300)),
       ])

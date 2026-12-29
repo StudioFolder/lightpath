@@ -10,7 +10,7 @@ globalThis.Image = class {}
 console.warn = () => {}
 
 const THREE = await import('three')
-const { FLIGHTS, createDeck, createOpeningFlight, layOut } = await import('../src/utils/openingFlight.js')
+const { FLIGHTS, createDeck, createOpeningFlight, prepare } = await import('../src/utils/openingFlight.js')
 
 const { latLonToVector3 } = await import('../src/utils/geoUtils.js')
 const { moonAt } = await import('../src/utils/moon.js')
@@ -19,16 +19,16 @@ const { createSkyClock } = await import('../src/utils/skyClock.js')
 
 const check = (name, test) => { test(); console.log(`  ok    ${name}`) }
 const SCREENS = {
-  'a laptop': { width: 1440, height: 820, panelBottom: 290 },
-  'a large screen': { width: 1920, height: 1080, panelBottom: 290 },
-  'a low window': { width: 1100, height: 600, panelBottom: 290 },
-  'a phone': { width: 390, height: 664, panelBottom: 300 },
-  'a small phone': { width: 375, height: 553, panelBottom: 300 },
+  'a laptop': { width: 1440, height: 820, top: 290 },
+  'a large screen': { width: 1920, height: 1080, top: 290 },
+  'a low window': { width: 1100, height: 600, top: 290 },
+  'a phone': { width: 390, height: 664, top: 300 },
+  'a small phone': { width: 375, height: 553, top: 300 },
 }
 
 FLIGHTS.forEach((flight, index) => {
   const name = `${flight.from.city} to ${flight.to.city}`
-  const { changes, script } = layOut(flight)
+  const { script, route: { changes } } = prepare(flight)
   check(`${name} has a sunset and a sunrise`, () => {
     const types = changes.map(change => change.type)
     assert.ok(types.includes('sunset') && types.includes('sunrise'), types.join(', '))
@@ -42,7 +42,7 @@ FLIGHTS.forEach((flight, index) => {
     opening.begin()
     const plane = opening.group.children.find(child => child.geometry?.type === 'PlaneGeometry')
     const camera = new THREE.PerspectiveCamera()
-    const { width, height, panelBottom } = screen
+    const { width, height, top } = screen
     const turning = [], hidden = []      // the globe also turns to the next flight at the end, faster but from afar
     let before = null
     const clock = createSkyClock(), sunMoves = []      // degrees between two frames
@@ -66,7 +66,7 @@ FLIGHTS.forEach((flight, index) => {
       camera.setViewOffset(width, height, 0, -(centreY - 0.5) * height, width, height)
       camera.updateMatrixWorld()
       const at = plane.position.clone().project(camera), x = (at.x + 1) / 2 * width, y = (1 - at.y) / 2 * height
-      const isBehindPanel = y < panelBottom && Math.abs(x - width / 2) < 220
+      const isBehindPanel = y < top && Math.abs(x - width / 2) < 220
       if (isBehindPanel || y < 0 || y > height || x < 0 || x > width) hidden.push((i / FPS).toFixed(1))
     }
 
@@ -85,7 +85,7 @@ FLIGHTS.forEach((flight, index) => {
 })
 
 check('the moon line waits for the landing, then is drawn from departure to arrival', () => {
-  const opening = createOpeningFlight({ draw: () => 0 }), { script } = layOut(FLIGHTS[0])
+  const opening = createOpeningFlight({ draw: () => 0 }), { script } = prepare(FLIGHTS[0])
   opening.begin()
   const [moonLine] = opening.group.children.flatMap(child => child.children).filter(child => child.name === 'moon-path')
   const drawn = () => moonLine.children.filter(part => part.visible).reduce((sum, { geometry }) => sum + Math.min(geometry.drawRange.count, geometry.index?.count ?? geometry.attributes.position.count), 0)
@@ -101,7 +101,7 @@ check('the moon line waits for the landing, then is drawn from departure to arri
 
 check('sunset and sunrise come when the app says they do', () => {
   // What /flight/LHR-HND/2027-01-15/1100Z shows
-  const { leaves, changes } = layOut(FLIGHTS.find(({ to }) => to.city === 'Tokyo'))
+  const { leaves, changes } = prepare(FLIGHTS.find(({ to }) => to.city === 'Tokyo')).route
   assert.equal(new Date(leaves).toISOString(), '2027-01-15T11:00:00.000Z')
   assert.deepEqual(changes.map(({ type, time }) => `${type} ${time}`), ['sunset 2h 48m', 'sunrise 10h 45m'])
 })

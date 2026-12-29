@@ -186,8 +186,9 @@ export function createMoon(oceanMask, loadTexture, iceUniforms) {
      * @param {number} shown - 0 to 1
      * @param {number} closeness - 0 when the whole globe is seen: less light then, to tell day from night at a glance
      * @param {boolean} isPaper - drawn in ink, and no light
+     * @param {number} moves - ms since the last update for the water to move, 0 while the picture stands still
      */
-    update(ms, sunDirection, shown, closeness, isPaper) {
+    update(ms, sunDirection, shown, closeness, isPaper, moves) {
       group.visible = shown > 0
       this.light = 0
       if (!group.visible) return
@@ -199,7 +200,7 @@ export function createMoon(oceanMask, loadTexture, iceUniforms) {
       disc.material.uniforms.uFullness.value = fullness
       disc.material.uniforms.uPaper.value = isPaper ? 1 : 0
       sea.material.uniforms.uLight.value = this.light
-      sea.material.uniforms.uTime.value = performance.now() / 1000 % 1000
+      sea.material.uniforms.uTime.value = (sea.material.uniforms.uTime.value + moves / 1000) % 1000
       sea.visible = this.light > 0
     },
 

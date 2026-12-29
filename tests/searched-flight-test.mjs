@@ -1,0 +1,222 @@
+// Checks the flights that are searched (src/utils/searchedFlight.js): that the camera moves without
+// jolts from take-off to landing, also when the visitor turns the globe, moves the slider, plays the
+// flight again or changes the date, and that the plane stays in sight.
+// Run with: node tests/searched-flight-test.mjs
+import assert from 'node:assert/strict'
+
+// Labels are drawn on a canvas, which Node doesn't have; they play no part here
+globalThis.document = { createElement: () => ({ getContext: () => ({}) }) }
+globalThis.Image = class {}
+console.warn = () => {}
+
+const THREE = await import('three')
+const { createSearchedFlight } = await import('../src/utils/searchedFlight.js')
+const { createGlobeCamera, routeViewOf, overviewOf } = await import('../src/utils/globeCamera.js')
+const { layOut, placesAlong } = await import('../src/utils/flightScene.js')
+const { createFlownPath } = await import('../src/utils/routeInterpolation.js')
+const { computeMoonSummary } = await import('../src/utils/solarUtils.js')
+const { createSkyClock } = await import('../src/utils/skyClock.js')
+const { latLonToVector3 } = await import('../src/utils/geoUtils.js')
+
+let failures = 0
+const check = (name, test) => {
+  try { test(); console.log(`  ok    ${name}`) } catch (error) { failures++; console.error(`  FAIL  ${name}: ${error.message}`) }
+}
+
+const AT = { LHR: [51.47, -0.46], CDG: [49.01, 2.55], HND: [35.55, 139.78], JFK: [40.64, -73.78], MXP: [45.63, 8.73], FCO: [41.8, 12.24], LIN: [45.45, 9.28], SYD: [-33.95, 151.18], EZE: [-34.82, -58.54], AMS: [52.31, 4.76], SCL: [-33.39, -70.79], SIN: [1.35, 103.99], ZRH: [47.46, 8.55] }
+const place = (code) => ({ lat: AT[code][0], lon: AT[code][1], code })
+const estimated = (from, to, departure = '2027-01-15T11:00Z') => layOut({ from: place(from), to: place(to), departure })
+
+/** An invented track: a turn after take-off, a detour, and a wide turn before landing, slower near the ground. */
+function flown(from, to, hours, departure = '2027-01-15T11:00Z') {
+  const straight = estimated(from, to), leaves = Date.parse(departure), points = [{ ...place(from), timestamp: departure }]
+  const count = Math.max(15, Math.round(hours * 8)), at = new THREE.Vector3(), heading = new THREE.Vector3(), side = new THREE.Vector3()
+  const turn = 25 / straight.km
+  for (let i = 1; i < count; i++) {
+    const t = i / count, u = t - 0.03 * Math.sin(2 * Math.PI * t)
+    straight.pointAt(u, at); straight.headingAt(u, heading); side.crossVectors(heading, at)
+    const aside = 0.03 * Math.sin(3 * Math.PI * t) * Math.min(1, straight.km / 6000) + (i === 1 ? turn * straight.km / 6371 * 1.6 : i === count - 1 ? -turn * straight.km / 6371 * 1.8 : 0)
+    at.addScaledVector(side, aside).normalize()
+    points.push({ lat: Math.asin(at.y) * 180 / Math.PI, lon: Math.atan2(at.z, -at.x) * 180 / Math.PI - 180, timestamp: new Date(leaves + t * hours * 3_600_000).toISOString() })
+  }
+  points.push({ ...place(to), timestamp: new Date(leaves + hours * 3_600_000).toISOString() })
+  return layOut({ from: place(from), to: place(to), departure, lasts: hours * 3_600_000, path: createFlownPath(points, 1) })
+}
+
+const LAPTOP = { width: 1440, height: 820, top: 78, bottom: 600, bottomAtEnd: 535 }
+const LOW = { width: 1100, height: 600, top: 78, bottom: 380, bottomAtEnd: 315 }
+const PHONE = { width: 390, height: 664, top: 66, bottom: 490, bottomAtEnd: 425 }
+
+/** The app around a flight: its camera, its clock, and a visitor. */
+function createApp(screen, isPhone = false) {
+  const camera = new THREE.PerspectiveCamera(75, screen.width / screen.height, 0.01, 1000)
+  camera.position.copy(latLonToVector3(45, 9, 3.5))
+  camera.lookAt(0, 0, 0)
+  const globeCamera = createGlobeCamera(camera, {}, () => {})
+  const searched = createSearchedFlight({ camera, globeCamera })
+  const plane = searched.group.children.find(child => child.geometry?.type === 'PlaneGeometry')
+  const sky = createSkyClock(), view = new THREE.PerspectiveCamera()
+  const FPS = 60
+  const app = {
+    camera, globeCamera, searched, plane,
+    progress: 0, isPlaying: false, isFollowing: true, isScrubbing: false,
+    moves: [], hidden: [], suns: [],
+    begin(route) {
+      searched.begin(route, { moon: computeMoonSummary(placesAlong(route, 400), route.leaves, route.lasts)?.perPoint, viewportScale: 1 })
+      globeCamera.goTo(routeViewOf(route, isPhone))
+      Object.assign(app, { progress: 0, isPlaying: true, isFollowing: true })
+    },
+    step(turnBy = 0) {
+      if (turnBy) { camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), turnBy); camera.lookAt(0, 0, 0) }
+      globeCamera.update(1000 / FPS)
+      app.progress = searched.update(1000 / FPS, { ...app, screen, layers: { moon: 1, aurora: 1, plane: 1 } })
+      if (app.progress >= 1) app.isPlaying = false
+
+      // What is on the screen: where its middle looks, and how far from the ground
+      const { pose } = searched, isUsual = searched.isOver
+      view.position.copy(isUsual ? camera.position : pose.position)
+      view.quaternion.copy(isUsual ? camera.quaternion : pose.quaternion)
+      view.fov = isUsual ? camera.fov : pose.fov
+      view.aspect = screen.width / screen.height
+      view.setViewOffset(screen.width, screen.height, 0, isUsual ? 0 : -(pose.centreY - 0.5) * screen.height, screen.width, screen.height)
+      view.updateMatrixWorld()
+      app.moves.push({ quaternion: view.quaternion.clone(), height: Math.log(view.position.length() - 2), centre: isUsual ? 0.5 : pose.centreY, fov: view.fov, at: app.moves.length / FPS })
+      if (searched.isShown) {
+        const { latitude, longitude } = sky.at(searched.timeOf, searched.time, searched.time, 1000 / FPS)
+        app.suns.push(latLonToVector3(latitude, longitude, 1))
+      }
+      if (plane.visible && plane.material.opacity > 0.5 && searched.closeness > 0.5) {
+        const at = plane.position.clone().project(view), x = (at.x + 1) / 2 * screen.width, y = (1 - at.y) / 2 * screen.height
+        if (x < 0 || x > screen.width || y < screen.top - 10 || y > screen.bottom + 10) app.hidden.push(`${(app.moves.length / FPS).toFixed(1)} s: ${x.toFixed(0)}, ${y.toFixed(0)}`)
+      }
+    },
+    run(seconds, each) { for (let i = 0; i < seconds * FPS; i++) { each?.(i / FPS); app.step() } },
+    /** Until the flight has told everything. */
+    finish() { let i = 0; do app.step(); while ((!searched.isTold || searched.isMoving || globeCamera.isMoving) && ++i < 120 * FPS); return i / FPS },
+    /** The fastest turn (degrees a second), and the largest change of speed between two frames, for turning and for coming closer. */
+    get motion() {
+      const turns = [], climbs = [], slides = []
+      app.moves.slice(1).forEach((move, i) => {
+        turns.push(move.quaternion.angleTo(app.moves[i].quaternion) * 180 / Math.PI * FPS)
+        climbs.push((move.height - app.moves[i].height) * FPS)
+        slides.push((move.centre - app.moves[i].centre) * FPS)
+      })
+      const jolt = (speeds) => Math.max(...speeds.slice(1).map((speed, i) => Math.abs(speed - speeds[i])))
+      const joltAt = (speeds) => speeds.slice(1).map((speed, i) => Math.abs(speed - speeds[i])).indexOf(jolt(speeds)) / FPS
+      return { fastest: Math.max(...turns), fastestAt: turns.indexOf(Math.max(...turns)) / FPS, turn: jolt(turns), turnAt: joltAt(turns), climb: jolt(climbs), climbAt: joltAt(climbs), slide: jolt(slides) }
+    },
+  }
+  return app
+}
+const isSmooth = (app, { fastest: limit = 70, turn = 3, climb = 0.12 } = {}) => {
+  const motion = app.motion
+  assert.ok(motion.fastest < limit, `${motion.fastest.toFixed(0)}° a second at ${motion.fastestAt.toFixed(1)} s`)
+  assert.ok(motion.turn < turn, `turning changes by ${motion.turn.toFixed(2)}° a second between two frames, at ${motion.turnAt.toFixed(2)} s`)
+  assert.ok(motion.climb < climb, `coming closer changes by ${motion.climb.toFixed(3)} between two frames, at ${motion.climbAt.toFixed(2)} s`)
+  assert.ok(motion.slide < 0.06, `the middle of the picture changes speed by ${motion.slide.toFixed(3)}`)
+  return motion
+}
+
+const FLIGHTS = {
+  'London to Tokyo': estimated('LHR', 'HND'), 'New York to Milan': estimated('JFK', 'MXP', '2027-06-20T22:00Z'), 'Santiago to Sydney': estimated('SCL', 'SYD'),
+  'London to Paris': estimated('LHR', 'CDG'), 'Milan to Rome': estimated('LIN', 'FCO', '2027-03-10T17:00Z'), 'Milan to Zurich': estimated('MXP', 'ZRH'),
+  'a real flight, London to Tokyo': flown('LHR', 'HND', 13.6), 'a real flight, Amsterdam to London': flown('AMS', 'LHR', 0.9), 'a real flight, Singapore to Milan': flown('SIN', 'MXP', 13),
+}
+for (const [name, route] of Object.entries(FLIGHTS)) {
+  for (const [where, screen] of Object.entries({ 'a laptop': LAPTOP, 'a low window': LOW, 'a phone': PHONE })) {
+    const app = createApp(screen, screen === PHONE)
+    app.begin(route)
+    let seconds = 0
+    check(`${name} on ${where}`, () => {
+      seconds = app.finish()
+      const { fastest, turn } = isSmooth(app, name.startsWith('a real') ? { turn: 4 } : {})      // those have sharp turns near the airports
+      assert.deepEqual(app.hidden, [], `the plane out of sight: ${app.hidden.slice(0, 4).join('; ')}`)
+      if (where === 'a laptop') console.log(`        ${Math.round(route.km)} km in ${seconds.toFixed(0)} s, ${fastest.toFixed(0)}° a second at most, ${turn.toFixed(2)} from one frame to the next`)
+    })
+    check(`${name} on ${where}: at the end the whole route is in view`, () => {
+      const { width, height, top, bottomAtEnd } = screen, { camera } = app
+      camera.updateMatrixWorld()
+      for (let i = 0; i <= 10; i++) {
+        const at = route.pointAt(i / 10, new THREE.Vector3()).multiplyScalar(2.01), isInFront = at.dot(camera.position) > 4.04
+        at.project(camera)
+        const x = (at.x + 1) / 2 * width, y = (1 - at.y) / 2 * height
+        assert.ok(isInFront && x > 20 && x < width - 20 && y > top && y < bottomAtEnd, `${i / 10}: ${x.toFixed(0)}, ${y.toFixed(0)}${isInFront ? '' : ', behind the globe'}`)
+      }
+    })
+  }
+}
+
+check('turning the globe leaves the plane, and Follow Plane goes back to it', () => {
+  const app = createApp(LAPTOP)
+  app.begin(FLIGHTS['London to Tokyo'])
+  app.run(16)
+  assert.ok(app.searched.closeness > 0.99)
+  app.globeCamera.letGo()
+  assert.equal(app.searched.leavePlane(), true)
+  app.isFollowing = false
+  app.run(6, () => { app.camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.002); app.camera.lookAt(0, 0, 0) })
+  assert.equal(app.searched.closeness, 0)
+  assert.ok(app.isPlaying && app.progress > 0.2, 'the flight goes on')
+  app.isFollowing = true
+  app.run(5)
+  assert.ok(app.searched.closeness > 0.99)
+  isSmooth(app, { fastest: 130, turn: 8, climb: 0.2 })
+})
+
+check('the slider lifts the camera, and Play goes back down', () => {
+  const app = createApp(LAPTOP)
+  app.begin(FLIGHTS['London to Tokyo'])
+  app.run(16)
+  app.isScrubbing = true
+  app.run(2, seconds => { app.progress = 0.3 + 0.25 * seconds })
+  app.isScrubbing = false; app.isPlaying = false
+  app.run(5)
+  assert.equal(app.searched.closeness, 0)
+  assert.ok(Math.abs(app.progress - 0.8) < 0.01)
+  app.isPlaying = true
+  app.run(1)
+  isSmooth(app, { fastest: 150, turn: 12, climb: 0.2 })
+})
+
+check('Play at the end starts again, and the sun goes back smoothly', () => {
+  const app = createApp(LAPTOP)
+  app.begin(FLIGHTS['London to Paris'])
+  app.finish()
+  app.progress = 0; app.isPlaying = true
+  app.run(0.2)
+  assert.ok(app.progress === 0 && !app.searched.isTold)
+  app.finish()
+  assert.equal(app.progress, 1)
+  isSmooth(app)
+  const steps = app.suns.slice(1).map((sun, i) => sun.angleTo(app.suns[i]) * 180 / Math.PI)
+  assert.ok(Math.max(...steps) < 3, `the sun jumps ${Math.max(...steps).toFixed(1)}°`)
+})
+
+check('another date in mid-flight: up from the plane, then the estimated route', () => {
+  const app = createApp(LAPTOP)
+  app.begin(FLIGHTS['London to Tokyo'])
+  app.run(16)
+  app.searched.clear()
+  app.searched.look(estimated('LHR', 'HND', '2027-09-15T11:00Z'), 1)
+  app.globeCamera.goTo(routeViewOf(FLIGHTS['London to Tokyo'], false))
+  Object.assign(app, { progress: 0, isPlaying: false })
+  assert.equal(app.searched.time, Date.parse('2027-09-15T11:00Z'))
+  app.run(6)
+  assert.equal(app.searched.closeness, 0)
+  assert.equal(app.searched.group.children.filter(child => child.type === 'Group').length, 1, 'the old flight is gone')
+  isSmooth(app, { fastest: 130, turn: 8, climb: 0.2 })
+})
+
+check('the same route on another date takes its place without moving', () => {
+  const app = createApp(LAPTOP), dates = ['2027-01-15T11:00Z', '2027-02-15T11:00Z', '2027-09-15T11:00Z']
+  dates.forEach(date => { app.searched.clear(); app.searched.look(estimated('LHR', 'CDG', date), 1); app.run(1) })
+  assert.equal(app.searched.time, Date.parse(dates[2]))
+  assert.equal(app.searched.group.children.filter(child => child.type === 'Group').length, 1)
+})
+
+check('the overview is as close as the route and the panels allow', () => {
+  for (const name of ['Milan to Rome', 'London to Paris']) assert.ok(overviewOf(FLIGHTS[name], 2.4, 75, { ...LAPTOP, bottom: LAPTOP.bottomAtEnd }).length() < 2.9, name)
+})
+
+console.log(failures === 0 ? '\nAll searched flight checks passed' : `\n${failures} check(s) FAILED`)
+process.exit(failures === 0 ? 0 : 1)

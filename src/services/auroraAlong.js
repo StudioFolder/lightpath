@@ -19,7 +19,7 @@ function startWorker() {
 /**
  * What can be seen of the aurora along a flight (see seeAlong in auroraUtils.js), without holding up the page.
  *
- * @param {{ points: number[][], times: number[] }} path - from samplePath
+ * @param {{ points: number[][], times: number[] }} path - from pathOf in flightScene.js
  * @param {Array | null} series - activity from loadAuroraActivity, null for a typical night
  * @returns {Promise<Array>}
  */
