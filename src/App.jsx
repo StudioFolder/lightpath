@@ -12,7 +12,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
 import { useNavigate, useParams } from 'react-router-dom'
 import { latLonToVector3, getFlightScale, getViewportScale, estimateFlightHours } from './utils/geoUtils'
-import { lightColour, paperColour } from './utils/lightColours'
+import { lightColour, paperColour, skyDarkness } from './utils/lightColours'
 import { indexAirports, searchAirports as searchAirportIndex } from './utils/airportSearch'
 import { getSubsolarPoint, getSunAngle, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
 import { createAirportLabel, createAirportLabelTexture, createTransitionLabelTexture, labelSides } from './utils/sceneUtils'
@@ -49,7 +49,7 @@ const HOME_DISTANCE = 3.5  // from the globe's centre to the camera, where the w
 // document body, and meta theme-color. Mirror values in App.css :root / .bw-mode.
 const BG_COLOR_DARK = '#2a2d31'   // tweak this to test color mode background
 const BG_COLOR_BW   = '#f5f5f5'
-const BG_COLOR_NIGHT = '#0d0f14'  // the sky during the night of an opening flight
+const BG_COLOR_NIGHT = '#0d0f14'  // the sky while the plane is in the night
 
 // ===== DRAWING AND PLAYBACK (milliseconds) =====
 const MAX_IDLE_MS = 1000          // redraw at least this often, as a safety net
@@ -555,6 +555,7 @@ function App() {
     // 1. Create the scene
     const scene = new THREE.Scene()
     scene.background = skyColorRef.current.clone()
+    scene.userData.skyColor = skyColorRef.current      // for the share card, which shows the whole flight
     const nightColor = new THREE.Color(BG_COLOR_NIGHT)
     sceneRef.current = scene  // Store scene reference
 
@@ -1109,6 +1110,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     let openingDeparture = null
     let panelBottom = null
     let lastNoteUpdate = 0
+    let flightNight = 0      // how dark the sky is for the flight that was searched
 
     // 5. Animation loop
     const sceneWatcher = createSceneWatcher()
@@ -1179,7 +1181,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (!opening.isEnding) {
         // From one flight to the next the sun takes as long as the globe, and waits for it after a hiccup
         const { departure } = opening
-        updateSun(`opening ${departure}`, opening.time, departure, Math.min(elapsed, 50), opening.strength === 1 ? 7000 : 1500)
+        updateSun(`opening ${departure}`, opening.time, departure, Math.min(elapsed, 50), opening.strength === 1 ? opening.turnMs : 1500)
         if (departure !== openingDeparture) {
           openingDeparture = departure
           setOpeningDeparture(departure)
@@ -1212,7 +1214,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
       atmosphereGlow.material.uniforms.share.value = (1 - air.material.uniforms.uOpacity.value) * (1 - opening.strength)
       reliefUniforms.uRelief.value = isBWModeRef.current ? 0 : opening.closeness
-      scene.background.copy(skyColorRef.current).lerp(nightColor, opening.darkness * air.material.uniforms.uOpacity.value)      // not in Paper Mode
       moon.update(opening.time, reliefUniforms.uReliefSun.value, opening.presence, opening.closeness, isBWModeRef.current)
       for (const uniform of [reliefUniforms.uReliefMoon, air.material.uniforms.uMoon]) uniform.value.copy(moon.direction)
       reliefUniforms.uMoonlight.value = air.material.uniforms.uMoonlight.value = moon.light
@@ -1305,6 +1306,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
 
       // Update plane icon position and rotation
+      let planeNight = 0
       if (hasFlightPathRef.current && flightLineRef.current && planeIconRef.current) {
         const progress = pathProgress
         const curve = flightLineRef.current.userData.routeCurve
@@ -1419,20 +1421,20 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           planeIconRef.current.material.opacity = showPlaneIconRef.current ? opacity : 0
           planeIconRef.current.visible = showPlaneIconRef.current && opacity > 0
 
+          // Get lat/lon from the position on the path, for the light there
+          const posLen = position.length()
+          const lat = Math.asin(position.y / posLen) * 180 / Math.PI
+          const lon = Math.atan2(position.z, -position.x) * 180 / Math.PI - 180
+          const { departureTime: depTime, flightDurationMs: durMs } = flightDataRef.current ?? {}
+          const sunAngle = depTime ? getSunAngle(lat, lon, new Date(depTime.getTime() + animationProgressRef.current * durMs)) : 0
+          planeNight = skyDarkness(sunAngle)
+
           // Nav lights — visible only in color mode during astronomical twilight/darkness
           const portLight = navLightsRef.current.port
           const starLight = navLightsRef.current.starboard
           if (portLight && starLight) {
             const showNav = showPlaneIconRef.current && !isBWModeRef.current && opacity > 0
             if (showNav && flightDataRef.current) {
-              // Get lat/lon from plane 3D position
-              const posLen = position.length()
-              const lat = Math.asin(position.y / posLen) * 180 / Math.PI
-              const lon = Math.atan2(position.z, -position.x) * 180 / Math.PI - 180
-              const { departureTime: depTime, flightDurationMs: durMs } = flightDataRef.current
-              const flightTime = new Date(depTime.getTime() + animationProgressRef.current * durMs)
-              const sunAngle = getSunAngle(lat, lon, flightTime)
-
               // Fade in during astronomical twilight (102-108°), full in darkness (>108°)
               const twilightFactor = Math.max(0, Math.min(1, (sunAngle - 102) / 6))
 
@@ -1482,6 +1484,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           }
         }
       }
+
+      // The sky darkens while the plane is in the night (not in Paper Mode). It follows a little
+      // behind, so that it never jumps when playback starts or the slider is moved
+      flightNight += (planeNight - flightNight) * (1 - Math.exp(-elapsed / 500))
+      if (Math.abs(planeNight - flightNight) < 0.002) flightNight = planeNight
+      scene.background.copy(skyColorRef.current).lerp(nightColor, Math.max(opening.darkness, flightNight) * air.material.uniforms.uOpacity.value)
 
       // Keep location dot constant size, accounting for viewport width
       const currentDistance = camera.position.length()

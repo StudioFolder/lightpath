@@ -47,3 +47,9 @@ export function paperColour(sunAngle) {
   const value = sunAngle < 85 ? 1 : sunAngle < 100 ? 1 - (sunAngle - 85) / 15 : 0
   return { r: value, g: value, b: value }
 }
+
+/** How dark the sky is, from 0 by day to 1 at night: from just before sunset to the end of twilight. */
+export function skyDarkness(sunAngle) {
+  const t = Math.min(1, Math.max(0, (sunAngle - 86) / 22))
+  return t * t * t * (t * (6 * t - 15) + 10)
+}

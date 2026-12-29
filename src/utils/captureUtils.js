@@ -249,6 +249,9 @@ export async function captureFlightImage(renderer, scene, progressTubeMesh, tran
     }
   })
 
+  // The sky may be dark for the moment on show. The next frame sets it again
+  if (scene.userData.skyColor) scene.background.copy(scene.userData.skyColor)
+
   renderer.render(scene, captureCamera)
 
   // Restore depth test on airport labels

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 // The moon in the opening flights: where it really is, with the mountains and seas it really has
 // (NASA's maps, see scripts/build-moon.py), lit by the real sun, so its phase and the shadows in its
 // craters come out by themselves. It is drawn seven times larger than life, or it would be a dot.
-// Near the edge of the globe it is seen through the air, which turns it orange and flattens it.
+// Near the edge of the globe it is seen through the air, which turns it orange and flattens it a little.
 // Its light falls on the night: on the sea here, on the land in relief.js.
 
 const SIZE = 1.85 * Math.PI / 180       // half its width in the sky; the real one is 0.26°
@@ -62,7 +62,7 @@ const DISC_FRAGMENT = `
 
     // The air bends the light more the lower it passes: what is seen there is really further down
     float air = exp(-max(height, 0.0) / 0.018) * (1.0 - uPaper);
-    vec3 seen = normalize(d - normalize(closest) * air * ${(SIZE * 0.75).toFixed(5)});
+    vec3 seen = normalize(d - normalize(closest) * air * ${(SIZE * 0.2).toFixed(5)});
     vec2 at = vec2(dot(seen, vRight), dot(seen, vUp)) / ${SIZE.toFixed(5)};
     float r = length(at), soft = max(fwidth(r), 0.001);
 

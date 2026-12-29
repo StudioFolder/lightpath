@@ -48,9 +48,9 @@ FLIGHTS.forEach((flight, index) => {
     const clock = createSkyClock(), sunMoves = []      // degrees between two frames
     let sunBefore = null
 
-    for (let i = 0; i < (script.length + 1) * FPS; i++) {
+    for (let i = 0; i < (script.length + 1) / 0.85 * FPS; i++) {
       if (FPS === 60) {
-        const { latitude, longitude } = clock.at(opening.departure, opening.time, opening.departure, 1000 / FPS, 7000)
+        const { latitude, longitude } = clock.at(opening.departure, opening.time, opening.departure, 1000 / FPS, opening.turnMs)
         const sun = latLonToVector3(latitude, longitude, 1)
         if (sunBefore) sunMoves.push(sunBefore.angleTo(sun) * 180 / Math.PI)
         sunBefore = sun

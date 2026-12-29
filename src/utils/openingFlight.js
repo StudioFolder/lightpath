@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { latLonToVector3, distanceKm, estimateFlightHours } from './geoUtils.js'
 import { getSunAngle, isPointInDaylight } from './solarUtils.js'
-import { lightColour, paperColour } from './lightColours.js'
+import { lightColour, paperColour, skyDarkness } from './lightColours.js'
 import { createTextSprite, createTransitionLabelTexture } from './sceneUtils.js'
 
 // The flights that play when the site opens, before anything is searched: one after the other,
@@ -44,8 +44,10 @@ export const FLIGHTS = [
 
 // ---------- the script, in seconds ----------
 
+const PACE = 0.9                 // of everything below: under 1 it all goes slower
 const KM_PER_SECOND = 300        // the same for every flight, so long ones take longer
 const TAKE_OFF = 4.4
+const TURN = 7                   // from one flight to the next
 const SPEED_UP = 5, SLOW_DOWN = 7      // the first and last seconds in the air
 const DRAW = [0.2, 2.6]          // the route draws itself on the whole globe
 const CLOSE_IN = [0.4, 8.6]      // down to the plane at the departure
@@ -58,8 +60,8 @@ function writeScript(km, side, isAuroraInView) {
     pullOut: [landing - 8, landing + 2.5],        // back out, to see the whole route in its colours
     still: landing + 5.5,                         // the moment shown when motion is switched off
     getNext: landing + 3.5,                       // while nothing moves, the next flight is prepared
-    turn: [landing + 7, landing + 14],            // the colours fade, and the globe and the sun turn to the next flight
-    length: landing + 14,
+    turn: [landing + 7, landing + 7 + TURN],            // the colours fade, and the globe and the sun turn to the next flight
+    length: landing + 7 + TURN,
 
     // Where the camera stands around the plane: degrees to one side of straight behind it, degrees
     // above it, and distance. Once behind the plane it stays on that side, and only drifts.
@@ -418,6 +420,8 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
     get isMoving() { return !opening.isOver && (!isStill || strength !== to) },
     /** When the flight on show leaves (ms). It changes as the globe starts turning to the next one. */
     get departure() { return (isTurning() ? next : flight).route.leaves },
+    /** How long the globe takes to turn to the next flight (ms). */
+    turnMs: TURN / PACE * 1000,
     /** The moment to light the globe for (ms). */
     get time() { return isTurning() ? next.route.leaves : flight.route.leaves + travelled(seconds, flight.route.script.flying) * flight.route.lasts },
     get caption() {
@@ -451,7 +455,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       strength = from + (to - from) * ease(sinceChange / changeMs)
       if (opening.isOver) { group.visible = false; return }
 
-      if (!isStill && !isWaiting) seconds += Math.min(ms, 50) / 1000      // after a hiccup, carry on instead of jumping
+      if (!isStill && !isWaiting) seconds += Math.min(ms, 50) / 1000 * PACE      // after a hiccup, carry on instead of jumping
       if (!isStill && seconds >= flight.route.script.getNext && !next) {
         previous?.dispose()
         previous = null
@@ -517,7 +521,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       plane.visible = planeShown > 0
 
       const sunAngle = route.sunAngleAt(u)
-      darkness = close * ease((sunAngle - 86) / 22)      // from just before sunset to the end of twilight
+      darkness = close * skyDarkness(sunAngle)
       const dark = clamp01((sunAngle - 100) / 7), beat = (performance.now() % 2000) / 2000
       const flash = Math.max(beat < 0.08 ? Math.sin(beat / 0.08 * Math.PI) : 0, beat >= 0.12 && beat < 0.2 ? Math.sin((beat - 0.12) / 0.08 * Math.PI) : 0)
       lights.forEach((light, i) => {
