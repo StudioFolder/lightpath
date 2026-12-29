@@ -28,9 +28,24 @@ const rings = [15, 74, 166, 258, 349].flatMap(doy => A.fluxFields(doy, false).ma
   for (let i = 0; i < 48; i++) { let peak = 0, j = 0; for (let m = 0; m < 46; m++) peak = Math.max(peak, F[m * 48 + i])
     while (F[j * 48 + i] < peak / 2) { worst = Math.max(worst, F[j * 48 + i] - F[(j + 1) * 48 + i]); j++ } } return worst }))
 check('strength never rises again outside the oval', Math.max(...rings), 0.001, 'erg cm⁻² s⁻¹')
-// Oslo–Tromsø flies straight towards the oval: the aurora ahead must climb steadily, from low on the horizon
-const climb = A.computeFlight({ from: [60.2, 11.1], to: [69.68, 18.92], depMs: Date.UTC(2027, 0, 15, 18), kp: null }).samples.map(s => s.poleAngle)
+// Oslo–Tromsø flies straight towards the oval: once there is a chance of it, the aurora ahead must climb steadily
+const climb = A.computeFlight({ from: [60.2, 11.1], to: [69.68, 18.92], depMs: Date.UTC(2027, 0, 15, 18), kp: null }).samples.filter(s => s.pole >= 0.05).map(s => s.poleAngle)
 expect(`aurora climbs as the flight nears it (${climb[0].toFixed(0)}° to ${climb.at(-1).toFixed(0)}°)`, climb.every((v, i) => i === 0 || v >= climb[i - 1] - 0.01) && climb[0] > 3 && climb.at(-1) < 45)
+// Who can see it, from one place through a night of January: the best moment at one level of activity, and the share of nights
+const D = Math.PI / 180
+const seenAt = ([lat, lon], kp) => {
+  const noon = Date.UTC(2027, 0, 15, 12) - lon / 15 * 3600e3, times = Array.from({ length: 97 }, (_, i) => noon + i * 900e3)
+  const place = [Math.cos(lat * D) * Math.cos(lon * D), Math.cos(lat * D) * Math.sin(lon * D), Math.sin(lat * D)]
+  return Math.max(...A.seeAlong(times.map(() => place), times, () => kp).map(s => s.any))
+}
+const nights = place => A.kpWeights(Date.UTC(2027, 0, 15), null).reduce((sum, w, kp) => sum + w * seenAt(place, kp), 0)
+// The Finnish Meteorological Institute counts aurora on 75% of dark, clear nights at Kilpisjärvi, about 50% at Sodankylä,
+// 25% around Oulu and one night a month in Helsinki
+const [kilpisjarvi, sodankyla, oulu, helsinki] = [[69.05, 20.79], [67.37, 26.63], [65.01, 25.47], [60.17, 24.94]].map(nights)
+expect(`nights with aurora fall off south of the oval as in Finland (${[kilpisjarvi, sodankyla, oulu, helsinki].map(v => (v * 100).toFixed(0)).join(', ')}%)`,
+  kilpisjarvi > 0.45 && Math.abs(sodankyla - 0.5) < 0.15 && Math.abs(oulu - 0.25) < 0.15 && helsinki < 0.08)
+const EDINBURGH = [55.95, -3.19]
+expect('a storm shows far south of the oval, an ordinary night does not (Edinburgh at Kp 7 and Kp 3)', seenAt(EDINBURGH, 7) > 0.75 && seenAt(EDINBURGH, 3) < 0.02)
 expect('no aurora on a tropical flight (MAD–GRU)', fly([40.47, -3.56], [-23.43, -46.47], '2027-01-15T23:00Z') < 0.001)
 expect('no aurora in daylight (OSL–TOS at noon in June)', fly([60.2, 11.1], [69.68, 18.92], '2027-06-15T11:00Z') === 0)
 console.log(failed ? `${failed} failed` : 'All passed'); process.exit(failed ? 1 : 0)
