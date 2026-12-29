@@ -7,6 +7,6 @@ Standalone study for the aurora layer, on Lightpath's own globe and camera. The 
 
 `public/aurora-tables.json` is made by `scripts/build-aurora-tables.py`.
 
-## Before merging
+## Still to do
 
-- Still to add: moonlight.
+- Moonlight. The first part has been live since v1.0.8.
