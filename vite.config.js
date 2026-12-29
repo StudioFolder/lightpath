@@ -2,7 +2,7 @@ import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // Resolved at runtime so Vite doesn't inline the handlers into the config bundle.
-const API_HANDLERS = ['flight-lookup', 'aurora'].map((name) => [name, new URL(`./api/${name}.js`, import.meta.url).href])
+const API_HANDLERS = ['flight-lookup', 'route-flights', 'aurora'].map((name) => [name, new URL(`./api/${name}.js`, import.meta.url).href])
 
 export default defineConfig(({ mode }) => {
   // Expose .env* values to the API handler, which reads process.env like it does on Vercel.

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { buildRoutePath, parseUrlDeparture } from '../src/utils/flightUrl.js'
 import { createTimeToPath, interpolateTimestamp } from '../src/utils/routeInterpolation.js'
 import { computeMoonSummary } from '../src/utils/solarUtils.js'
+import { distanceKm, estimateFlightHours } from '../src/utils/geoUtils.js'
 import { trackToPath } from '../api/_track.js'
 
 const MIN = 60_000
@@ -179,12 +180,21 @@ check('two events at the same moment don\'t break the clock', () => {
   assert.ok(f(0.51) >= 0.5)
 })
 
+console.log('Estimated time')
+check('short flights count the climb, long ones cruise faster', () => {
+  const minutes = (from, to) => Math.round(estimateFlightHours(distanceKm(from, to)) * 60)
+  const AMS = { lat: 52.3086, lon: 4.7639 }, LHR = { lat: 51.4706, lon: -0.4619 }
+  const CDG = { lat: 49.0128, lon: 2.55 }, SFO = { lat: 37.619, lon: -122.375 }
+  assert.equal(minutes(AMS, LHR), 51)
+  assert.ok(Math.abs(minutes(CDG, SFO) - 657) <= 2, `CDG–SFO: ${minutes(CDG, SFO)} min`)
+})
+
 console.log('Moon stat')
-// Great-circle flight at the app's 750 km/h
+// Great-circle flight with the app's estimated time
 const flyDirect = (from, to, departureUtc, count = 500) => {
   const r = Math.PI / 180
   const start = Date.parse(departureUtc)
-  const distance = km(from, to), angle = distance / 6371, dur = distance / 750 * 60 * MIN
+  const distance = km(from, to), angle = distance / 6371, dur = estimateFlightHours(distance) * 60 * MIN
   const xyz = p => [Math.cos(p.lat * r) * Math.cos(p.lon * r), Math.cos(p.lat * r) * Math.sin(p.lon * r), Math.sin(p.lat * r)]
   const a = xyz(from), b = xyz(to)
   const pts = Array.from({ length: count }, (_, i) => {

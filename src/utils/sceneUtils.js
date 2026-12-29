@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { latLonToVector3 } from './geoUtils.js'
 
 /**
  * Create a canvas texture for an airport label (departure or arrival).
@@ -18,6 +19,11 @@ export function createAirportLabelTexture(code, iconSrc, isBW = false) {
 
     const icon = new Image()
     icon.onload = () => {
+      // Three letters fit; a city's name may need a wider label
+      const font = 'bold 112px system-ui, -apple-system, sans-serif'
+      context.font = font
+      canvas.width = Math.max(600, Math.round(context.measureText(code).width) + 300)
+
       // Draw rounded rectangle background
       const radius = 128
       context.fillStyle = isBW ? '#f0f0f0' : '#0c0c0c'
@@ -35,7 +41,7 @@ export function createAirportLabelTexture(code, iconSrc, isBW = false) {
       context.fill()
 
       // Layout: icon + gap + text, centered
-      context.font = 'bold 112px system-ui, -apple-system, sans-serif'
+      context.font = font
       const textWidth = context.measureText(code).width
       const iconSize = 96
       const gap = 56
@@ -103,4 +109,33 @@ export function createTransitionLabelTexture(timeText, transitionType, isBW) {
     }
     icon.src = iconSrc
   })
+}
+
+/** A label with an icon and a few letters, always facing the camera. */
+export async function createTextSprite(text, iconSrc, isBW = false) {
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map: await createAirportLabelTexture(text, iconSrc, isBW) }))
+}
+
+/**
+ * The label of an airport on the globe, a little north or south of its dot.
+ *
+ * @param {{ code: string, lat: number, lon: number, type: 'departure' | 'arrival', isSouth: boolean, isBW: boolean, isMobile: boolean, scale: number }} options
+ * @returns {Promise<THREE.Sprite>}
+ */
+export async function createAirportLabel({ code, lat, lon, type, isSouth, isBW, isMobile, scale }) {
+  const label = await createTextSprite(code, `/${type}-icon${isBW ? '-bw' : ''}.svg`, isBW)
+  label.scale.set((isMobile ? 0.22 : 0.20) * scale, (isMobile ? 0.08 : 0.07) * scale, 1)
+
+  const base = latLonToVector3(lat, lon, 2.05)
+  const aside = latLonToVector3(isSouth ? lat - 0.5 : lat + 0.5, lon, 2.05).sub(base).normalize()
+  label.position.copy(base).addScaledVector(aside, (isSouth ? 0.075 : 0.06) * scale)
+  label.userData = { code, lat, lon, type }
+  return label
+}
+
+/** Which side of its dot each label goes on a great circle route: away from the line. */
+export function labelSides(departure, arrival) {
+  const latDiff = arrival.lat - departure.lat
+  const isEastWest = Math.abs(latDiff) < Math.abs(arrival.lon - departure.lon) * 0.3
+  return { isDepartureSouth: isEastWest || latDiff > 0, isArrivalSouth: isEastWest || latDiff < 0 }
 }

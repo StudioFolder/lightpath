@@ -48,6 +48,7 @@ src/
 ├── components/
 │   ├── AirportSearchInput.jsx
 │   ├── FlightInputPanel.jsx
+│   ├── RouteFlights.jsx # Estimated route and real flights between two airports
 │   ├── AnimationControls.jsx
 │   ├── MoonStat.jsx
 │   └── ShareButton.jsx
@@ -55,8 +56,16 @@ src/
 │   └── fr24.js          # FlightRadar24 API client
 └── utils/
     ├── geoUtils.js      # Coordinate conversion + flight scaling
+    ├── airportSearch.js # Airport search, local city names included
     ├── solarUtils.js    # Solar position + moon visibility calculations
-    ├── sceneUtils.js    # Label texture generation
+    ├── openingFlight.js # The flights that play when the site opens
+    ├── routePreview.js  # Estimated route on the globe before Start
+    ├── cameraView.js    # Draws with the opening flights' own camera
+    ├── skyClock.js      # The moment the globe is lit for
+    ├── lightColours.js  # Colours of a path, by the light
+    ├── air.js           # Glow of the air around the globe
+    ├── relief.js        # Mountains with shadows, seen from close by
+    ├── sceneUtils.js    # Labels on the globe
     ├── animationUtils.js # Fade animations
     ├── sceneWatcher.js  # Skips drawing while nothing moves
     ├── routeInterpolation.js # Real flight paths and timing
@@ -67,15 +76,21 @@ src/
 
 scripts/
 ├── build-airports.js    # OurAirports CSV → airports.json
+├── build-city-names.js  # GeoNames + OurAirports → city-names.json
 └── build-airlines.js    # iata-utils CSV → airlines.json
 
 api/
 ├── flight-lookup.js     # FlightRadar24 proxy (Vercel function)
+├── route-flights.js     # Flights between two airports (Vercel function)
+├── _fr24.js             # Shared by the two: limits, saved answers, calls
 └── _track.js            # Recorded track → smooth, timed path
 
 tests/
 ├── flight-timing-test.mjs # Links, flight timing, moon visibility
-└── flight-lookup-test.mjs # Flight lookup, cache, credit limit
+├── flight-lookup-test.mjs # Flight lookup, cache, credit limit
+├── route-flights-test.mjs # List of a route's flights, how long it is saved
+├── airport-search-test.mjs # Local names, accents, order of results
+└── opening-flight-test.mjs # Smooth camera, plane in sight, right times
 
 public/
 ├── airports.json        # Pre-built airport database (~8,400 airports)

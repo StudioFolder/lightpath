@@ -1,5 +1,6 @@
 ## Layers
 - Airports: [OurAirports](https://github.com/davidmegginson/ourairports-data)
+- City names: [GeoNames](https://www.geonames.org/) (CC BY 4.0)
 - Timezones: [tz-lookup](https://github.com/darkskyapp/tz-lookup-oss)
 - Coastline: [GSHHG/NOAA](https://www.ngdc.noaa.gov/mgg/shorelines/shorelines.html)
 - Topography: [NASA](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/topography-bathymetry-maps/)
