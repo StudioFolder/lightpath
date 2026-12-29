@@ -3,12 +3,12 @@ import { ICE_COVER } from './ice.js'
 
 // The moon in the opening flights: where it really is, with the mountains and seas it really has
 // (NASA's maps, see scripts/build-moon.py), lit by the real sun, so its phase and the shadows in its
-// craters come out by themselves. It is drawn seven times larger than life, or it would be a dot.
+// craters come out by themselves. It is drawn five times larger than life, or it would be a dot.
 // Near the edge of the globe it is seen through the air, which turns it orange and flattens it a little.
 // Its light is a reflection on the sea, here, and shows on the slopes of mountains, in relief.js. It
 // doesn't change the colours of the night.
 
-const SIZE = 1.85 * Math.PI / 180       // half its width in the sky; the real one is 0.26°
+const SIZE = 1.3 * Math.PI / 180        // half its width in the sky; the real one is 0.26°
 const HALO = 4                          // how far the glow around it goes, in the same measure
 
 // ---------- where it is ----------
