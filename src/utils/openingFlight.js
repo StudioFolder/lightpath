@@ -1,13 +1,16 @@
 import * as THREE from 'three'
 import { latLonToVector3, distanceKm, estimateFlightHours } from './geoUtils.js'
-import { getSunAngle, isPointInDaylight } from './solarUtils.js'
+import { getSunAngle, computeMoonSummary } from './solarUtils.js'
 import { lightColour, paperColour, skyDarkness } from './lightColours.js'
-import { createTextSprite, createTransitionLabelTexture } from './sceneUtils.js'
+import { createEndLabels, createTimeLabel } from './sceneUtils.js'
+import { createAuroraWings } from './auroraWings.js'
+import { createMoonPath } from './moonPath.js'
+import { samplePath } from './routeInterpolation.js'
 
 // The flights that play when the site opens, before anything is searched: one after the other,
 // in a different order each time. The globe is seen whole, the camera goes down to the plane,
-// follows it through the light, and comes back out to show the route in its colours; then the
-// globe turns to the next flight.
+// follows it through the light, and comes back out to show the route in its colours, with when the
+// moon and the aurora could be seen on the way; then the globe turns to the next flight.
 //
 // Everything here follows from one number, the seconds since a flight began, so the camera has no
 // momentum of its own to stutter or overshoot. The camera itself is not moved: update() works out
@@ -16,20 +19,20 @@ import { createTextSprite, createTransitionLabelTexture } from './sceneUtils.js'
 // Real nonstop routes, each on a day and at an hour that give it a sunset, a night and a sunrise, a
 // low sun over the land (a high one makes the mountains look flat), and most of them a moonrise that
 // the camera sees. After adding one, run tests/opening-flight-test.mjs.
-const LONDON = { city: 'London', lat: 51.4706, lon: -0.4619 }
-const TOKYO = { city: 'Tokyo', lat: 35.5523, lon: 139.78 }
-const VANCOUVER = { city: 'Vancouver', lat: 49.1939, lon: -123.184 }
-const FRANKFURT = { city: 'Frankfurt', lat: 50.0333, lon: 8.5706 }
-const NEW_YORK = { city: 'New York', lat: 40.6394, lon: -73.7793 }
-const PARIS = { city: 'Paris', lat: 49.0128, lon: 2.55 }
-const DUBAI = { city: 'Dubai', lat: 25.2528, lon: 55.3644 }
-const LOS_ANGELES = { city: 'Los Angeles', lat: 33.9425, lon: -118.408 }
-const JOHANNESBURG = { city: 'Johannesburg', lat: -26.1392, lon: 28.246 }
-const SYDNEY = { city: 'Sydney', lat: -33.9461, lon: 151.177 }
-const SANTIAGO = { city: 'Santiago', lat: -33.393, lon: -70.7858 }
-const SAO_PAULO = { city: 'São Paulo', lat: -23.4356, lon: -46.4731 }
-const SINGAPORE = { city: 'Singapore', lat: 1.3502, lon: 103.994 }
-const AUCKLAND = { city: 'Auckland', lat: -37.0081, lon: 174.792 }
+const LONDON = { city: 'London', code: 'LHR', lat: 51.4706, lon: -0.4619 }
+const TOKYO = { city: 'Tokyo', code: 'HND', lat: 35.5523, lon: 139.78 }
+const VANCOUVER = { city: 'Vancouver', code: 'YVR', lat: 49.1939, lon: -123.184 }
+const FRANKFURT = { city: 'Frankfurt', code: 'FRA', lat: 50.0333, lon: 8.5706 }
+const NEW_YORK = { city: 'New York', code: 'JFK', lat: 40.6394, lon: -73.7793 }
+const PARIS = { city: 'Paris', code: 'CDG', lat: 49.0128, lon: 2.55 }
+const DUBAI = { city: 'Dubai', code: 'DXB', lat: 25.2528, lon: 55.3644 }
+const LOS_ANGELES = { city: 'Los Angeles', code: 'LAX', lat: 33.9425, lon: -118.408 }
+const JOHANNESBURG = { city: 'Johannesburg', code: 'JNB', lat: -26.1392, lon: 28.246 }
+const SYDNEY = { city: 'Sydney', code: 'SYD', lat: -33.9461, lon: 151.177 }
+const SANTIAGO = { city: 'Santiago', code: 'SCL', lat: -33.393, lon: -70.7858 }
+const SAO_PAULO = { city: 'São Paulo', code: 'GRU', lat: -23.4356, lon: -46.4731 }
+const SINGAPORE = { city: 'Singapore', code: 'SIN', lat: 1.3502, lon: 103.994 }
+const AUCKLAND = { city: 'Auckland', code: 'AKL', lat: -37.0081, lon: 174.792 }
 
 export const FLIGHTS = [
   { from: LONDON, to: TOKYO, departure: '2027-01-15T11:00:00Z' },             // under the aurora
@@ -58,10 +61,11 @@ function writeScript(km, side, isAuroraInView) {
   return {
     flying: [TAKE_OFF, landing],
     pullOut: [landing - 8, landing + 2.5],        // back out, to see the whole route in its colours
-    still: landing + 5.5,                         // the moment shown when motion is switched off
-    getNext: landing + 3.5,                       // while nothing moves, the next flight is prepared
-    turn: [landing + 7, landing + 7 + TURN],            // the colours fade, and the globe and the sun turn to the next flight
-    length: landing + 7 + TURN,
+    tell: [landing + 1.5, landing + 5],           // the moon and the aurora are drawn along the route
+    getNext: landing + 5.2,                       // while nothing moves, the next flight is prepared
+    still: landing + 6,                           // the moment shown when motion is switched off
+    turn: [landing + 9.5, landing + 9.5 + TURN],        // the colours fade, and the globe and the sun turn to the next flight
+    length: landing + 9.5 + TURN,
 
     // Where the camera stands around the plane: degrees to one side of straight behind it, degrees
     // above it, and distance. Once behind the plane it stays on that side, and only drifts.
@@ -98,6 +102,9 @@ const inHours = (ms) => { const minutes = Math.round(ms / 60_000); return `${Mat
 
 const RADIUS = 2.01
 const _place = new THREE.Vector3()
+const latLonOf = ({ x, y, z }) => ({ lat: Math.asin(y) * 180 / Math.PI, lon: Math.atan2(z, -x) * 180 / Math.PI - 180 })
+/** Half the width of the whole globe on screen, in pixels, when it is seen from afar. */
+const halfOnScreen = (width, height) => Math.min(0.45 * height, 0.46 * width)
 
 export function layOut({ from, to, departure }) {
   const start = latLonToVector3(from.lat, from.lon, 1), end = latLonToVector3(to.lat, to.lon, 1)
@@ -107,8 +114,7 @@ export function layOut({ from, to, departure }) {
   const pointAt = (u, out) => out.copy(start).multiplyScalar(Math.sin((1 - u) * angle)).addScaledVector(end, Math.sin(u * angle)).normalize()
   const headingAt = (u, out) => out.copy(start).multiplyScalar(-Math.cos((1 - u) * angle)).addScaledVector(end, Math.cos(u * angle)).normalize()
   const lightAt = (u, read) => {
-    const v = pointAt(u, _place)
-    const lat = Math.asin(v.y) * 180 / Math.PI, lon = Math.atan2(v.z, -v.x) * 180 / Math.PI - 180
+    const { lat, lon } = latLonOf(pointAt(u, _place))
     return read(lat, lon, new Date(leaves + u * lasts))
   }
   const sunAngleAt = (u) => lightAt(u, getSunAngle)
@@ -141,23 +147,11 @@ export function layOut({ from, to, departure }) {
   // southern ones the camera stays closer to straight behind, to have it in view as well
   const isAuroraInView = pointAt(darkest, new THREE.Vector3()).y > 0
 
-  let daylight = 0
-  for (let i = 0; i < 2000; i++) if (lightAt((i + 0.5) / 2000, isPointInDaylight)) daylight++
-  daylight *= lasts / 2000
-
-  const wordAt = (u) => {
-    const sun = sunAngleAt(u)
-    if (sun > 108) return 'Night'
-    if (sun > 92) return 'Twilight'
-    if (sun < 87) return 'Daylight'
-    return sunAngleAt(u + 0.002) > sun ? 'Sunset' : 'Sunrise'
-  }
-
   return {
-    from, to, angle, leaves, lasts, pointAt, headingAt, sunAngleAt, wordAt, changes, fromAfar, isLeftToRight: side === 1,
+    from, to, angle, leaves, lasts, pointAt, headingAt, sunAngleAt, changes, fromAfar, side,
     script: writeScript(distanceKm(from, to), side, isAuroraInView),
-    title: `${from.city} to ${to.city}, ${new Date(leaves).toLocaleString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })}`,
-    summary: `${inHours(daylight)} of daylight, ${inHours(lasts - daylight)} of darkness`,
+    title: `${from.city} to ${to.city}`,
+    date: new Date(leaves).toLocaleString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }),
   }
 }
 
@@ -239,7 +233,7 @@ function createLine({ pointAt, headingAt, sunAngleAt }) {
 
 // ---------- one flight in the scene ----------
 
-function createFlight(route, isPaper, loadTexture) {
+function createFlight(route, isPaper, warmUp, seeAurora) {
   const group = new THREE.Group()
   const line = createLine(route)
   group.add(line)
@@ -252,28 +246,65 @@ function createFlight(route, isPaper, loadTexture) {
     return dot
   })
 
-  let labels = [], request = 0
-  const removeLabels = () => labels.forEach(sprite => { sprite.removeFromParent(); sprite.material.map.dispose(); sprite.material.dispose() })
+  let labels = [], times = [], request = 0, isDisposed = false
   const makeLabels = async () => {
-    const current = ++request, end = isPaper ? '-bw.svg' : '.svg'
-    const made = await Promise.all([
-      createTextSprite(route.from.city, `/departure-icon${end}`, isPaper),
-      createTextSprite(route.to.city, `/arrival-icon${end}`, isPaper),
-      ...route.changes.map(async ({ time, type }) => new THREE.Sprite(new THREE.SpriteMaterial({ map: await createTransitionLabelTexture(time, type, isPaper) }))),
-    ])
-    if (current !== request) return
-    removeLabels()
+    const points = Array.from({ length: 101 }, (_, i) => route.pointAt(i / 100, new THREE.Vector3()).multiplyScalar(RADIUS))
+    const made = await createEndLabels(points, route.from.code, route.to.code)
+    if (isDisposed) return made.forEach(label => label.material.dispose())
     labels = made
-    labels.forEach((sprite, i) => {
-      Object.assign(sprite.material, { transparent: true, depthTest: false, opacity: 0 })
+    for (const label of labels) {
+      label.visible = false
+      group.add(label)
+      warmUp(label.material.uniforms.uInk.value)
+      warmUp(label)
+    }
+  }
+  makeLabels()
+
+  const removeTimes = () => times.forEach(sprite => { sprite.removeFromParent(); sprite.material.map.dispose(); sprite.material.dispose() })
+  const makeTimes = async () => {
+    const current = ++request
+    const made = await Promise.all(route.changes.map(({ time, type }) => createTimeLabel(time, type, isPaper)))
+    if (current !== request) return
+    removeTimes()
+    times = made
+    times.forEach((sprite, i) => {
+      Object.assign(sprite.material, { depthTest: false, opacity: 0 })
       sprite.renderOrder = 4
-      sprite.center.set(0.5, i < 2 ? 1.45 : -0.15)      // cities under their dot, times over the line
-      if (i < 2) sprite.position.copy(dots[i].position)
-      else route.pointAt(route.changes[i - 2].u, sprite.position).multiplyScalar(RADIUS)
+      sprite.center.set(0.5, -0.15)      // over the line
+      route.pointAt(route.changes[i].u, sprite.position).multiplyScalar(RADIUS)
       group.add(sprite)
-      loadTexture(sprite.material.map)
+      warmUp(sprite.material.map)
     })
   }
+
+  // When the moon and the aurora could be seen on the way: shown at the end, from afar. The globe is
+  // smaller then than when a flight is searched, so they are drawn larger
+  const half = halfOnScreen(globalThis.innerWidth ?? 1440, globalThis.innerHeight ?? 900)
+  const scale = (6 + half / 120) / (0.0175 * half)
+  const count = 480, moments = Array.from({ length: count }, (_, i) => route.leaves + (i + 0.5) / count * route.lasts)
+  const moonPath = createMoonPath({
+    perPoint: computeMoonSummary(moments.map((ms, i) => ({ ...latLonOf(route.pointAt((i + 0.5) / count, _place)), time: new Date(ms) })), route.leaves, route.lasts)?.perPoint ?? [],      // none when the moon is never up
+    pointAt: u => route.pointAt(u, new THREE.Vector3()).multiplyScalar(RADIUS),
+    headingAt: u => route.headingAt(u, new THREE.Vector3()),
+    scale,
+  })
+  moonPath.show(0, isPaper)
+  group.add(moonPath.group)
+  warmUp(moonPath.group)
+
+  let wings = null
+  const asFlight = { departure: route.from, arrival: route.to, departureTime: new Date(route.leaves), flightDurationMs: route.lasts }
+  seeAurora?.(samplePath(asFlight, null, 1, count)).then(samples => {
+    if (isDisposed) return
+    wings = createAuroraWings({ samples, km: distanceKm(route.from, route.to), scale })
+    wings.setPaper(isPaper)
+    wings.mesh.name = 'opening-aurora-wings'
+    wings.mesh.visible = false
+    wings.mesh.renderOrder = -0.5      // over the oval, under the path
+    group.add(wings.mesh)
+    warmUp(wings.mesh)
+  }, () => {})
 
   const flight = {
     group, route,
@@ -282,11 +313,12 @@ function createFlight(route, isPaper, loadTexture) {
       isPaper = paper
       line.material.uniforms.uPaper.value = paper ? 1 : 0
       dots.forEach(dot => dot.material.color.setHex(paper ? 0x1a1a1a : 0xe0e0e0))
-      makeLabels()
+      makeTimes()
+      wings?.setPaper(paper)
     },
 
     /** @param {number} head - how far the coloured line goes, up to the plane's tail */
-    show({ seconds, u, head, strength, close, pixel, eye, isStill, isNarrow }) {
+    show({ seconds, u, head, strength, close, pixel, eye, isStill, layers }) {
       const [turn] = route.script.turn
       const shown = strength * (isStill ? 1 : 1 - during(seconds, [turn, turn + 2.2]))
       const drawn = isStill ? 1 : during(seconds, DRAW)
@@ -306,26 +338,34 @@ function createFlight(route, isPaper, loadTexture) {
 
       // Names and times belong to the view from afar
       const named = (1 - ease(close * 2.2)) * shown
-      labels.forEach((sprite, i) => {
-        const distance = pixel * eye.distanceTo(sprite.position)
-        if (i < 2) {
-          const { width, height } = sprite.material.map.image, scale = (isNarrow ? 74 : 92) * distance / 600
-          sprite.scale.set(width * scale, height * scale, 1)
-          sprite.center.x = isNarrow ? (i === 0) === route.isLeftToRight ? 0.26 : 0.74 : 0.5      // long names would run off a phone
-          sprite.material.opacity = named * arrived(i)
-        } else {
-          const tall = (isNarrow ? 26 : 30) * distance
-          sprite.scale.set(tall * 3, tall, 1)
-          sprite.material.opacity = named * clamp01((u - route.changes[i - 2].u) / 0.02)
-        }
+      labels.forEach((label, i) => {
+        label.material.opacity = named * arrived(i)
+        label.visible = label.material.opacity > 0
+      })
+      times.forEach((sprite, i) => {
+        const tall = 19 * pixel * eye.distanceTo(sprite.position)      // as on a flight that is searched
+        sprite.scale.set(tall * 3, tall, 1)
+        sprite.material.opacity = named * clamp01((u - route.changes[i].u) / 0.02)
         sprite.visible = sprite.material.opacity > 0
       })
+
+      const told = isStill ? 1 : during(seconds, route.script.tell)
+      moonPath.show(told, isPaper, shown * layers.moon)
+      if (wings) {
+        wings.setProgress(told)
+        wings.setOpacity(shown * layers.aurora)
+        wings.mesh.visible = told > 0 && shown * layers.aurora > 0
+      }
     },
 
     dispose() {
+      isDisposed = true
       request++
       group.removeFromParent()
-      removeLabels()
+      removeTimes()
+      labels.forEach(label => label.material.dispose())
+      moonPath.dispose()
+      wings?.dispose()
       for (const mesh of [line, ...dots]) { mesh.geometry.dispose(); mesh.material.dispose() }
     },
   }
@@ -357,11 +397,12 @@ export function createDeck(count, random = Math.random) {
  * @param {THREE.Texture} planeTexture
  * @param {THREE.Texture} planePaperTexture
  * @param {THREE.Texture} glowTexture - for the lights on the wings
- * @param {(texture: THREE.Texture) => void} [loadTexture] - sends one to the graphics card before it is needed
+ * @param {(thing: THREE.Texture | THREE.Object3D) => void} [warmUp] - sends a texture, or what draws an object, to the graphics card before it is needed
+ * @param {(path: { points: number[][], times: number[] }) => Promise<Array>} [seeAurora] - see auroraAlong.js
  * @param {boolean} isStill - no motion: a finished flight, seen whole
  * @param {() => number} [draw] - picks the next of FLIGHTS
  */
-export function createOpeningFlight({ planeTexture, planePaperTexture, glowTexture, loadTexture = () => {}, isStill = false, draw = createDeck(FLIGHTS.length) }) {
+export function createOpeningFlight({ planeTexture, planePaperTexture, glowTexture, warmUp = () => {}, seeAurora, isStill = false, draw = createDeck(FLIGHTS.length) }) {
   const group = new THREE.Group()
   group.name = 'opening-flight'
   group.visible = false
@@ -379,7 +420,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
   })
 
   let isPaper = false
-  const getFlight = () => createFlight(layOut(FLIGHTS[draw()]), isPaper, loadTexture)
+  const getFlight = () => createFlight(layOut(FLIGHTS[draw()]), isPaper, warmUp, seeAurora)
   let flight = getFlight(), next = null, previous = null
   group.add(flight.group)
   const goOn = () => {
@@ -425,11 +466,8 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
     /** The moment to light the globe for (ms). */
     get time() { return isTurning() ? next.route.leaves : flight.route.leaves + travelled(seconds, flight.route.script.flying) * flight.route.lasts },
     get caption() {
-      const { title, summary, lasts, wordAt, script } = flight.route
-      if (isTurning() && seconds > script.turn[0] + 2.2) return { title: next.route.title, line: next.route.wordAt(0) }
-      const u = travelled(seconds, script.flying)
-      if (u >= 0.999) return { title, line: summary }
-      return { title, line: u < 0.004 ? wordAt(0) : `${wordAt(u)}, ${inHours(u * lasts)} after take-off` }
+      const { title, date } = (isTurning() && seconds > flight.route.script.turn[0] + 2.2 ? next : flight).route
+      return { title, line: date }
     },
 
     begin(ms = 0) {
@@ -449,8 +487,9 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
      * @param {number} ms - since the last update
      * @param {boolean} isWaiting - holds the flight at its start, while the rest of the globe loads
      * @param {{ width: number, height: number, panelBottom: number }} screen - in pixels
+     * @param {{ moon: number, aurora: number }} [layers] - 0 when switched off, 1 when on
      */
-    update(ms, isWaiting, { width, height, panelBottom }) {
+    update(ms, isWaiting, { width, height, panelBottom }, layers = { moon: 1, aurora: 1 }) {
       sinceChange += ms
       strength = from + (to - from) * ease(sinceChange / changeMs)
       if (opening.isOver) { group.visible = false; return }
@@ -472,7 +511,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       const isNarrow = width < height
 
       // From afar: the whole globe in the middle of the screen
-      const size = Math.min(0.45 * height, 0.46 * width)      // half the globe's width on screen
+      const size = halfOnScreen(width, height)
       const farFov = 34, farHalf = Math.tan(farFov / 2 * Math.PI / 180)
       const away = 2 / Math.sin(Math.atan(size / (height / 2) * farHalf))
       afar.copy(route.fromAfar)
@@ -532,7 +571,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       })
 
       const head = u > 0 ? Math.min(1, u + planeSize * 0.3 / (RADIUS * route.angle)) : 0
-      flight.show({ seconds, u, head, strength, close, pixel, eye: pose.position, isStill, isNarrow })
+      flight.show({ seconds, u, head, strength, close, pixel, eye: pose.position, isStill, layers })
     },
 
     setPaper(paper) {

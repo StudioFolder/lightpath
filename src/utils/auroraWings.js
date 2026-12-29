@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { AURORA_GLSL, auroraBlending } from './auroraOval'
+import { AURORA_GLSL, auroraBlending } from './auroraOval.js'
 
 // Where to look for the aurora along the flight: one stroke about every 35 km on each side of the path.
 // It points to the aurora; its length and brightness are the chance of seeing it, and its tilt is how high above

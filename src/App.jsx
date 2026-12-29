@@ -15,15 +15,16 @@ import { latLonToVector3, getFlightScale, getViewportScale, estimateFlightHours 
 import { lightColour, paperColour, skyDarkness } from './utils/lightColours'
 import { indexAirports, searchAirports as searchAirportIndex } from './utils/airportSearch'
 import { getSubsolarPoint, getSunAngle, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
-import { createAirportLabel, createAirportLabelTexture, createTransitionLabelTexture, labelSides } from './utils/sceneUtils'
+import { createEndLabels, createTimeLabel, createTransitionLabelTexture, setLabelsPaper } from './utils/sceneUtils'
 import { animateValue, animateOver } from './utils/animationUtils'
 import { createSceneWatcher } from './utils/sceneWatcher'
-import { medianKp, seeAlong } from './utils/auroraUtils'
+import { medianKp } from './utils/auroraUtils'
 import { createAuroraOval } from './utils/auroraOval'
 import { createAuroraWings } from './utils/auroraWings'
 import { createAir } from './utils/air'
 import { addRelief } from './utils/relief'
 import { createMoon } from './utils/moon'
+import { createMoonPath } from './utils/moonPath'
 import { createIce } from './utils/ice'
 import { createOpeningFlight } from './utils/openingFlight'
 import { createRoutePreview } from './utils/routePreview'
@@ -31,6 +32,7 @@ import { createCameraView } from './utils/cameraView'
 import { createSkyClock } from './utils/skyClock'
 import { lookupFlight } from './services/fr24'
 import { loadAuroraTables, loadAuroraActivity, typicalAurora, kpAt } from './services/aurora'
+import { seeAuroraAlong } from './services/auroraAlong'
 import { interpolateTimestamp, createTimeToPath, samplePath, RouteCurve } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
@@ -163,10 +165,9 @@ function App() {
   const auroraOvalRef = useRef(null)
   const auroraWingsRef = useRef(null)
   const auroraShownRef = useRef(1)  // the layer's own opacity, 0 when it is switched off
+  const moonShownRef = useRef(1)
   const auroraActivityRef = useRef({ previous: null, current: null, mix: 1 })  // see loadAuroraActivity; mix eases from one to the other
   const transitionLabelsRef = useRef([])
-  const departureLabelRef = useRef(null)
-  const arrivalLabelRef = useRef(null)
   const planeIconRef = useRef(null)
   const navLightsRef = useRef({ port: null, starboard: null })
   const twilightSphereRef = useRef(null)
@@ -226,17 +227,24 @@ function App() {
   const previewTimeRef = useRef(null)      // take-off of the route being looked at (ms)
   const cameraMoveRef = useRef(null)       // the camera move under way, with cancel()
   const panelBottomRef = useRef(0)  // how far down the search panel reaches; the opening flights stay clear of it
-  const auroraFadeRef = useRef({ opacity: 0, share: 1 })
+  const auroraFadeRef = useRef({ opacity: 0, share: 1 })  // share: of the oval alone, 0 while a flight is seen from above
+  const isSearchingRef = useRef(false)
+
+  const setAuroraPart = (part, opacity) => {
+    if (!part) return
+    part.setOpacity(opacity)
+    part.mesh.visible = opacity > 0
+  }
+  const setOvalShare = (share) => {
+    auroraFadeRef.current.share = share
+    setAuroraPart(auroraOvalRef.current, auroraFadeRef.current.opacity * auroraShownRef.current * share)
+  }
 
   // Every fade of the aurora goes through here, so none can bring it back while its layer is off
-  const setAuroraOpacity = (opacity = auroraFadeRef.current.opacity) => {
+  const setAuroraOpacity = (opacity) => {
     auroraFadeRef.current.opacity = opacity
-    const shown = auroraShownRef.current
-    for (const part of [auroraOvalRef.current, auroraWingsRef.current]) {
-      if (!part) continue
-      part.setOpacity(opacity * shown * auroraFadeRef.current.share)
-      part.mesh.visible = shown > 0
-    }
+    setAuroraPart(auroraWingsRef.current, opacity * auroraShownRef.current)
+    setOvalShare(auroraFadeRef.current.share)
   }
 
   // Inverse of latLonToVector3: convert a point on the sphere back to lat/lon
@@ -976,6 +984,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         scene.add(auroraOval.mesh)
         auroraOvalRef.current = auroraOval
         auroraOval.setOpacity(0)
+        renderer.compile(auroraOval.mesh, camera, scene)      // now, not when the camera goes down to the plane
         animateValue(0, 1, value => setAuroraOpacity(value))
         openingWaitsForRef.current.delete('aurora')
       })
@@ -1065,6 +1074,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     }
 
     const skyClock = createSkyClock()
+    let ovalAlone = 1      // the aurora's oval on the globe when no opening flight plays, 0 to 1
 
     // Lights the globe for the moment on show. seasonTime sets the time of year of the aurora and of the sea ice
     function updateSun(source, time, seasonTime, elapsed, moveMs) {
@@ -1091,11 +1101,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       air.material.uniforms.uSun.value.copy(sunDirection)
       reliefUniforms.uReliefSun.value.copy(sunDirection)
 
-      const share = sky.aurora * (1 - 0.45 * opening.closeness)  // from close by the aurora would fill the picture
-      if (auroraFadeRef.current.share !== share) {
-        auroraFadeRef.current.share = share
-        setAuroraOpacity()
-      }
+      // The oval is part of the sky, and goes when a flight is seen from above: there the strokes along
+      // the path tell of the aurora. Beside the plane it is dimmed, or it would fill the picture
+      const wanted = isSearchingRef.current ? 0 : 1
+      ovalAlone += (wanted - ovalAlone) * (1 - Math.exp(-elapsed / 250))
+      if (Math.abs(wanted - ovalAlone) < 0.004) ovalAlone = wanted
+      const share = sky.aurora * (ovalAlone * (1 - opening.strength) + opening.closeness * (1 - 0.45 * opening.closeness))
+      if (auroraFadeRef.current.share !== share) setOvalShare(share)
       updateAurora(new Date(sky.ms), sunDirection, new Date(sky.season))
 
       ice.update(sky.season, elapsed)
@@ -1108,7 +1120,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       planeTexture,
       planePaperTexture: planeBWTexture,
       glowTexture: navGlowTexture,
-      loadTexture: (texture) => renderer.initTexture(texture),
+      warmUp: (thing) => thing.isTexture ? renderer.initTexture(thing) : renderer.compile(thing, camera, scene),
+      seeAurora: seeAuroraAlong,
       isStill: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     })
     scene.add(opening.group)
@@ -1214,7 +1227,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         const { width, height } = renderer.getSize(_screen)
         const bottom = panelBottomRef.current
         panelBottom = panelBottom === null ? bottom : panelBottom + (bottom - panelBottom) * (1 - Math.exp(-elapsed / 350))
-        opening.update(elapsed, !isReady, { width, height, panelBottom })
+        opening.update(elapsed, !isReady, { width, height, panelBottom }, { moon: moonShownRef.current, aurora: auroraShownRef.current })
         if (openingNoteRef.current && currentTime - lastNoteUpdate > 100) {
           lastNoteUpdate = currentTime
           const { title, line } = opening.caption
@@ -1225,7 +1238,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
       atmosphereGlow.material.uniforms.share.value = (1 - air.material.uniforms.uOpacity.value) * (1 - opening.strength)
       reliefUniforms.uRelief.value = isBWModeRef.current ? 0 : opening.closeness
-      moon.update(opening.time, reliefUniforms.uReliefSun.value, opening.presence, opening.closeness, isBWModeRef.current)
+      air.material.uniforms.uCloseness.value = opening.closeness
+      moon.update(opening.time, reliefUniforms.uReliefSun.value, opening.presence * moonShownRef.current, opening.closeness, isBWModeRef.current)
       for (const uniform of [reliefUniforms.uReliefMoon, air.material.uniforms.uMoon]) uniform.value.copy(moon.direction)
       reliefUniforms.uMoonlight.value = air.material.uniforms.uMoonlight.value = moon.light
 
@@ -1238,7 +1252,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       // Update flight path progress visualization
       if (hasFlightPathRef.current && flightLineRef.current && flightLineRef.current.userData.routeCurve) {
         const progress = pathProgress
-        const curve = flightLineRef.current.userData.routeCurve
 
         auroraWingsRef.current?.setProgress(progress)
 
@@ -1251,32 +1264,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           progressTubeRef.current.geometry.setDrawRange(0, 0)
         }
 
-        // Update moon visibility base line and glow tube reveal (synced to main tube progress).
-        // Children are tagged 'colour' (line + glow) or 'paper' (stepped band); only the
-        // current mode's children are shown.
-        if (moonVisibilityPathRef.current) {
-          const activeMoonMode = isBWModeRef.current ? 'paper' : 'colour'
-          moonVisibilityPathRef.current.children.forEach(child => {
-            const { startFraction, endFraction, pointCount, indexCount, mode } = child.userData
-
-            if (mode && mode !== activeMoonMode) {
-              child.visible = false
-            } else if (progress >= endFraction) {
-              child.visible = true
-              child.geometry.setDrawRange(0, Infinity)
-            } else if (progress <= startFraction) {
-              child.visible = false
-            } else {
-              child.visible = true
-              const segmentProgress = (progress - startFraction) / (endFraction - startFraction)
-              if (indexCount) {
-                child.geometry.setDrawRange(0, Math.floor(segmentProgress * indexCount))
-              } else {
-                child.geometry.setDrawRange(0, Math.ceil(segmentProgress * pointCount))
-              }
-            }
-          })
-        }
+        moonVisibilityPathRef.current?.show(progress, isBWModeRef.current)
 
         // Update pre-created transition labels and rings visibility
         transitionLabelsRef.current.forEach(label => {
@@ -1285,24 +1273,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
           if (transitionT <= progress) {
             label.visible = true
-            const isCallsignMode = flightLineRef.current?.userData.isCallsignMode
-            const point = isCallsignMode ? curve.getPointAt(transitionT) : curve.getPoint(transitionT)
-            if (isCallsignMode) point.normalize().multiplyScalar(2.01)
-            const eScale = flightLineRef.current?.userData.elementScale || 1.0
-            const N = point.clone().normalize()
-            const radialLift = N.multiplyScalar(0.03 * eScale)
-            const B = label.userData.binormalDirection
-            const lateralShift = B ? B.clone().multiplyScalar(0.04 * eScale) : new THREE.Vector3()
-            label.position.copy(point).add(radialLift).add(lateralShift)
-
             const fadeProgress = (progress - transitionT) / 0.02
             label.material.opacity = Math.min(fadeProgress, 1)
 
             if (ring) {
               ring.visible = true
-              ring.position.copy(point)
-              const tangent = (isCallsignMode ? curve.getTangentAt(transitionT) : curve.getTangent(transitionT)).normalize()
-              ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tangent)
               ring.material.opacity = Math.min(fadeProgress, 1)
             }
           } else {
@@ -1520,7 +1495,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         || sceneWatcher.hasChanged(scene, camera)
       if (!shouldDraw) return
 
-      auroraOvalRef.current?.prepare()
+      if (auroraOvalRef.current?.mesh.visible) auroraOvalRef.current.prepare()
       const { width, height } = renderer.getSize(_screen)
       cameraView.draw(() => renderer.render(scene, camera), width, height, opening)
       needsDraw = false
@@ -1582,43 +1557,39 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     }
   }, [])
 
+    const disposeObjects = (...objects) => {
+      for (const object of objects) {
+        object.removeFromParent()
+        object.traverse(({ geometry, material }) => {
+          geometry?.dispose()
+          material?.map?.dispose()
+          material?.dispose()
+        })
+      }
+    }
+
+    const removeFlight = () => {
+      if (flightLineRef.current) disposeObjects(flightLineRef.current)
+      flightLineRef.current = null
+      progressTubeRef.current = null
+      moonVisibilityPathRef.current = null
+      hasFlightPathRef.current = false
+      transitionLabelsRef.current = []
+    }
+
     // Take the flight off the globe and forget it
     const clearFlight = () => {
-      if (flightLineRef.current && sceneRef.current) {
-        sceneRef.current.remove(flightLineRef.current)
-        flightLineRef.current.traverse((child) => {
-          if (child.geometry) child.geometry.dispose()
-          if (child.material) {
-            if (child.material.map) child.material.map.dispose()
-            child.material.dispose()
-          }
-        })
-        flightLineRef.current = null
-        progressTubeRef.current = null
-        moonVisibilityPathRef.current = null
-      }
-      
-      // Clear labels
-      if (departureLabelRef.current && sceneRef.current) {
-        sceneRef.current.remove(departureLabelRef.current)
-        departureLabelRef.current = null
-      }
-      if (arrivalLabelRef.current && sceneRef.current) {
-        sceneRef.current.remove(arrivalLabelRef.current)
-        arrivalLabelRef.current = null
-      }
-      
+      removeFlight()
+
       // Reset flight path state
       setFlightPath(null)
       setFlightResults(null)
       setIsPanelCollapsed(false)
       setShowFlightStats(false)
-      hasFlightPathRef.current = false
       for (const plane of [planeIconRef.current, navLightsRef.current.port, navLightsRef.current.starboard]) {
         if (plane) plane.visible = false  // the animation loop only looks after them while there is a flight
       }
-      transitionLabelsRef.current = []
-      
+
       // Reset animation
       setAnimationProgress(0)
       animationProgressRef.current = 0
@@ -1674,6 +1645,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
     // The opening flight: from loading, or from a click on the logo, until something is searched
     const isSearching = !!(departureAirport || arrivalAirport || callsignSearchResult || flightPath)
+    useEffect(() => { isSearchingRef.current = isSearching }, [isSearching])
     const isReadingGlobe = showTimezones || showFirRegions  // pointing at a zone needs the usual view
     if (isOpening && (isSearching || isReadingGlobe)) setIsOpening(false)
 
@@ -1703,7 +1675,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       const preview = createRoutePreview({
         departure: departureAirport, arrival: arrivalAirport, departureCode, arrivalCode,
-        isBW: isBWModeRef.current, isMobile, viewportScale: viewportScaleRef.current,
+        isBW: isBWModeRef.current, viewportScale: viewportScaleRef.current,
       })
       sceneRef.current.add(preview.group)
       routePreviewRef.current = preview
@@ -1757,25 +1729,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     useEffect(() => {
       if (!flightPath || !sceneRef.current) return
 
-      // Remove previous flight path if exists
-      if (flightLineRef.current) {
-        sceneRef.current.remove(flightLineRef.current)
-        
-        // Dispose all geometries and materials in the group
-        flightLineRef.current.traverse((child) => {
-          if (child.geometry) child.geometry.dispose()
-          if (child.material) {
-            if (child.material.map) child.material.map.dispose()
-            child.material.dispose()
-          }
-        })
-        
-        flightLineRef.current = null
-        progressTubeRef.current = null
-        moonVisibilityPathRef.current = null
-        hasFlightPathRef.current = false
-        transitionLabelsRef.current = []
-      }
+      removeFlight()
+      let isCurrent = true
 
       const { departure, arrival } = flightPath
 
@@ -2058,355 +2013,25 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         flightGroup.userData.fullColorArrayColor = fullColorArrColor
         flightGroup.userData.fullColorArrayBW = fullColorArrBW
 
-        // Build moon visibility path (Layer 2)
-        // Offset and glow width were tuned on long-haul (elementScale ≈ 1) and
-        // scale with the flight like every other path element.
-        const MOON_PATH_OFFSET = 0.035
-        const MOON_GLOW_WIDTH   = 0.020
-        const MOON_GLOW_FALLOFF = 2.30
-        const MOON_GLOW_OPACITY = 2.00
-        const MOON_GLOW_COLOR   = 0xd9dde4
-        // Paper mode: the glow becomes a solid band with stepped widths (hard edges,
-        // no gradient). Intensity (viewability × brightness) below the floor shows
-        // only a thin line; above it, MOON_PAPER_STEPS equal bands map linearly to
-        // half-widths between MIN and MAX.
-        const MOON_PAPER_STEPS    = 5
-        const MOON_PAPER_FLOOR    = 0.1
-        const MOON_PAPER_MIN_HALF = 0.003
-        const MOON_PAPER_MAX_HALF = 0.014
-        const MOON_PAPER_COLOR    = 0xffffff
-        const moonPaperLevel = (x) => x < MOON_PAPER_FLOOR
-          ? 0
-          : Math.min(MOON_PAPER_STEPS, 1 + Math.floor((x - MOON_PAPER_FLOOR) / ((0.9 - MOON_PAPER_FLOOR) / MOON_PAPER_STEPS)))
-        const moonPaperHalfWidth = (level) => level === 0
-          ? 0
-          : (MOON_PAPER_MIN_HALF + (MOON_PAPER_MAX_HALF - MOON_PAPER_MIN_HALF) * (level - 1) / (MOON_PAPER_STEPS - 1)) * elementScale
-        const SMOOTHING_WINDOW = 15 // Odd, centred — for flight mode only
-        if (flightResults?.moonData?.perPoint) {
-          const { perPoint } = flightResults.moonData
-          const routeCurve = flightGroup.userData.routeCurve
-          const segments = []
-          const totalPoints = perPoint.length
-
-          // Build segments where moon is visible and side is consistent
-          let currentSegment = null
-
-          for (let i = 0; i < perPoint.length; i++) {
-            const pointData = perPoint[i]
-
-            if (pointData.visible && pointData.side) {
-              // Get position on curve
-              const t = i / (perPoint.length - 1)
-              const point = callsignCPs ? routeCurve.getPointAt(t) : routeCurve.getPoint(t)
-              const tangent = callsignCPs ? routeCurve.getTangentAt(t) : routeCurve.getTangent(t)
-
-              // Calculate lateral offset
-              const up = point.clone().normalize()
-              const right = new THREE.Vector3().crossVectors(tangent.normalize(), up).normalize()
-              const sign = pointData.side === 'right' ? +1 : -1
-              const parallelPoint = point.clone().add(right.multiplyScalar(sign * MOON_PATH_OFFSET * elementScale))
-
-              // Start new segment or continue current
-              if (!currentSegment || currentSegment.side !== pointData.side) {
-                if (currentSegment) {
-                  segments.push(currentSegment)
-                }
-                currentSegment = {
-                  side: pointData.side,
-                  points: [parallelPoint],
-                  indices: [i],
-                  startIndex: i,
-                  endIndex: i
-                }
-              } else {
-                currentSegment.points.push(parallelPoint)
-                currentSegment.indices.push(i)
-                currentSegment.endIndex = i
-              }
-            } else {
-              // Moon not visible or no side - break segment
-              if (currentSegment) {
-                segments.push(currentSegment)
-                currentSegment = null
-              }
-            }
-          }
-
-          // Push final segment if exists
-          if (currentSegment) {
-            segments.push(currentSegment)
-          }
-
-          // Create line geometry for each segment
-          const moonPathGroup = new THREE.Group()
-          segments.forEach(segment => {
-            if (segment.points.length >= 2) {
-              // Flight-mode-only smoothing pass (real flight data is jaggier)
-              let pointsToUse = segment.points
-              if (callsignCPs) {
-                const halfWindow = Math.floor(SMOOTHING_WINDOW / 2) // 7 for window of 15
-                const smoothedPoints = []
-
-                for (let i = 0; i < segment.points.length; i++) {
-                  // Clamp window to segment boundaries
-                  const windowStart = Math.max(0, i - halfWindow)
-                  const windowEnd = Math.min(segment.points.length - 1, i + halfWindow)
-
-                  // Average x, y, z independently over the window
-                  let sumX = 0, sumY = 0, sumZ = 0
-                  let count = 0
-                  for (let j = windowStart; j <= windowEnd; j++) {
-                    sumX += segment.points[j].x
-                    sumY += segment.points[j].y
-                    sumZ += segment.points[j].z
-                    count++
-                  }
-
-                  smoothedPoints.push(new THREE.Vector3(
-                    sumX / count,
-                    sumY / count,
-                    sumZ / count
-                  ))
-                }
-
-                pointsToUse = smoothedPoints
-              }
-
-              const geometry = new THREE.BufferGeometry().setFromPoints(pointsToUse)
-
-              const colors = new Float32Array(segment.points.length * 4)
-              for (let j = 0; j < segment.points.length; j++) {
-                const pointIndex = segment.indices[j]
-                const viewability = perPoint[pointIndex].viewability
-                colors[j * 4 + 0] = 1
-                colors[j * 4 + 1] = 1
-                colors[j * 4 + 2] = 1
-                colors[j * 4 + 3] = viewability
-              }
-              geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4))
-
-              const material = new THREE.LineBasicMaterial({
-                vertexColors: true,
-                transparent: true
-              })
-              material.vertexAlphas = true // Required for Three.js r182+
-
-              const line = new THREE.Line(geometry, material)
-
-              // Tag with progress fractions for synced reveal
-              line.userData.startFraction = segment.startIndex / (totalPoints - 1)
-              line.userData.endFraction = segment.endIndex / (totalPoints - 1)
-              line.userData.pointCount = segment.points.length
-              line.userData.mode = 'colour'
-
-              moonPathGroup.add(line)
-
-              // Build billboarded ribbon glow alongside base line
-              const rn = pointsToUse.length
-              const rPositions = new Float32Array(rn * 2 * 3)
-              const rTangents  = new Float32Array(rn * 2 * 3)
-              const rSides     = new Float32Array(rn * 2)
-              const rAlphas    = new Float32Array(rn * 2)
-
-              for (let ri = 0; ri < rn; ri++) {
-                let tg
-                if (ri === 0) {
-                  tg = pointsToUse[1].clone().sub(pointsToUse[0])
-                } else if (ri === rn - 1) {
-                  tg = pointsToUse[ri].clone().sub(pointsToUse[ri - 1])
-                } else {
-                  tg = pointsToUse[ri + 1].clone().sub(pointsToUse[ri - 1])
-                }
-                tg.normalize()
-
-                const rp = pointsToUse[ri]
-                const perPointIndex = segment.indices[Math.min(ri, segment.indices.length - 1)]
-                const pd = perPoint[perPointIndex]
-                const alphaVal = pd.viewability * pd.brightness
-
-                for (let s = 0; s < 2; s++) {
-                  const o = ri * 2 + s
-                  rPositions[o * 3]     = rp.x
-                  rPositions[o * 3 + 1] = rp.y
-                  rPositions[o * 3 + 2] = rp.z
-                  rTangents[o * 3]      = tg.x
-                  rTangents[o * 3 + 1]  = tg.y
-                  rTangents[o * 3 + 2]  = tg.z
-                  rSides[o]   = s === 0 ? -1 : 1
-                  rAlphas[o]  = alphaVal
-                }
-              }
-
-              const ribbonIndices = []
-              for (let ri = 0; ri < rn - 1; ri++) {
-                const aL = ri * 2, aR = ri * 2 + 1
-                const bL = (ri + 1) * 2, bR = (ri + 1) * 2 + 1
-                ribbonIndices.push(aL, aR, bL)
-                ribbonIndices.push(aR, bR, bL)
-              }
-
-              const ribbonGeom = new THREE.BufferGeometry()
-              ribbonGeom.setAttribute('position', new THREE.BufferAttribute(rPositions, 3))
-              ribbonGeom.setAttribute('vTangent', new THREE.BufferAttribute(rTangents, 3))
-              ribbonGeom.setAttribute('side',     new THREE.BufferAttribute(rSides, 1))
-              ribbonGeom.setAttribute('vAlpha',   new THREE.BufferAttribute(rAlphas, 1))
-              ribbonGeom.setIndex(ribbonIndices)
-
-              const ribbonColorVec = new THREE.Color(MOON_GLOW_COLOR)
-              const ribbonMat = new THREE.ShaderMaterial({
-                uniforms: {
-                  uWidth:   { value: MOON_GLOW_WIDTH * elementScale },
-                  uFalloff: { value: MOON_GLOW_FALLOFF },
-                  uScale:   { value: MOON_GLOW_OPACITY },
-                  uColor:   { value: new THREE.Vector3(ribbonColorVec.r, ribbonColorVec.g, ribbonColorVec.b) }
-                },
-                vertexShader: `
-                  attribute vec3 vTangent;
-                  attribute float side;
-                  attribute float vAlpha;
-                  varying float vAlphaV;
-                  varying float vU;
-                  uniform float uWidth;
-                  void main() {
-                    vec4 worldPos = modelMatrix * vec4(position, 1.0);
-                    vec3 viewDir  = normalize(cameraPosition - worldPos.xyz);
-                    vec3 worldTan = normalize(mat3(modelMatrix) * vTangent);
-                    vec3 right    = normalize(cross(worldTan, viewDir));
-                    vec3 offsetPos = worldPos.xyz + right * side * uWidth;
-                    vAlphaV = vAlpha;
-                    vU = side;
-                    gl_Position = projectionMatrix * viewMatrix * vec4(offsetPos, 1.0);
-                  }
-                `,
-                fragmentShader: `
-                  varying float vAlphaV;
-                  varying float vU;
-                  uniform float uFalloff;
-                  uniform float uScale;
-                  uniform vec3 uColor;
-                  void main() {
-                    float intensity = pow(1.0 - abs(vU), uFalloff);
-                    float a = intensity * vAlphaV * uScale;
-                    if (a <= 0.0) discard;
-                    gl_FragColor = vec4(uColor, a);
-                  }
-                `,
-                transparent: true,
-                blending: THREE.AdditiveBlending,
-                depthWrite: false,
-                side: THREE.DoubleSide
-              })
-
-              const ribbonMesh = new THREE.Mesh(ribbonGeom, ribbonMat)
-              ribbonMesh.userData.startFraction = segment.startIndex / (totalPoints - 1)
-              ribbonMesh.userData.endFraction   = segment.endIndex   / (totalPoints - 1)
-              ribbonMesh.userData.pointCount    = pointsToUse.length
-              ribbonMesh.userData.indexCount    = ribbonGeom.index.count
-              ribbonMesh.userData.mode          = 'colour'
-              moonPathGroup.add(ribbonMesh)
-
-              // Paper mode (built up front, like the BW path palette, so switching
-              // mode never rebuilds geometry)
-              const paperColor = new THREE.Color(MOON_PAPER_COLOR)
-              const levels = []
-              for (let ri = 0; ri < rn; ri++) {
-                const pd = perPoint[segment.indices[Math.min(ri, segment.indices.length - 1)]]
-                levels.push(moonPaperLevel(pd.viewability * pd.brightness))
-              }
-
-              // Thin line only where the moon is too faint for a block
-              const paperLineGeom = new THREE.BufferGeometry().setFromPoints(pointsToUse)
-              const paperLineColors = new Float32Array(rn * 4)
-              for (let ri = 0; ri < rn; ri++) {
-                const pd = perPoint[segment.indices[Math.min(ri, segment.indices.length - 1)]]
-                paperLineColors[ri * 4 + 0] = paperColor.r
-                paperLineColors[ri * 4 + 1] = paperColor.g
-                paperLineColors[ri * 4 + 2] = paperColor.b
-                paperLineColors[ri * 4 + 3] = levels[ri] === 0 ? pd.viewability * 0.8 : 0
-              }
-              paperLineGeom.setAttribute('color', new THREE.BufferAttribute(paperLineColors, 4))
-              const paperLineMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true })
-              paperLineMat.vertexAlphas = true
-              const paperLine = new THREE.Line(paperLineGeom, paperLineMat)
-              paperLine.userData.startFraction = line.userData.startFraction
-              paperLine.userData.endFraction   = line.userData.endFraction
-              paperLine.userData.pointCount    = rn
-              paperLine.userData.mode          = 'paper'
-              moonPathGroup.add(paperLine)
-
-              // Stepped band: camera-facing strip over every sample (zero width where
-              // level 0, so draw-range reveal stays proportional). At each level change
-              // the vertex pair is repeated with the new width, giving a hard step.
-              const bPos = [], bTan = [], bSide = [], bHalf = []
-              const pushPair = (ri, half) => {
-                const bp = pointsToUse[ri]
-                const bt = rTangents.subarray(ri * 6, ri * 6 + 3)
-                for (let s = 0; s < 2; s++) {
-                  bPos.push(bp.x, bp.y, bp.z)
-                  bTan.push(bt[0], bt[1], bt[2])
-                  bSide.push(s === 0 ? -1 : 1)
-                  bHalf.push(half)
-                }
-              }
-              for (let ri = 0; ri < rn; ri++) {
-                if (ri > 0 && levels[ri] !== levels[ri - 1]) pushPair(ri, moonPaperHalfWidth(levels[ri - 1]))
-                pushPair(ri, moonPaperHalfWidth(levels[ri]))
-              }
-              const bandPairs = bPos.length / 6
-              const bandIndices = []
-              for (let q = 0; q < bandPairs - 1; q++) {
-                const aL = q * 2, aR = q * 2 + 1, bL = (q + 1) * 2, bR = (q + 1) * 2 + 1
-                bandIndices.push(aL, aR, bL, aR, bR, bL)
-              }
-              const bandGeom = new THREE.BufferGeometry()
-              bandGeom.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3))
-              bandGeom.setAttribute('vTangent', new THREE.Float32BufferAttribute(bTan, 3))
-              bandGeom.setAttribute('side',     new THREE.Float32BufferAttribute(bSide, 1))
-              bandGeom.setAttribute('halfWidth', new THREE.Float32BufferAttribute(bHalf, 1))
-              bandGeom.setIndex(bandIndices)
-
-              const bandMat = new THREE.ShaderMaterial({
-                uniforms: {
-                  uColor: { value: new THREE.Vector3(paperColor.r, paperColor.g, paperColor.b) }
-                },
-                vertexShader: `
-                  attribute vec3 vTangent;
-                  attribute float side;
-                  attribute float halfWidth;
-                  void main() {
-                    vec4 worldPos = modelMatrix * vec4(position, 1.0);
-                    vec3 viewDir  = normalize(cameraPosition - worldPos.xyz);
-                    vec3 worldTan = normalize(mat3(modelMatrix) * vTangent);
-                    vec3 right    = normalize(cross(worldTan, viewDir));
-                    gl_Position = projectionMatrix * viewMatrix * vec4(worldPos.xyz + right * side * halfWidth, 1.0);
-                  }
-                `,
-                fragmentShader: `
-                  uniform vec3 uColor;
-                  void main() {
-                    gl_FragColor = vec4(uColor, 1.0);
-                  }
-                `,
-                side: THREE.DoubleSide
-              })
-
-              const bandMesh = new THREE.Mesh(bandGeom, bandMat)
-              bandMesh.userData.startFraction = ribbonMesh.userData.startFraction
-              bandMesh.userData.endFraction   = ribbonMesh.userData.endFraction
-              bandMesh.userData.pointCount    = bandPairs
-              bandMesh.userData.indexCount    = bandGeom.index.count
-              bandMesh.userData.mode          = 'paper'
-              moonPathGroup.add(bandMesh)
-            }
+        // When the moon can be seen, and from which side
+        if (flightResults.moonData?.perPoint) {
+          const { routeCurve } = flightGroup.userData
+          const moonPath = createMoonPath({
+            perPoint: flightResults.moonData.perPoint,
+            pointAt: t => callsignCPs ? routeCurve.getPointAt(t) : routeCurve.getPoint(t),
+            headingAt: t => callsignCPs ? routeCurve.getTangentAt(t) : routeCurve.getTangent(t),
+            scale: elementScale,
+            isReal: !!callsignCPs,
           })
-
-          moonPathGroup.visible = showMoonPathRef.current
-          flightGroup.add(moonPathGroup)
-          moonVisibilityPathRef.current = moonPathGroup
+          moonPath.group.visible = showMoonPathRef.current
+          flightGroup.add(moonPath.group)
+          flightGroup.userData.moonPath = moonPath      // the share card shows all of it
+          moonVisibilityPathRef.current = moonPath
         }
 
         // Pre-create transition labels and rings
         const transitionCurve = flightGroup.userData.routeCurve
+        const timeLabels = []
         preCalculatedTransitions.forEach((trans, idx) => {
           // Compute right-hand side vector relative to direction of travel
           const tPoint = callsignCPs ? transitionCurve.getPointAt(trans.t) : transitionCurve.getPoint(trans.t)
@@ -2440,35 +2065,20 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           })
           const ring = new THREE.Mesh(ringGeometry, ringMaterial)
           ring.visible = false
+          ring.position.copy(tNormal).multiplyScalar(radius)
+          ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tTangent)
           ring.userData.transitionT = trans.t
           flightGroup.add(ring)
 
-          // Create the label with icon
-          createTransitionLabelTexture(trans.time, trans.type, isBWMode).then(texture => {
-            sprite.material.map = texture
-            sprite.material.needsUpdate = true
-          })
-
-          const texture = new THREE.CanvasTexture(document.createElement('canvas'))
-          const material = new THREE.SpriteMaterial({
-            map: texture,
-            sizeAttenuation: true,
-            depthTest: true
-          })
-          const sprite = new THREE.Sprite(material)
-          sprite.scale.set((isMobile ? 0.22 : 0.17) * elementScale, (isMobile ? 0.08 : 0.06) * elementScale, 1)
-          sprite.visible = false
-
-          sprite.userData.transitionT = trans.t
-          sprite.userData.transitionIndex = trans.index
-          sprite.userData.timeText = trans.time
-          sprite.userData.transitionType = trans.type  // 'sunrise' or 'sunset'
-          sprite.userData.ring = ring  // Link ring to label
-          sprite.userData.binormalDirection = tBinormal.clone()
-
-          flightGroup.add(sprite)
-          transitionLabelsRef.current.push(sprite)
-        })    
+          // The time, a little above the globe and beside the path
+          timeLabels.push(createTimeLabel(trans.time, trans.type, isBWModeRef.current).then(label => {
+            label.scale.set((isMobile ? 0.22 : 0.17) * elementScale, (isMobile ? 0.08 : 0.06) * elementScale, 1)
+            label.position.copy(tNormal).multiplyScalar(radius + 0.03 * elementScale).addScaledVector(tBinormal, 0.04 * elementScale)
+            label.visible = false
+            Object.assign(label.userData, { transitionT: trans.t, timeText: trans.time, transitionType: trans.type, ring })
+            return label
+          }))
+        })
 
         // Add airport markers (dots)
         const dotGeometry = new THREE.SphereGeometry(0.01 * elementScale, 16, 16)
@@ -2482,56 +2092,19 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       arrivalDot.position.copy(latLonToVector3(arrival.lat, arrival.lon, 2.01))
       flightGroup.add(arrivalDot)
 
-      // Determine label placement direction based on flight path orientation
-      // Labels go on the opposite side of the dot from the path direction
-      let departureLabelSouth, arrivalLabelSouth
-
-      if (callsignSourceCurve) {
-        // In callsign mode, sample the actual curve direction near each airport
-        // Use ~5% along the curve for departure direction, ~95% for arrival direction
-        const depSample = callsignSourceCurve.getPointAt(0.05)
-        const depStart = callsignSourceCurve.getPointAt(0)
-        const depLatDiff = Math.asin(depSample.y / 2.01) - Math.asin(depStart.y / 2.01)
-
-        const arrSample = callsignSourceCurve.getPointAt(0.95)
-        const arrEnd = callsignSourceCurve.getPointAt(1)
-        const arrLatDiff = Math.asin(arrEnd.y / 2.01) - Math.asin(arrSample.y / 2.01)
-
-        // For departure: if path heads north, place label south (and vice versa)
-        const depLonDiff = Math.atan2(depSample.x, depSample.z) - Math.atan2(depStart.x, depStart.z)
-        const isDepEastWest = Math.abs(depLatDiff) < Math.abs(depLonDiff) * 0.3
-        departureLabelSouth = isDepEastWest || depLatDiff > 0
-
-        // For arrival: if path arrives from south (heading north), place label south
-        const arrLonDiff = Math.atan2(arrEnd.x, arrEnd.z) - Math.atan2(arrSample.x, arrSample.z)
-        const isArrEastWest = Math.abs(arrLatDiff) < Math.abs(arrLonDiff) * 0.3
-        arrivalLabelSouth = isArrEastWest || arrLatDiff < 0
-      } else {
-        const { isDepartureSouth, isArrivalSouth } = labelSides(departure, arrival)
-        departureLabelSouth = isDepartureSouth
-        arrivalLabelSouth = isArrivalSouth
-      }
-
-        const createLabels = async () => {
-          // Delay to ensure isBWMode state is current after toggle
-          // (prevents race condition with useEffect execution order)
-          await new Promise(resolve => setTimeout(resolve, 0))
-          
-          const label = { isBW: isBWModeRef.current, isMobile, scale: elementScale }
-          const departureLabel = await createAirportLabel({ ...label, code: departureCode, lat: departure.lat, lon: departure.lon, type: 'departure', isSouth: departureLabelSouth })
-          flightGroup.add(departureLabel)
-          departureLabelRef.current = departureLabel
-
-          const arrivalLabel = await createAirportLabel({ ...label, code: arrivalCode, lat: arrival.lat, lon: arrival.lon, type: 'arrival', isSouth: arrivalLabelSouth })
-          flightGroup.add(arrivalLabel)
-          arrivalLabelRef.current = arrivalLabel
-
+      // The flight goes on the globe once its labels are ready
+      const addFlight = async () => {
+        const [ends, times] = await Promise.all([createEndLabels(points, departureCode, arrivalCode), Promise.all(timeLabels)])
+        if (!isCurrent || !sceneRef.current) return disposeObjects(flightGroup, ...ends, ...times)
+        flightGroup.add(...ends, ...times)
+        transitionLabelsRef.current = times
         sceneRef.current.add(flightGroup)
         flightLineRef.current = flightGroup
         hasFlightPathRef.current = true
       }
 
-      createLabels()
+      addFlight()
+      return () => { isCurrent = false }
 
       }, [flightPath, flightResults, departureTime, departureCode, arrivalCode])
 
@@ -3386,9 +2959,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         auroraWingsRef.current = null
       }
 
-      const drawWings = (activity) => {
-        const { points, times } = samplePath(flight, callsignControlPointsRef.current, ROUTE_CURVE_TENSION, AURORA_SAMPLES)
-        const samples = seeAlong(points, times, activity.series && (ms => kpAt(activity.series, ms)))
+      const drawWings = (samples) => {
         const km = flightResults.distance
         const wings = createAuroraWings({ samples, km, scale: getFlightScale(km).scaleFactor * viewportScaleRef.current })
         wings.setPaper(isBWModeRef.current)
@@ -3402,14 +2973,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       const load = async () => {
         const start = flight ? flight.departureTime.getTime() : Date.now()
-        const [activity, hasTables] = await Promise.all([
-          isOpening ? typicalAurora(openingDeparture ?? Date.now()) : loadAuroraActivity(start, start + (flight?.flightDurationMs ?? 0)),
-          loadAuroraTables().then(() => true, () => false),
-        ])
+        const path = flight && samplePath(flight, callsignControlPointsRef.current, ROUTE_CURVE_TENSION, AURORA_SAMPLES)
+        const activity = isOpening ? typicalAurora(openingDeparture ?? Date.now()) : await loadAuroraActivity(start, start + (flight?.flightDurationMs ?? 0))
+        const samples = path && await seeAuroraAlong(path, activity.series).catch(() => null)
         if (!isCurrent || !sceneRef.current) return
         const isFirst = !auroraWingsRef.current
         removeWings()
-        const wings = flight && hasTables ? drawWings(activity) : null
+        const wings = samples ? drawWings(samples) : null
         const shown = auroraActivityRef.current = { previous: auroraActivityRef.current.current, current: activity, mix: 0 }
         easing = animateValue(0, 1, value => {
           shown.mix = value
@@ -3448,12 +3018,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       return () => easing.cancel()
     }, [showSeaIce])
 
-    // Moon visibility path toggle (affects the 3D path only, not the moon stat)
+    // Moon layer: the line along the path, and the moon itself in the opening flights. Not the moon stat
     useEffect(() => {
       showMoonPathRef.current = showMoonPath
       if (moonVisibilityPathRef.current) {
-        moonVisibilityPathRef.current.visible = showMoonPath
+        moonVisibilityPathRef.current.group.visible = showMoonPath
       }
+      const easing = animateValue(moonShownRef.current, showMoonPath ? 1 : 0, value => { moonShownRef.current = value })
+      return () => easing.cancel()
     }, [showMoonPath])
 
     useEffect(() => {
@@ -4174,7 +3746,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         }
         
         setExpandedSection(section)
-        setIsLayersOpen(false)
       } catch (error) {
         console.error('Error loading content:', error)
       }
@@ -4217,34 +3788,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       const startAmbient = ambientLightRef.current?.intensity || 0.3
       const startOverlay = twilightSphereRef.current?.material.uniforms.overlayIntensity.value || 0.65
       
-      // Prepare label texture updates (load new icons immediately)
-      let newDepTexture = null
-      let newArrTexture = null
-      let newPlaneTexture = isBWMode ? planeBWTextureRef.current : planeTextureRef.current
-      
-      const createLabelTexture = (code, type, callback) => {
-        const iconSrc = type === 'departure' 
-          ? (isBWMode ? '/departure-icon-bw.svg' : '/departure-icon.svg')
-          : (isBWMode ? '/arrival-icon-bw.svg' : '/arrival-icon.svg')
-        
-        createAirportLabelTexture(code, iconSrc, isBWMode).then(callback)
-      }
-      
-      // Start loading new textures
-      if (departureLabelRef.current?.userData.code) {
-        createLabelTexture(departureLabelRef.current.userData.code, 'departure', (tex) => {
-          newDepTexture = tex
-        })
-      }
-      if (arrivalLabelRef.current?.userData.code) {
-        createLabelTexture(arrivalLabelRef.current.userData.code, 'arrival', (tex) => {
-          newArrTexture = tex
-        })
-      }
-      
-      // Store original opacities
-      const depOriginalOpacity = departureLabelRef.current?.material.opacity || 1
-      const arrOriginalOpacity = arrivalLabelRef.current?.material.opacity || 1
+      const newPlaneTexture = isBWMode ? planeBWTextureRef.current : planeTextureRef.current
       const planeOriginalOpacity = planeIconRef.current?.material.opacity || 1
       
       // Track if textures have been swapped (at midpoint)
@@ -4346,15 +3890,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           })
         }
         
-        // Fade labels and plane: fade out first half, swap at midpoint, fade in second half
+        setLabelsPaper(isBWMode ? easeT : 1 - easeT)
+
+        // Fade the plane: fade out first half, swap at midpoint, fade in second half
         const fadeT = t < 0.5 ? 1 - (t * 2) : (t - 0.5) * 2  // 1->0->1
         
-        if (departureLabelRef.current) {
-          departureLabelRef.current.material.opacity = depOriginalOpacity * fadeT
-        }
-        if (arrivalLabelRef.current) {
-          arrivalLabelRef.current.material.opacity = arrOriginalOpacity * fadeT
-        }
         if (planeIconRef.current) {
           planeIconRef.current.material.opacity = planeOriginalOpacity * fadeT
         }
@@ -4383,42 +3923,18 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
             }
           }
           
-          // Swap departure label texture
-          if (departureLabelRef.current && newDepTexture) {
-            if (departureLabelRef.current.material.map) {
-              departureLabelRef.current.material.map.dispose()
-            }
-            departureLabelRef.current.material.map = newDepTexture
-            departureLabelRef.current.material.needsUpdate = true
-          }
-          
-          // Swap arrival label texture
-          if (arrivalLabelRef.current && newArrTexture) {
-            if (arrivalLabelRef.current.material.map) {
-              arrivalLabelRef.current.material.map.dispose()
-            }
-            arrivalLabelRef.current.material.map = newArrTexture
-            arrivalLabelRef.current.material.needsUpdate = true
-          }
-          
           // Toggle ocean mask for BW mode
           if (oceanShaderUniformsRef.current && oceanShaderUniformsRef.current.oceanMask) {
             oceanShaderUniformsRef.current.oceanMask.value = isBWMode ? new THREE.Texture() : oceanMaskTextureRef.current
           }
 
-          // Update transition labels and rings
+          // Update the times of sunsets and sunrises, and their rings
           transitionLabelsRef.current.forEach(label => {
-            const timeText = label.userData.timeText
-            const transitionType = label.userData.transitionType
-            if (timeText && label.material.map) {
-              createTransitionLabelTexture(timeText, transitionType, isBWMode).then(texture => {
-                label.material.map.dispose()
-                label.material.map = texture
-                label.material.needsUpdate = true
-              })
-            }
-            
-            // Update ring color
+            createTransitionLabelTexture(label.userData.timeText, label.userData.transitionType, isBWMode).then(texture => {
+              label.material.map.dispose()
+              label.material.map = texture
+              label.material.needsUpdate = true
+            })
             const ring = label.userData.ring
             if (ring) {
               ring.material.color.setHex(isBWMode ? 0x1a1a1a : 0xffffff)
@@ -4430,12 +3946,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           requestAnimationFrame(animateTransition)
         } else {
           // Ensure final opacities are restored
-          if (departureLabelRef.current) {
-            departureLabelRef.current.material.opacity = depOriginalOpacity
-          }
-          if (arrivalLabelRef.current) {
-            arrivalLabelRef.current.material.opacity = arrOriginalOpacity
-          }
           if (planeIconRef.current) {
             planeIconRef.current.material.opacity = planeOriginalOpacity
           }
@@ -4449,7 +3959,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     const layerGroups = [
       { name: 'Sky', layers: [
         { id: 'aurora', name: 'Aurora', letter: 'N', isOn: showAurora, onToggle: () => setShowAurora(!showAurora) },
-        { id: 'moon', name: 'Moon', letter: 'M', isOn: showMoonPath, onToggle: () => setShowMoonPath(!showMoonPath), isDisabled: !flightResults },
+        { id: 'moon', name: 'Moon', letter: 'M', isOn: showMoonPath, onToggle: () => setShowMoonPath(!showMoonPath), isDisabled: !flightResults && !isOpening },
         { id: 'twilight', name: 'Twilight', letter: 'L', isOn: showTwilightLines, onToggle: () => setShowTwilightLines(!showTwilightLines) },
       ] },
       { name: 'Globe', layers: [
@@ -4464,6 +3974,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         { id: 'paper', name: 'Paper Mode', isOn: isBWMode, onToggle: () => setIsBWMode(!isBWMode) },
       ] },
     ]
+
+    // Where the aurora's strength comes from. Empty while it is worked out for another flight, null when the layer is off
+    const isNoteCurrent = auroraNote?.flightResults === flightResults && auroraNote.isOpening === isOpening
+    const layersNote = showAurora ? isNoteCurrent ? auroraNote.label : '' : null
 
     return (
       <div className={`app ${isLoading ? 'loading' : 'loaded'} ${isBWMode ? 'bw-mode' : ''} ${flightResults ? 'has-flight' : ''} ${showFlightStats ? 'stats-visible' : ''} ${isPlaying ? 'playing' : ''} ${showMobileMenu ? 'menu-open' : ''} ${isMobileMenuClosing ? 'menu-closing' : ''}`}>
@@ -4543,7 +4057,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
                 </div>
               )}
 
-              <LayerList groups={layerGroups} />
+              <LayerList groups={layerGroups} note={layersNote} />
               
               </div>
               <div className="mobile-menu-bottom">
@@ -4621,17 +4135,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           <a href="mailto:lightpath@studiofolder.it">Get in touch</a>
         </div>
 
-        {showAurora && auroraNote?.flightResults === flightResults && auroraNote.isOpening === isOpening && (
-          <div className="aurora-note">{auroraNote.label}</div>
-        )}
-
         <LayersPanel
           isOpen={isLayersOpen}
-          onOpenChange={(isOpen) => {
-            setIsLayersOpen(isOpen)
-            if (isOpen) setExpandedSection(null)  // About and Data need the same space
-          }}
+          onOpenChange={setIsLayersOpen}
           groups={layerGroups}
+          note={layersNote}
         />
 
         <FlightInputPanel
@@ -4732,23 +4240,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
             formatFlightTime={formatFlightTime}
           />
 
-        <div
-          ref={tooltipRef}
-          style={{
-            display: 'none',
-            position: 'fixed',
-            pointerEvents: 'none',
-            zIndex: 1000,
-            background: isBWMode ? BG_COLOR_BW : BG_COLOR_DARK,
-            color: isBWMode ? '#1a1a1a' : '#ffffff',
-            padding: '6px 12px',
-            borderRadius: '6px',
-            fontSize: '12px',
-            fontFamily: 'inherit',
-            whiteSpace: 'nowrap',
-            letterSpacing: '0.02em'
-          }}
-        />
+        <div ref={tooltipRef} className="globe-tooltip" />
 
         <Analytics />
       </div>

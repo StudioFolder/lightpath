@@ -1,10 +1,12 @@
 import * as THREE from 'three'
 import { latLonToVector3 } from './geoUtils'
+import { setLabelsForCard } from './sceneUtils'
 
 const WIDTH = 2160
 const HEIGHT = 2880
 const AIRPORT_DOTS_CAPTURE_MULTIPLIER = 1.0
 const TRANSITION_LABEL_CAPTURE_SCALE = 1.5
+const AIRPORT_LABEL_UNIT = 4.6      // pixels on the card for each pixel on screen
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -25,7 +27,7 @@ export function preloadLogo(isBWMode) {
   return logoCache[src]
 }
 
-export async function captureFlightImage(renderer, scene, progressTubeMesh, transitionLabels, flightCurve, flightData, _isBWMode) {
+export async function captureFlightImage(renderer, scene, progressTubeMesh, transitionLabels, flightCurve, flightData, isBWMode) {
   const { departure, arrival, distance } = flightData
 
   // --- Camera positioning (independent from interactive view) ---
@@ -190,13 +192,15 @@ export async function captureFlightImage(renderer, scene, progressTubeMesh, tran
   }
   const savedScales = []
   const flightGroup = progressTubeMesh?.parent
+  flightGroup?.userData.moonPath?.show(1, isBWMode)      // the next frame puts it back to where the plane is
   if (flightGroup) {
     flightGroup.traverse(child => {
       if (child === progressTubeMesh) return  // Don't scale the tube itself
       // Skip transition labels and rings — they have their own scale
       if (transitionLabels && transitionLabels.includes(child)) return
       if (transitionLabels && transitionLabels.some(l => l.userData.ring === child)) return
-      if (child.isSprite || child.isMesh) {
+      // Only the dots of the two airports: the rest is drawn around the centre of the globe, or has a size of its own
+      if (child.isMesh && !child.userData.isLabel && child.position.lengthSq() > 0) {
         savedScales.push({
           object: child,
           scale: child.scale.clone(),
@@ -228,42 +232,14 @@ export async function captureFlightImage(renderer, scene, progressTubeMesh, tran
     airportDots.material.needsUpdate = true
   }
 
-  // Disable depth test on airport labels so they render on top of the sphere in capture
-  const savedSpriteDepthTest = []
-  scene.traverse((child) => {
-    if (child.isSprite && (child.userData.type === 'departure' || child.userData.type === 'arrival')) {
-      savedSpriteDepthTest.push({ sprite: child, depthTest: child.material.depthTest })
-      child.material.depthTest = false
-      child.material.needsUpdate = true
-    }
-  })
-
-  // Nudge airport labels further from their dots so the scaled-up sprites don't cover them
-  const savedSpritePositions = []
-  scene.traverse((child) => {
-    if (child.isSprite && (child.userData.type === 'departure' || child.userData.type === 'arrival')) {
-      savedSpritePositions.push({ sprite: child, position: child.position.clone() })
-      // Push label outward from sphere center (radially) by a small amount
-      const radialDir = child.position.clone().normalize()
-      child.position.add(radialDir.multiplyScalar(0.06 * captureScaleRatio))
-    }
-  })
+  setLabelsForCard(AIRPORT_LABEL_UNIT)
 
   // The sky may be dark for the moment on show. The next frame sets it again
   if (scene.userData.skyColor) scene.background.copy(scene.userData.skyColor)
 
   renderer.render(scene, captureCamera)
 
-  // Restore depth test on airport labels
-  savedSpriteDepthTest.forEach(({ sprite, depthTest }) => {
-    sprite.material.depthTest = depthTest
-    sprite.material.needsUpdate = true
-  })
-
-  // Restore airport label positions
-  savedSpritePositions.forEach(({ sprite, position }) => {
-    sprite.position.copy(position)
-  })
+  setLabelsForCard(null)
 
   // Restore airport dots size
   if (airportDots && savedPointSize !== null) {

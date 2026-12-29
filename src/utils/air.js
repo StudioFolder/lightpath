@@ -2,11 +2,13 @@ import * as THREE from 'three'
 
 // The glow of the air around the globe: a thin layer lit by the sun, pale blue by day, warm where
 // the sun is on the horizon, violet after it, nothing at night. Its colours are close to those of
-// the flight paths.
+// the flight paths, so with the whole globe in view it is faint and nearly grey: there the path has
+// to stand out. Beside the plane it has all its strength.
 const AIR_TOP = 0.11
+const FROM_AFAR = { strength: 0.3, saturation: 0.3 }
 const AIR_FRAGMENT = `
   precision highp float;
-  uniform vec3 uSun; uniform vec3 uMoon; uniform float uMoonlight; uniform float uOpacity;
+  uniform vec3 uSun; uniform vec3 uMoon; uniform float uMoonlight; uniform float uOpacity; uniform float uCloseness;
   varying vec3 vPosition;
   const int STEPS = 12;
   vec3 airColour(float angle) {
@@ -32,17 +34,19 @@ const AIR_FRAGMENT = `
       if (uMoonlight > 0.0) light += vec3(0.055, 0.075, 0.115) * uMoonlight * smoothstep(-0.05, 0.35, dot(p, uMoon) / (2.0 + up));
       sum += light * exp(-up / 0.020) * dt;
     }
-    vec3 colour = (1.0 - exp(-1.9 * sum)) * uOpacity;
+    vec3 colour = 1.0 - exp(-1.9 * sum);
+    colour = mix(vec3(dot(colour, vec3(0.3, 0.59, 0.11))), colour, mix(${FROM_AFAR.saturation.toFixed(2)}, 1.0, uCloseness));
+    colour *= mix(${FROM_AFAR.strength.toFixed(2)}, 1.0, uCloseness) * uOpacity;
     vec3 u = fract(vec3(gl_FragCoord.xyx) * vec3(0.1031, 0.1030, 0.0973));
     u += dot(u, u.yxz + 33.33);
     gl_FragColor = vec4(max(colour + (fract((u.xxy + u.yxx) * u.zyx) - 0.5) / 255.0, 0.0), 1.0);
   }
 `
 
-/** Set uSun and uMoon to where they are, uMoonlight to how much light the moon gives (0 to 1), and uOpacity to 0 for no air. */
+/** Set uSun and uMoon to where they are, uMoonlight to how much light the moon gives (0 to 1), uCloseness to 0 for the whole globe and 1 beside the plane, and uOpacity to 0 for no air. */
 export function createAir() {
   const material = new THREE.ShaderMaterial({
-    uniforms: { uSun: { value: new THREE.Vector3(1, 0, 0) }, uMoon: { value: new THREE.Vector3(-1, 0, 0) }, uMoonlight: { value: 0 }, uOpacity: { value: 0 } },
+    uniforms: { uSun: { value: new THREE.Vector3(1, 0, 0) }, uMoon: { value: new THREE.Vector3(-1, 0, 0) }, uMoonlight: { value: 0 }, uOpacity: { value: 0 }, uCloseness: { value: 0 } },
     vertexShader: 'varying vec3 vPosition; void main() { vPosition = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: AIR_FRAGMENT,
     transparent: true, depthTest: false, depthWrite: false,

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import * as Aurora from './auroraUtils'
+import * as Aurora from './auroraUtils.js'
 
 // The auroral oval, drawn as a volume of light around both poles.
 // Used by the app and by prototypes/aurora, so the two always look the same.

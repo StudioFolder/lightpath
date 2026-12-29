@@ -5,8 +5,9 @@ import './LayersPanel.css'
  * What the globe shows, as one list of switches.
  *
  * @param {Array} groups - [{ name, layers: [{ id, name, letter, isOn, onToggle, isDisabled }] }], letter being the keyboard shortcut
+ * @param {string | null} note - at the foot of the list; empty to keep its place, null for none
  */
-export function LayerList({ groups }) {
+export function LayerList({ groups, note = null }) {
   const row = ({ id, name, letter, isOn, onToggle, isDisabled }) => (
     <button
       key={id}
@@ -35,12 +36,15 @@ export function LayerList({ groups }) {
           {layers.map(row)}
         </div>
       ))}
+      <div className={`layers-note ${note === null ? 'hidden' : ''}`}>
+        <p>{note}</p>
+      </div>
     </div>
   )
 }
 
 /** The list in a panel, for computers and tablets. On phones the list is in the menu, see App.jsx */
-export default function LayersPanel({ isOpen, onOpenChange, groups }) {
+export default function LayersPanel({ isOpen, onOpenChange, groups, note }) {
   const bodyId = useId()
 
   return (
@@ -58,7 +62,7 @@ export default function LayersPanel({ isOpen, onOpenChange, groups }) {
       </button>
       <div className="layers-body" id={bodyId} inert={!isOpen}>
         <div className="layers-scroll">
-          <LayerList groups={groups} />
+          <LayerList groups={groups} note={note} />
         </div>
       </div>
     </section>

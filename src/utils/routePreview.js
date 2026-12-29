@@ -1,15 +1,15 @@
 import * as THREE from 'three'
 import { latLonToVector3, distanceKm, getFlightScale } from './geoUtils.js'
-import { createAirportLabel, labelSides } from './sceneUtils.js'
+import { createEndLabels } from './sceneUtils.js'
 
 // The estimated route between the two airports of the Route panel, on the globe before Start is
 // pressed. It has the same thin line, dots and labels as a flight that hasn't been played yet, so
 // nothing seems to change when the flight takes its place.
 
 /**
- * @param {{ departure: object, arrival: object, departureCode: string, arrivalCode: string, isBW: boolean, isMobile: boolean, viewportScale: number }} options
+ * @param {{ departure: object, arrival: object, departureCode: string, arrivalCode: string, isBW: boolean, viewportScale: number }} options
  */
-export function createRoutePreview({ departure, arrival, departureCode, arrivalCode, isBW, isMobile, viewportScale }) {
+export function createRoutePreview({ departure, arrival, departureCode, arrivalCode, isBW, viewportScale }) {
   const group = new THREE.Group()
   group.name = 'route-preview'
 
@@ -35,7 +35,7 @@ export function createRoutePreview({ departure, arrival, departureCode, arrivalC
     return dot
   })
 
-  let labels = [], request = 0, isDisposed = false
+  let labels = [], isDisposed = false
   let drawn = 0, opacity = 1
 
   const show = () => {
@@ -47,7 +47,12 @@ export function createRoutePreview({ departure, arrival, departureCode, arrivalC
     labels.forEach((label, i) => { label.material.opacity = shares[i] })
   }
 
-  const removeLabels = () => labels.forEach(label => { label.removeFromParent(); label.material.map.dispose(); label.material.dispose() })
+  createEndLabels(points, departureCode, arrivalCode).then(made => {
+    if (isDisposed) return made.forEach(label => label.material.dispose())
+    labels = made
+    group.add(...labels)
+    show()
+  })
 
   const preview = {
     group, distance,
@@ -56,25 +61,14 @@ export function createRoutePreview({ departure, arrival, departureCode, arrivalC
     draw(share) { drawn = share; show() },
     setOpacity(value) { opacity = value; show() },
 
-    async setPaper(isPaper) {
-      const current = ++request
+    setPaper(isPaper) {
       dots.forEach(dot => dot.material.color.setHex(isPaper ? 0x1a1a1a : 0xe0e0e0))
-      const { isDepartureSouth, isArrivalSouth } = labelSides(departure, arrival)
-      const made = await Promise.all([
-        createAirportLabel({ code: departureCode, lat: departure.lat, lon: departure.lon, type: 'departure', isSouth: isDepartureSouth, isBW: isPaper, isMobile, scale }),
-        createAirportLabel({ code: arrivalCode, lat: arrival.lat, lon: arrival.lon, type: 'arrival', isSouth: isArrivalSouth, isBW: isPaper, isMobile, scale }),
-      ])
-      if (isDisposed || current !== request) return
-      removeLabels()
-      labels = made
-      labels.forEach(label => group.add(label))
-      show()
     },
 
     dispose() {
       isDisposed = true
       group.removeFromParent()
-      removeLabels()
+      labels.forEach(label => label.material.dispose())
       line.geometry.dispose(); line.material.dispose(); dotGeometry.dispose()
       dots.forEach(dot => dot.material.dispose())
     },

@@ -84,6 +84,21 @@ FLIGHTS.forEach((flight, index) => {
   }
 })
 
+check('the moon line waits for the landing, then is drawn from departure to arrival', () => {
+  const opening = createOpeningFlight({ draw: () => 0 }), { script } = layOut(FLIGHTS[0])
+  opening.begin()
+  const [moonLine] = opening.group.children.flatMap(child => child.children).filter(child => child.name === 'moon-path')
+  const drawn = () => moonLine.children.filter(part => part.visible).reduce((sum, { geometry }) => sum + Math.min(geometry.drawRange.count, geometry.index?.count ?? geometry.attributes.position.count), 0)
+  const seen = []
+  for (let ms = 0; ms < script.turn[0] / 0.9 * 1000; ms += 40) {
+    opening.update(40, false, SCREENS['a laptop'])
+    seen.push({ seconds: ms / 1000 * 0.9, drawn: drawn() })
+  }
+  assert.ok(seen.filter(({ seconds }) => seconds < script.flying[1]).every(({ drawn }) => drawn === 0))
+  const after = seen.filter(({ seconds }) => seconds > script.tell[0]).map(({ drawn }) => drawn)
+  assert.ok(after.every((count, i) => i === 0 || count >= after[i - 1]) && after.at(-1) > 100)
+})
+
 check('sunset and sunrise come when the app says they do', () => {
   // What /flight/LHR-HND/2027-01-15/1100Z shows
   const { leaves, changes } = layOut(FLIGHTS.find(({ to }) => to.city === 'Tokyo'))

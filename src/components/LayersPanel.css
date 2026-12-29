@@ -1,4 +1,4 @@
-/* Layers: one list of switches. In a panel at the bottom left, or in the menu on phones */
+/* Layers: one list of switches. In a panel at the bottom right, or in the menu on phones */
 
 .layers-panel,
 .layer-list {
@@ -6,6 +6,7 @@
   --mid: rgba(255, 255, 255, 0.6);
   --off: rgba(255, 255, 255, 0.22);
   --knob: #1c1e20;
+  --line: rgba(255, 255, 255, 0.08);
   --row: 30px;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   color: var(--mid);
@@ -17,8 +18,8 @@
 .layers-panel {
   --width: 224px;
   position: absolute;
-  left: 20px;
-  bottom: 52px;
+  right: 20px;
+  bottom: 20px;
   z-index: 5;
   width: var(--width);
   border-radius: 24px;
@@ -102,8 +103,8 @@
 
 .layers-scroll {
   min-height: 0;
-  max-height: calc(100vh - 244px);   /* leaves the logo, About and Data free */
-  max-height: calc(100dvh - 244px);
+  max-height: calc(100vh - 88px);   /* the header, and 20px above and below */
+  max-height: calc(100dvh - 88px);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -123,6 +124,34 @@
   font-weight: 400;
   line-height: 16px;
   opacity: 0.75;
+}
+
+/* Where the aurora's strength comes from */
+
+.layers-note {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.4s var(--ease), opacity 0.3s ease;
+}
+
+.layers-note.hidden {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.layers-note p {
+  box-sizing: border-box;
+  min-height: 0;
+  margin: 0 24px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.layers-note:not(.hidden) p {
+  min-height: 61px;      /* two lines, so the panel doesn't jump when they arrive */
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
 }
 
 /* Rows */
@@ -202,10 +231,20 @@
   --mid: rgba(40, 40, 40, 0.62);
   --off: rgba(40, 40, 40, 0.2);
   --knob: #fff;
+  --line: rgba(0, 0, 0, 0.08);
 }
 
 .bw-mode .layers-panel {
   background: rgba(245, 245, 245, 0.95);
+}
+
+/* Narrow windows: the list stays below the search panel */
+
+@media (max-width: 960px) {
+  .layers-scroll {
+    max-height: calc(100vh - 380px);
+    max-height: calc(100dvh - 380px);
+  }
 }
 
 /* Phones held sideways: the open list takes the whole height */
@@ -234,6 +273,9 @@
   .layer-group:nth-child(2) { grid-row: span 2; }  /* Globe beside Sky and View */
   .layer-group { padding-bottom: 8px; }
   .layer-group h3 { padding-inline: 0; font-size: 12px; }
+  .layers-note { grid-column: 1 / -1; }
+  .layers-note p { margin-inline: 0; font-size: 12px; }
+  .layers-note:not(.hidden) p { min-height: 0; padding-bottom: 8px; }
   .layer-row { padding: 0; }
   .layer-switch { width: 36px; height: 20px; border-radius: 10px; }
   .layer-switch::after { width: 16px; height: 16px; }

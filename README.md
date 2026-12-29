@@ -17,7 +17,7 @@ Lightpath calculates the flight trajectory between any two airports and visualiz
 - **Moon visibility** — See when the moon is in view, from which side of the aircraft, and in which phase
 - **Aurora** — See the aurora and where it can appear along the flight, from measured or forecast activity
 - **Sea ice** — The average ice for the day of the flight at both poles, with glaciers and ice shelves
-- **Opening flights** — Real routes play when the site opens, with the moon in its true place and phase
+- **Opening flights** — Real routes play when the site opens, with the moon in its true place and phase, and end with a summary of when the moon and the aurora could be seen
 - **Astronomical accuracy** — Uses NOAA equations for solar declination and Jean Meeus algorithms for solar position
 
 ---
@@ -60,7 +60,9 @@ src/
 │   └── ShareButton.jsx
 ├── services/
 │   ├── fr24.js          # FlightRadar24 API client
-│   └── aurora.js        # Aurora activity for a flight
+│   ├── aurora.js        # Aurora activity for a flight
+│   ├── auroraAlong.js   # The chance of an aurora along a flight
+│   └── auroraWorker.js  # Works it out away from the page
 └── utils/
     ├── geoUtils.js      # Coordinate conversion + flight scaling
     ├── airportSearch.js # Airport search, local city names included
@@ -73,6 +75,7 @@ src/
     ├── air.js           # Glow of the air around the globe
     ├── relief.js        # Mountains with shadows, seen from close by
     ├── moon.js          # The moon of the opening flights, and its light on the sea
+    ├── moonPath.js      # When the moon can be seen, beside the path
     ├── ice.js           # Sea ice by day of the year, glaciers and ice shelves
     ├── auroraUtils.js   # Aurora calculation
     ├── auroraOval.js    # The aurora around the poles
