@@ -67,10 +67,11 @@ reflectedLight.directDiffuse *= mix(1.0, 1.15 * reliefShade, uRelief);
 reflectedLight.directSpecular *= mix(1.0, reliefShade, uRelief);
 reflectedLight.indirectDiffuse *= mix(1.0, mix(0.5, 1.0, reliefShade), uRelief);      // in the shade the sky gives less light too
 if (uMoonlight > 0.0) {
+  // The moon leaves the colours of the night as they are, on flat land and on the sea. It only
+  // shows on the slopes that face it
   vec3 moon = normalize((viewMatrix * vec4(uReliefMoon, 0.0)).xyz), ground = normalize(vPlace);
-  float night = smoothstep(-0.1, -0.24, dot(ground, uReliefSun)), high = smoothstep(-0.02, 0.35, dot(ground, uReliefMoon));
-  float strength = max(0.0, dot(normal, moon)) * mix(1.0, moonShade, uRelief) * night * uMoonlight;
-  strength /= 1.0 + 2.4 * max(0.0, strength - 0.28);      // however high and full the moon, it stays night
-  reflectedLight.directDiffuse += diffuseColor.rgb * mix(vec3(0.80, 0.52, 0.32), vec3(0.62, 0.78, 1.05), high) * strength * mix(2.7, 0.17, oceanFactor);
+  float night = smoothstep(-0.1, -0.24, dot(ground, uReliefSun)), shade = mix(1.0, moonShade, uRelief);
+  float slope = shade * (max(0.0, dot(normal, moon)) - max(0.0, dot(ground, uReliefMoon)));
+  reflectedLight.directDiffuse += diffuseColor.rgb * 3.0 * max(0.0, slope - 0.06) * (1.0 - oceanFactor) * night * uMoonlight;
 }`)
 }

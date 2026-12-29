@@ -4,7 +4,8 @@ import * as THREE from 'three'
 // (NASA's maps, see scripts/build-moon.py), lit by the real sun, so its phase and the shadows in its
 // craters come out by themselves. It is drawn seven times larger than life, or it would be a dot.
 // Near the edge of the globe it is seen through the air, which turns it orange and flattens it a little.
-// Its light falls on the night: on the sea here, on the land in relief.js.
+// Its light is a reflection on the sea, here, and shows on the slopes of mountains, in relief.js. It
+// doesn't change the colours of the night.
 
 const SIZE = 1.85 * Math.PI / 180       // half its width in the sky; the real one is 0.26°
 const HALO = 4                          // how far the glow around it goes, in the same measure
@@ -129,7 +130,7 @@ const SEA_FRAGMENT = `
     vec3 h = normalize(v + uMoon);
     float c = max(dot(n, h), 0.001), lean = (1.0 - c * c) / (c * c);
     float mirror = 0.05 + 0.95 * pow(1.0 - max(dot(v, h), 0.0), 4.0);
-    float smoothPath = 0.34 * exp(-lean / 0.004) + 0.22 * exp(-lean / 0.018) + 0.10 * exp(-lean / 0.08);
+    float smoothPath = 0.34 * exp(-lean / 0.004) + 0.20 * exp(-lean / 0.018);
     float chance = min(0.85, 0.75 * exp(-lean / 0.010) + 0.38 * exp(-lean / 0.045));
     // Always a few pixels wide: from far away, points of twice the size take over
     float level = log2(max(0.0008, 2.6 * sqrt(length(dFdx(vPlace)) * length(dFdy(vPlace))))), whole = floor(level), part = level - whole;

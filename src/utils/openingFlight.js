@@ -13,9 +13,9 @@ import { createTextSprite, createTransitionLabelTexture } from './sceneUtils.js'
 // momentum of its own to stutter or overshoot. The camera itself is not moved: update() works out
 // a pose, and the app applies it for drawing only.
 
-// Real nonstop routes, each on a day and at an hour that give it a sunset, a night and a sunrise,
-// and most of them a moonrise that the camera sees. After adding one, run
-// tests/opening-flight-test.mjs.
+// Real nonstop routes, each on a day and at an hour that give it a sunset, a night and a sunrise, a
+// low sun over the land (a high one makes the mountains look flat), and most of them a moonrise that
+// the camera sees. After adding one, run tests/opening-flight-test.mjs.
 const LONDON = { city: 'London', lat: 51.4706, lon: -0.4619 }
 const TOKYO = { city: 'Tokyo', lat: 35.5523, lon: 139.78 }
 const VANCOUVER = { city: 'Vancouver', lat: 49.1939, lon: -123.184 }
@@ -33,13 +33,13 @@ const AUCKLAND = { city: 'Auckland', lat: -37.0081, lon: 174.792 }
 
 export const FLIGHTS = [
   { from: LONDON, to: TOKYO, departure: '2027-01-15T11:00:00Z' },             // under the aurora
-  { from: VANCOUVER, to: FRANKFURT, departure: '2027-12-18T23:00:00Z' },      // moonrise in the aurora, then Greenland by moonlight
+  { from: VANCOUVER, to: FRANKFURT, departure: '2027-12-18T23:00:00Z' },      // moonrise in the aurora, then the mountains of Greenland by its light
   { from: NEW_YORK, to: PARIS, departure: '2027-09-24T22:00:00Z' },           // a crescent moon rises in the aurora
   { from: DUBAI, to: LOS_ANGELES, departure: '2027-12-20T10:00:00Z' },        // over the pole, with two sunsets and a half moon
-  { from: JOHANNESBURG, to: SYDNEY, departure: '2027-09-20T10:00:00Z' },      // moonrise next to the southern aurora
-  { from: SYDNEY, to: SANTIAGO, departure: '2027-10-20T02:00:00Z' },          // moonrise over the South Pacific
-  { from: SAO_PAULO, to: JOHANNESBURG, departure: '2027-11-16T19:00:00Z' },   // a nearly full moon on the South Atlantic
-  { from: SINGAPORE, to: AUCKLAND, departure: '2027-02-23T08:00:00Z' },       // across the equator, then Australia by moonlight
+  { from: JOHANNESBURG, to: SYDNEY, departure: '2027-07-23T15:00:00Z' },      // moonrise next to the southern aurora
+  { from: SYDNEY, to: SANTIAGO, departure: '2027-07-24T05:30:00Z' },          // moonrise over the South Pacific, and the Andes in the afternoon
+  { from: SAO_PAULO, to: JOHANNESBURG, departure: '2027-09-20T20:30:00Z' },   // moonlight on the South Atlantic
+  { from: SINGAPORE, to: AUCKLAND, departure: '2027-08-21T10:00:00Z' },       // across the equator, with a moonrise over Indonesia
 ]
 
 // ---------- the script, in seconds ----------
