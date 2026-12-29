@@ -1,5 +1,6 @@
 // Checks the flights that play when the site opens (src/utils/openingFlight.js): that each has
-// something to show, that the camera moves without jolts, and that the plane stays in sight.
+// something to show, that the camera and the sun move without jolts, also from one flight to the
+// next, and that the plane stays in sight.
 // Run with: node tests/opening-flight-test.mjs
 import assert from 'node:assert/strict'
 
@@ -10,6 +11,9 @@ console.warn = () => {}
 
 const THREE = await import('three')
 const { FLIGHTS, createDeck, createOpeningFlight, layOut } = await import('../src/utils/openingFlight.js')
+
+const { latLonToVector3 } = await import('../src/utils/geoUtils.js')
+const { createSkyClock } = await import('../src/utils/skyClock.js')
 
 const check = (name, test) => { test(); console.log(`  ok    ${name}`) }
 const SCREENS = {
@@ -39,8 +43,16 @@ FLIGHTS.forEach((flight, index) => {
     const { width, height, panelBottom } = screen
     const turning = [], hidden = []      // the globe also turns to the next flight at the end, faster but from afar
     let before = null
+    const clock = createSkyClock(), sunMoves = []      // degrees between two frames
+    let sunBefore = null
 
     for (let i = 0; i < (script.length + 1) * FPS; i++) {
+      if (FPS === 60) {
+        const { latitude, longitude } = clock.at(opening.departure, opening.time, opening.departure, 1000 / FPS, 7000)
+        const sun = latLonToVector3(latitude, longitude, 1)
+        if (sunBefore) sunMoves.push(sunBefore.angleTo(sun) * 180 / Math.PI)
+        sunBefore = sun
+      }
       opening.update(1000 / FPS, false, screen)
       const { position, quaternion, fov, centreY } = opening.pose
       if (before) turning.push(before.angleTo(quaternion) * 180 / Math.PI * FPS)
@@ -61,6 +73,10 @@ FLIGHTS.forEach((flight, index) => {
     if (FPS === 60) check(`${name}: a smooth camera, ${fastest.toFixed(0)}° a second at most`, () => {
       assert.ok(fastest < 60, `${fastest.toFixed(0)}° a second, ${(turning.indexOf(fastest) / FPS).toFixed(1)} s in`)
       assert.ok(jolt < 1, `changes by ${jolt.toFixed(2)}° a second between two frames`)
+    })
+    if (FPS === 60) check(`${name}: the sun moves smoothly, also to the next flight`, () => {
+      const jump = Math.max(...sunMoves.slice(1).map((move, i) => Math.abs(move - sunMoves[i])))
+      assert.ok(jump < 0.03, `a jump of ${jump.toFixed(2)}°`)
     })
     check(`${name} on ${where}: the plane in sight`, () => assert.deepEqual([...new Set(hidden)], []))
   }

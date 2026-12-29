@@ -14,7 +14,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { latLonToVector3, getFlightScale, getViewportScale, estimateFlightHours } from './utils/geoUtils'
 import { lightColour, paperColour } from './utils/lightColours'
 import { indexAirports, searchAirports as searchAirportIndex } from './utils/airportSearch'
-import { calculateSolarDeclination, getSubsolarPoint, getSunAngle, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
+import { getSubsolarPoint, getSunAngle, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
 import { createAirportLabel, createAirportLabelTexture, createTransitionLabelTexture, labelSides } from './utils/sceneUtils'
 import { animateValue, animateOver } from './utils/animationUtils'
 import { createSceneWatcher } from './utils/sceneWatcher'
@@ -241,12 +241,9 @@ function App() {
   }
 
   // Calculate points along a twilight boundary with latitude-dependent width
-  const calculateTwilightBoundary = (sunDirection, baseElevationAngle, currentTime) => {
+  const calculateTwilightBoundary = (sunDirection, baseElevationAngle, sunDeclination) => {
     const points = []
     const numPoints = 360
-    
-    // Calculate solar declination
-    const sunDeclination = calculateSolarDeclination(currentTime)
     
     // Subsolar point
     const subsolarLat = Math.asin(sunDirection.y)
@@ -322,11 +319,9 @@ function App() {
   // already drawn for this time are skipped, and so are hidden ones: all of them while
   // the layer is off (the default), and the night-side twilight lines always, as they
   // are never shown.
-  const updateTwilightLines = (sunDirection, currentTime) => {
+  const updateTwilightLines = (sunDirection, time, sunDeclination) => {
     const lines = twilightLinesRef.current
     if (!lines.terminatorDay) return
-
-    const time = currentTime.getTime()
 
     const updateLine = (line, direction, elevationAngle) => {
       if (!line.visible || line.userData.time === time) return
@@ -334,7 +329,7 @@ function App() {
 
       // Line2 uses a flat position array instead of setFromPoints
       const positions = []
-      calculateTwilightBoundary(direction, elevationAngle, currentTime).forEach(p => {
+      calculateTwilightBoundary(direction, elevationAngle, sunDeclination).forEach(p => {
         positions.push(p.x, p.y, p.z)
       })
       line.geometry.setPositions(positions)
@@ -1067,7 +1062,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       sceneRefs.twilightMaterial.uniforms.sunDeclination.value = sky.latitude
 
       // Update twilight boundary lines
-      updateTwilightLines(sunDirection, new Date(sky.ms))
+      updateTwilightLines(sunDirection, sky.ms, sky.latitude)
 
       air.material.uniforms.uSun.value.copy(sunDirection)
       reliefUniforms.uReliefSun.value.copy(sunDirection)
@@ -1086,9 +1081,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       planeTexture,
       planePaperTexture: planeBWTexture,
       glowTexture: navGlowTexture,
+      loadTexture: (texture) => renderer.initTexture(texture),
       isStill: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     })
     scene.add(opening.group)
+    renderer.compile(opening.group, camera, scene)      // now, not when the plane first appears
     openingRef.current = opening
     if (isOpening) opening.begin()
     const endOpening = () => setIsOpening(false)  // touching the globe hands it over
@@ -1165,9 +1162,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       // Light the globe for the opening flight, the flight being played, the route being looked at, or now
       if (!opening.isEnding) {
-        // From one flight to the next the sun takes as long as the globe
+        // From one flight to the next the sun takes as long as the globe, and waits for it after a hiccup
         const { departure } = opening
-        updateSun(`opening ${departure}`, opening.time, departure, elapsed, opening.strength === 1 ? 7000 : 1500)
+        updateSun(`opening ${departure}`, opening.time, departure, Math.min(elapsed, 50), opening.strength === 1 ? 7000 : 1500)
         if (departure !== openingDeparture) {
           openingDeparture = departure
           setOpeningDeparture(departure)

@@ -236,15 +236,14 @@ function createLine({ pointAt, headingAt, sunAngleAt }) {
 
 // ---------- one flight in the scene ----------
 
-function createFlight(route, isPaper) {
+function createFlight(route, isPaper, loadTexture) {
   const group = new THREE.Group()
   const line = createLine(route)
   group.add(line)
 
   // The two cities, and the moments when the light changes (as on every other flight)
-  const dotMaterial = new THREE.MeshBasicMaterial({ transparent: true })
   const dots = [route.from, route.to].map(({ lat, lon }) => {
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 16), dotMaterial)
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 16), new THREE.MeshBasicMaterial({ transparent: true }))
     dot.position.copy(latLonToVector3(lat, lon, RADIUS))
     group.add(dot)
     return dot
@@ -269,6 +268,7 @@ function createFlight(route, isPaper) {
       if (i < 2) sprite.position.copy(dots[i].position)
       else route.pointAt(route.changes[i - 2].u, sprite.position).multiplyScalar(RADIUS)
       group.add(sprite)
+      loadTexture(sprite.material.map)
     })
   }
 
@@ -278,7 +278,7 @@ function createFlight(route, isPaper) {
     setPaper(paper) {
       isPaper = paper
       line.material.uniforms.uPaper.value = paper ? 1 : 0
-      dotMaterial.color.setHex(paper ? 0x1a1a1a : 0xe0e0e0)
+      dots.forEach(dot => dot.material.color.setHex(paper ? 0x1a1a1a : 0xe0e0e0))
       makeLabels()
     },
 
@@ -293,11 +293,13 @@ function createFlight(route, isPaper) {
       uniforms.uDrawn.value = drawn
       uniforms.uShown.value = shown
 
+      // The first city comes in at once, the second when the line gets there
+      const arrived = (i) => isStill ? 1 : during(seconds, i ? [DRAW[1] - 0.3, DRAW[1] + 0.5] : [0, 0.8])
       dots.forEach((dot, i) => {
         dot.scale.setScalar(Math.max(0.004, 3.2 * pixel * eye.distanceTo(dot.position)))
-        dot.visible = shown > 0 && (i === 0 || drawn > 0.99)
+        dot.material.opacity = shown * arrived(i)
+        dot.visible = dot.material.opacity > 0
       })
-      dotMaterial.opacity = shown
 
       // Names and times belong to the view from afar
       const named = (1 - ease(close * 2.2)) * shown
@@ -307,7 +309,7 @@ function createFlight(route, isPaper) {
           const { width, height } = sprite.material.map.image, scale = (isNarrow ? 74 : 92) * distance / 600
           sprite.scale.set(width * scale, height * scale, 1)
           sprite.center.x = isNarrow ? (i === 0) === route.isLeftToRight ? 0.26 : 0.74 : 0.5      // long names would run off a phone
-          sprite.material.opacity = named * (isStill ? 1 : during(seconds, i ? [DRAW[1] - 0.3, DRAW[1] + 0.5] : [0, 0.8]))
+          sprite.material.opacity = named * arrived(i)
         } else {
           const tall = (isNarrow ? 26 : 30) * distance
           sprite.scale.set(tall * 3, tall, 1)
@@ -321,8 +323,7 @@ function createFlight(route, isPaper) {
       request++
       group.removeFromParent()
       removeLabels()
-      line.geometry.dispose(); line.material.dispose(); dotMaterial.dispose()
-      dots.forEach(dot => dot.geometry.dispose())
+      for (const mesh of [line, ...dots]) { mesh.geometry.dispose(); mesh.material.dispose() }
     },
   }
   flight.setPaper(isPaper)
@@ -353,10 +354,11 @@ export function createDeck(count, random = Math.random) {
  * @param {THREE.Texture} planeTexture
  * @param {THREE.Texture} planePaperTexture
  * @param {THREE.Texture} glowTexture - for the lights on the wings
+ * @param {(texture: THREE.Texture) => void} [loadTexture] - sends one to the graphics card before it is needed
  * @param {boolean} isStill - no motion: a finished flight, seen whole
  * @param {() => number} [draw] - picks the next of FLIGHTS
  */
-export function createOpeningFlight({ planeTexture, planePaperTexture, glowTexture, isStill = false, draw = createDeck(FLIGHTS.length) }) {
+export function createOpeningFlight({ planeTexture, planePaperTexture, glowTexture, loadTexture = () => {}, isStill = false, draw = createDeck(FLIGHTS.length) }) {
   const group = new THREE.Group()
   group.name = 'opening-flight'
   group.visible = false
@@ -374,11 +376,15 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
   })
 
   let isPaper = false
-  const getFlight = () => createFlight(layOut(FLIGHTS[draw()]), isPaper)
-  let flight = getFlight(), next = null
+  const getFlight = () => createFlight(layOut(FLIGHTS[draw()]), isPaper, loadTexture)
+  let flight = getFlight(), next = null, previous = null
   group.add(flight.group)
   const goOn = () => {
-    flight.dispose()
+    // The old flight is thrown away later, at a quiet moment. With it would go its shaders, and
+    // the new one would have to wait for the same ones to be compiled again
+    previous?.dispose()
+    previous = flight
+    previous.group.removeFromParent()
     flight = next ?? getFlight()
     next = null
     group.add(flight.group)
@@ -441,7 +447,11 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       if (opening.isOver) { group.visible = false; return }
 
       if (!isStill && !isWaiting) seconds += Math.min(ms, 50) / 1000      // after a hiccup, carry on instead of jumping
-      if (!isStill && seconds >= flight.route.script.getNext) next ??= getFlight()
+      if (!isStill && seconds >= flight.route.script.getNext && !next) {
+        previous?.dispose()
+        previous = null
+        next = getFlight()
+      }
       if (seconds >= flight.route.script.length) { seconds -= flight.route.script.length; goOn() }
 
       const { route } = flight, { script } = route
@@ -457,7 +467,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       const away = 2 / Math.sin(Math.atan(size / (height / 2) * farHalf))
       afar.copy(route.fromAfar)
       if (isTurning()) afar.slerp(next.route.fromAfar, during(seconds, script.turn))
-      if (!isStill) afar.multiply(turn.setFromAxisAngle(upwards, 4 * Math.sin((seconds / script.length - 0.12) * 2 * Math.PI) * Math.PI / 180))
+      if (!isStill) afar.multiply(turn.setFromAxisAngle(upwards, -4 * Math.cos(seconds / script.length * 2 * Math.PI) * Math.PI / 180))
       farEye.set(0, 0, 1).applyQuaternion(afar)
 
       // Close by: around the plane
@@ -481,7 +491,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       back.copy(pose.position).sub(target).normalize()
       pose.quaternion.setFromRotationMatrix(matrix.lookAt(back, centre, up))
       pose.fov = mix(farFov, isNarrow ? 62 : 52, close)
-      pose.centreY = mix(0.5, mix(freeTop, 1, isNarrow ? 0.44 : 0.46), close)
+      pose.centreY = mix(0.5, mix(freeTop, 1, isNarrow ? 0.36 : 0.38), close)
 
       // The plane would pass behind the panel on the way in and out: move everything down, gently
       const isFlying = isStill ? 0 : during(seconds, [2, TAKE_OFF]) * (1 - during(seconds, [script.flying[1] - 2, script.flying[1] + 1]))
@@ -525,6 +535,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
     dispose() {
       flight.dispose()
       next?.dispose()
+      previous?.dispose()
       group.removeFromParent()
       plane.geometry.dispose(); plane.material.dispose()
       lights.forEach(light => light.material.dispose())      // sprites all share one geometry
