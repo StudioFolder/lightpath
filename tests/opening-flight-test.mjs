@@ -13,6 +13,8 @@ const THREE = await import('three')
 const { FLIGHTS, createDeck, createOpeningFlight, layOut } = await import('../src/utils/openingFlight.js')
 
 const { latLonToVector3 } = await import('../src/utils/geoUtils.js')
+const { moonAt } = await import('../src/utils/moon.js')
+const { default: SunCalc } = await import('suncalc')
 const { createSkyClock } = await import('../src/utils/skyClock.js')
 
 const check = (name, test) => { test(); console.log(`  ok    ${name}`) }
@@ -87,6 +89,16 @@ check('sunset and sunrise come when the app says they do', () => {
   const { leaves, changes } = layOut(FLIGHTS.find(({ to }) => to.city === 'Tokyo'))
   assert.equal(new Date(leaves).toISOString(), '2027-01-15T11:00:00.000Z')
   assert.deepEqual(changes.map(({ type, time }) => `${type} ${time}`), ['sunset 2h 48m', 'sunrise 10h 45m'])
+})
+
+check('the moon is where suncalc says it is', () => {
+  const moon = new THREE.Vector3()
+  for (let day = 0; day < 365; day += 7.3) {
+    const ms = Date.UTC(2027, 0, 1) + day * 86_400_000, { x, y, z } = moonAt(ms, moon)
+    const latitude = Math.asin(y) * 180 / Math.PI, longitude = Math.atan2(-z, x) * 180 / Math.PI
+    assert.ok(latLonToVector3(latitude, longitude, 1).distanceTo(moon) < 1e-9)
+    assert.ok(SunCalc.getMoonPosition(new Date(ms), latitude, longitude).altitude > 89.99 * Math.PI / 180, 'not overhead')
+  }
 })
 
 check('every flight comes round, and none twice in a row', () => {

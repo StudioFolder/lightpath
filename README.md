@@ -65,6 +65,7 @@ src/
     ├── lightColours.js  # Colours of a path, by the light
     ├── air.js           # Glow of the air around the globe
     ├── relief.js        # Mountains with shadows, seen from close by
+    ├── moon.js          # The moon of the opening flights, and its light on the sea
     ├── sceneUtils.js    # Labels on the globe
     ├── animationUtils.js # Fade animations
     ├── sceneWatcher.js  # Skips drawing while nothing moves
@@ -77,6 +78,7 @@ src/
 scripts/
 ├── build-airports.js    # OurAirports CSV → airports.json
 ├── build-city-names.js  # GeoNames + OurAirports → city-names.json
+├── build-moon.py        # NASA's CGI Moon Kit → moon.webp
 └── build-airlines.js    # iata-utils CSV → airlines.json
 
 api/
@@ -128,6 +130,7 @@ node tests/flight-lookup-test.mjs
 Airport data: [OurAirports](https://ourairports.com/data/)
 Astronomical calculations: [solar-calculator](https://www.npmjs.com/package/solar-calculator) (NOAA) and [suncalc](https://github.com/mourner/suncalc) (Jean Meeus)
 Topography: [NASA](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/topography-bathymetry-maps/)
+Moon: [NASA's Scientific Visualization Studio](https://svs.gsfc.nasa.gov/4720), from Lunar Reconnaissance Orbiter data
 
 Designed and developed by [Studio Folder](https://www.studiofolder.it)
 

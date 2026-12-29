@@ -6,7 +6,7 @@ import * as THREE from 'three'
 const AIR_TOP = 0.11
 const AIR_FRAGMENT = `
   precision highp float;
-  uniform vec3 uSun; uniform float uOpacity;
+  uniform vec3 uSun; uniform vec3 uMoon; uniform float uMoonlight; uniform float uOpacity;
   varying vec3 vPosition;
   const int STEPS = 12;
   vec3 airColour(float angle) {
@@ -28,7 +28,9 @@ const AIR_FRAGMENT = `
     for (int i = 0; i < STEPS; i++) {
       vec3 p = o + d * (t0 + dt * (float(i) + 0.35 + 0.3 * grain));
       float up = length(p) - 2.0, angle = degrees(acos(clamp(dot(p, uSun) / (2.0 + up), -1.0, 1.0)));
-      sum += airColour(angle - 60.0 * up) * exp(-up / 0.020) * dt;      // higher air sees the sun for longer
+      vec3 light = airColour(angle - 60.0 * up);      // higher air sees the sun for longer
+      if (uMoonlight > 0.0) light += vec3(0.055, 0.075, 0.115) * uMoonlight * smoothstep(-0.05, 0.35, dot(p, uMoon) / (2.0 + up));
+      sum += light * exp(-up / 0.020) * dt;
     }
     vec3 colour = (1.0 - exp(-1.9 * sum)) * uOpacity;
     vec3 u = fract(vec3(gl_FragCoord.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -37,10 +39,10 @@ const AIR_FRAGMENT = `
   }
 `
 
-/** Set uSun to the direction of the sun, and uOpacity to 0 for none. */
+/** Set uSun and uMoon to where they are, uMoonlight to how much light the moon gives (0 to 1), and uOpacity to 0 for no air. */
 export function createAir() {
   const material = new THREE.ShaderMaterial({
-    uniforms: { uSun: { value: new THREE.Vector3(1, 0, 0) }, uOpacity: { value: 0 } },
+    uniforms: { uSun: { value: new THREE.Vector3(1, 0, 0) }, uMoon: { value: new THREE.Vector3(-1, 0, 0) }, uMoonlight: { value: 0 }, uOpacity: { value: 0 } },
     vertexShader: 'varying vec3 vPosition; void main() { vPosition = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: AIR_FRAGMENT,
     transparent: true, depthTest: false, depthWrite: false,

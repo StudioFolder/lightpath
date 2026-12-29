@@ -1,19 +1,19 @@
 // Mountains with real light, for when the camera is close to the ground: each slope is lit by how
 // it faces the sun, and a mountain that stands between a point and the sun puts it in the shade.
-// Heights are exaggerated, or they would hardly show. It takes the place of the simpler relief of
+// Heights are exaggerated, or they would hardly show. At night the moon takes over from the sun. It takes the place of the simpler relief of
 // the globe seen from afar as uRelief goes from 0 to 1.
 
 const EXAGGERATION = 7
 const HIGHEST = 8.85 / 6371 * 2 * EXAGGERATION      // white on the height map, in the units of the scene (the globe's radius is 2)
 
 const reliefFunctions = (steps) => `
-uniform float uRelief; uniform vec3 uReliefSun;
+uniform float uRelief; uniform vec3 uReliefSun; uniform vec3 uReliefMoon; uniform float uMoonlight;
 varying vec3 vPlace;
-float reliefShade = 1.0;
+float reliefShade = 1.0, moonShade = 1.0;
 
 float heightAt(vec2 uv, float lod) { return textureLod(elevationMap, uv, lod).r * ${HIGHEST.toFixed(5)}; }
 
-// The way the ground faces; also works out reliefShade, from 0 in the shade to 1 in the sun
+// The way the ground faces; also works out the two shades, from 0 to 1 in full sun and full moonlight
 vec3 reliefNormal(vec2 uv) {
   vec3 n = normalize(vPlace), east = normalize(vec3(n.z, 0.0, -n.x)), north = cross(n, east);
   vec2 toUv = vec2(0.0795775 / max(length(n.xz), 0.05), 0.1591549);      // from distances on the ground to the map
@@ -27,8 +27,10 @@ vec3 reliefNormal(vec2 uv) {
   vec2 slope = vec2(ne + se - nw - sw + 2.0 * (heightAt(uv + e, lod) - heightAt(uv - e, lod)),
                     ne + nw - se - sw + 2.0 * (heightAt(uv + o, lod) - heightAt(uv - o, lod))) / (8.0 * d);
 
-  float up = dot(n, uReliefSun), rise = up / max(sqrt(1.0 - up * up), 0.001);
-  vec3 along = normalize(uReliefSun - n * up);
+  bool isMoonlit = uMoonlight > 0.0 && dot(n, uReliefSun) < -0.1;      // the sun is well down: no mountain is in it
+  vec3 source = isMoonlit ? uReliefMoon : uReliefSun;
+  float up = dot(n, source), rise = up / max(sqrt(1.0 - up * up), 0.001);
+  vec3 along = normalize(source - n * up);
   vec2 towardsSun = vec2(dot(along, east), dot(along, north)) * toUv;
   float ground = heightAt(uv, lod) + 0.0002, reach = min(${HIGHEST.toFixed(5)} / max(rise, 0.04), 0.12);
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -39,7 +41,9 @@ vec3 reliefNormal(vec2 uv) {
     float h = heightAt(uv + towardsSun * s, lod + log2(1.0 + s * 6.0 / texel / 24.0));
     blocked = max(blocked, (h - ray) / (0.0004 + 0.05 * s));      // softer further from the mountain
   }
-  reliefShade = 1.0 - smoothstep(0.0, 1.0, blocked);
+  float open = 1.0 - smoothstep(0.0, 1.0, blocked);
+  reliefShade = isMoonlit ? 0.0 : open;
+  moonShade = isMoonlit ? open : 0.0;
   return normalize(n - east * slope.x - north * slope.y);
 }
 `
@@ -48,8 +52,8 @@ vec3 reliefNormal(vec2 uv) {
  * Adds the relief to the globe's material. Call it from onBeforeCompile, after the shader has been
  * given its elevationMap.
  * @param {object} shader
- * @param {{ uRelief: { value: number }, uReliefSun: { value: THREE.Vector3 } }} uniforms
- * @param {number} steps - how carefully to look for mountains towards the sun
+ * @param {{ uRelief: { value: number }, uReliefSun: { value: THREE.Vector3 }, uReliefMoon: { value: THREE.Vector3 }, uMoonlight: { value: number } }} uniforms
+ * @param {number} steps - how carefully to look for mountains towards the light
  */
 export function addRelief(shader, uniforms, steps) {
   Object.assign(shader.uniforms, uniforms)
@@ -61,5 +65,12 @@ if (uRelief > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(r
   change('fragmentShader', '#include <lights_fragment_end>', `#include <lights_fragment_end>
 reflectedLight.directDiffuse *= mix(1.0, 1.15 * reliefShade, uRelief);
 reflectedLight.directSpecular *= mix(1.0, reliefShade, uRelief);
-reflectedLight.indirectDiffuse *= mix(1.0, mix(0.5, 1.0, reliefShade), uRelief);      // in the shade the sky gives less light too`)
+reflectedLight.indirectDiffuse *= mix(1.0, mix(0.5, 1.0, reliefShade), uRelief);      // in the shade the sky gives less light too
+if (uMoonlight > 0.0) {
+  vec3 moon = normalize((viewMatrix * vec4(uReliefMoon, 0.0)).xyz), ground = normalize(vPlace);
+  float night = smoothstep(-0.1, -0.24, dot(ground, uReliefSun)), high = smoothstep(-0.02, 0.35, dot(ground, uReliefMoon));
+  float strength = max(0.0, dot(normal, moon)) * mix(1.0, moonShade, uRelief) * night * uMoonlight;
+  strength /= 1.0 + 2.4 * max(0.0, strength - 0.28);      // however high and full the moon, it stays night
+  reflectedLight.directDiffuse += diffuseColor.rgb * mix(vec3(0.80, 0.52, 0.32), vec3(0.62, 0.78, 1.05), high) * strength * mix(2.7, 0.17, oceanFactor);
+}`)
 }

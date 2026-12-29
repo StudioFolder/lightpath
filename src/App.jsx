@@ -23,6 +23,7 @@ import { createAuroraOval } from './utils/auroraOval'
 import { createAuroraWings } from './utils/auroraWings'
 import { createAir } from './utils/air'
 import { addRelief } from './utils/relief'
+import { createMoon } from './utils/moon'
 import { createOpeningFlight } from './utils/openingFlight'
 import { createRoutePreview } from './utils/routePreview'
 import { createCameraView } from './utils/cameraView'
@@ -48,6 +49,7 @@ const HOME_DISTANCE = 3.5  // from the globe's centre to the camera, where the w
 // document body, and meta theme-color. Mirror values in App.css :root / .bw-mode.
 const BG_COLOR_DARK = '#2a2d31'   // tweak this to test color mode background
 const BG_COLOR_BW   = '#f5f5f5'
+const BG_COLOR_NIGHT = '#0d0f14'  // the sky during the night of an opening flight
 
 // ===== DRAWING AND PLAYBACK (milliseconds) =====
 const MAX_IDLE_MS = 1000          // redraw at least this often, as a safety net
@@ -167,6 +169,7 @@ function App() {
   const navLightsRef = useRef({ port: null, starboard: null })
   const twilightSphereRef = useRef(null)
   const airRef = useRef(null)    // the glow around the globe
+  const skyColorRef = useRef(new THREE.Color(BG_COLOR_DARK))    // of the mode; the night darkens it
   const twilightLinesRef = useRef({
     terminatorDay: null,
     terminatorNight: null,
@@ -551,7 +554,8 @@ function App() {
 
     // 1. Create the scene
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(BG_COLOR_DARK)
+    scene.background = skyColorRef.current.clone()
+    const nightColor = new THREE.Color(BG_COLOR_NIGHT)
     sceneRef.current = scene  // Store scene reference
 
     // 2. Create the camera
@@ -620,8 +624,8 @@ function App() {
 
     const oceanMaskTexture = asGreyscale(new THREE.TextureLoader().load('/ocean-mask.webp', () => {
       oceanMaskTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
-      oceanMaskTextureRef.current = oceanMaskTexture
     }))
+    oceanMaskTextureRef.current = oceanMaskTexture      // now: the switch of Paper Mode may need it before it has loaded
 
     const bumpTexture = asGreyscale(new THREE.TextureLoader().load(isMobile ? '/earth-bump-mobile.jpg' : '/earth-bump.jpg', () => {
       bumpTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
@@ -629,7 +633,7 @@ function App() {
       openingWaitsForRef.current.delete('relief')
     }))
 
-    const reliefUniforms = { uRelief: { value: 0 }, uReliefSun: { value: new THREE.Vector3(1, 0, 0) } }
+    const reliefUniforms = { uRelief: { value: 0 }, uReliefSun: { value: new THREE.Vector3(1, 0, 0) }, uReliefMoon: { value: new THREE.Vector3(-1, 0, 0) }, uMoonlight: { value: 0 } }
     const material = new THREE.MeshStandardMaterial({
       map: earthTexture,
       roughness: 0.9,
@@ -739,6 +743,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     const air = createAir()
     scene.add(air)
     airRef.current = air
+
+    // The moon, for the opening flights
+    const moon = createMoon(oceanMaskTexture, texture => renderer.initTexture(texture))
+    scene.add(moon.group)
     const glowGeometry = new THREE.SphereGeometry(2.05, 64, 64)
     const glowMaterial = new THREE.ShaderMaterial({
       uniforms: {
@@ -850,10 +858,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       },
       vertexShader: `
         varying vec3 vWorldNormal;
+        varying vec3 vToEye;
         
         void main() {
           // Calculate world space normal
           vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
+          vToEye = cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }
       `,
@@ -862,6 +872,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         uniform float sunDeclination;
         uniform float overlayIntensity;
         varying vec3 vWorldNormal;
+        varying vec3 vToEye;
         
         void main() {
           // Calculate angle between surface normal and sun direction in world space
@@ -928,6 +939,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
           // Output black with calculated opacity and dithering
           float finalDarkness = clamp(darkness * overlayIntensity + dither, 0.0, 1.0);
+
+          // This sphere is a little larger than the globe: nothing where it sticks out, or the
+          // moonlit night would have a black edge
+          finalDarkness *= smoothstep(0.045, 0.055, dot(normal, normalize(vToEye)));
           gl_FragColor = vec4(0.0, 0.0, 0.0, finalDarkness);
         }
       `,
@@ -1085,7 +1100,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       isStill: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     })
     scene.add(opening.group)
-    renderer.compile(opening.group, camera, scene)      // now, not when the plane first appears
+    for (const group of [opening.group, moon.group]) renderer.compile(group, camera, scene)      // now, not when the plane or the moon first appears
     openingRef.current = opening
     if (isOpening) opening.begin()
     const endOpening = () => setIsOpening(false)  // touching the globe hands it over
@@ -1197,6 +1212,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
       atmosphereGlow.material.uniforms.share.value = (1 - air.material.uniforms.uOpacity.value) * (1 - opening.strength)
       reliefUniforms.uRelief.value = isBWModeRef.current ? 0 : opening.closeness
+      scene.background.copy(skyColorRef.current).lerp(nightColor, opening.darkness * air.material.uniforms.uOpacity.value)      // not in Paper Mode
+      moon.update(opening.time, reliefUniforms.uReliefSun.value, opening.presence, opening.closeness, isBWModeRef.current)
+      for (const uniform of [reliefUniforms.uReliefMoon, air.material.uniforms.uMoon]) uniform.value.copy(moon.direction)
+      reliefUniforms.uMoonlight.value = air.material.uniforms.uMoonlight.value = moon.light
 
       // How far along the path the plane is. animationProgressRef is a fraction of
       // the flight's *time*; on flight-mode routes the two differ (see createTimeToPath).
@@ -1533,6 +1552,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       isDisposed = true
       renderer.domElement.removeEventListener('pointerdown', endOpening)
       opening.dispose()
+      moon.dispose()
       openingRef.current = null
       auroraOvalRef.current?.dispose()
       auroraOvalRef.current = null
@@ -4158,7 +4178,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
       
       // Capture starting values
-      const startBg = sceneRef.current.background.clone()
+      const startBg = skyColorRef.current.clone()
       const startAmbient = ambientLightRef.current?.intensity || 0.3
       const startOverlay = twilightSphereRef.current?.material.uniforms.overlayIntensity.value || 0.65
       
@@ -4205,7 +4225,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         const easeT = t * (2 - t) // Ease out
         
         // Interpolate background color
-        sceneRef.current.background.lerpColors(startBg, targets.bgColor, easeT)
+        skyColorRef.current.lerpColors(startBg, targets.bgColor, easeT)
         
         // Interpolate ambient light
         if (ambientLightRef.current) {

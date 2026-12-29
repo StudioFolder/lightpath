@@ -13,8 +13,9 @@ import { createTextSprite, createTransitionLabelTexture } from './sceneUtils.js'
 // momentum of its own to stutter or overshoot. The camera itself is not moved: update() works out
 // a pose, and the app applies it for drawing only.
 
-// Real nonstop routes, each on a day and at an hour that give it a sunset, a night and a sunrise.
-// After adding one, run tests/opening-flight-test.mjs.
+// Real nonstop routes, each on a day and at an hour that give it a sunset, a night and a sunrise,
+// and most of them a moonrise that the camera sees. After adding one, run
+// tests/opening-flight-test.mjs.
 const LONDON = { city: 'London', lat: 51.4706, lon: -0.4619 }
 const TOKYO = { city: 'Tokyo', lat: 35.5523, lon: 139.78 }
 const VANCOUVER = { city: 'Vancouver', lat: 49.1939, lon: -123.184 }
@@ -32,13 +33,13 @@ const AUCKLAND = { city: 'Auckland', lat: -37.0081, lon: 174.792 }
 
 export const FLIGHTS = [
   { from: LONDON, to: TOKYO, departure: '2027-01-15T11:00:00Z' },             // under the aurora
-  { from: VANCOUVER, to: FRANKFURT, departure: '2027-11-15T23:00:00Z' },      // under the aurora
-  { from: NEW_YORK, to: PARIS, departure: '2027-03-20T22:40:00Z' },           // a short night
-  { from: DUBAI, to: LOS_ANGELES, departure: '2027-03-05T12:00:00Z' },        // over the pole, with two sunsets
-  { from: JOHANNESBURG, to: SYDNEY, departure: '2027-06-21T13:00:00Z' },      // the southern aurora
-  { from: SYDNEY, to: SANTIAGO, departure: '2027-07-10T02:30:00Z' },          // the southern aurora
-  { from: SAO_PAULO, to: JOHANNESBURG, departure: '2027-08-10T20:00:00Z' },   // across the South Atlantic
-  { from: SINGAPORE, to: AUCKLAND, departure: '2027-05-10T10:30:00Z' },       // across the equator
+  { from: VANCOUVER, to: FRANKFURT, departure: '2027-12-18T23:00:00Z' },      // moonrise in the aurora, then Greenland by moonlight
+  { from: NEW_YORK, to: PARIS, departure: '2027-09-24T22:00:00Z' },           // a crescent moon rises in the aurora
+  { from: DUBAI, to: LOS_ANGELES, departure: '2027-12-20T10:00:00Z' },        // over the pole, with two sunsets and a half moon
+  { from: JOHANNESBURG, to: SYDNEY, departure: '2027-09-20T10:00:00Z' },      // moonrise next to the southern aurora
+  { from: SYDNEY, to: SANTIAGO, departure: '2027-10-20T02:00:00Z' },          // moonrise over the South Pacific
+  { from: SAO_PAULO, to: JOHANNESBURG, departure: '2027-11-16T19:00:00Z' },   // a nearly full moon on the South Atlantic
+  { from: SINGAPORE, to: AUCKLAND, departure: '2027-02-23T08:00:00Z' },       // across the equator, then Australia by moonlight
 ]
 
 // ---------- the script, in seconds ----------
@@ -391,7 +392,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
   }
 
   let seconds = isStill ? flight.route.script.still : 0
-  let closeness = 0
+  let closeness = 0, presence = 0, darkness = 0
   let strength = 0, from = 0, to = 0, sinceChange = 0, changeMs = 1
   const isTurning = () => next !== null && seconds >= flight.route.script.turn[0]
 
@@ -408,6 +409,10 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
     get strength() { return strength },
     /** 0 from afar, 1 beside the plane. */
     get closeness() { return closeness * strength },
+    /** 0 to 1: how dark the sky is where the plane is. From afar it is always 0, as part of the globe is in daylight. */
+    get darkness() { return darkness * strength },
+    /** 0 to 1: how much there is of what belongs to one flight only, like its moon. */
+    get presence() { return presence * strength },
     get isOver() { return to === 0 && strength === 0 },
     get isEnding() { return to === 0 },
     get isMoving() { return !opening.isOver && (!isStill || strength !== to) },
@@ -458,6 +463,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       const u = travelled(seconds, script.flying)
       const close = isStill ? 0 : during(seconds, CLOSE_IN) * (1 - during(seconds, script.pullOut))
       closeness = close
+      presence = isStill ? 1 : during(seconds, [0, 2]) * (1 - during(seconds, [script.turn[0], script.turn[0] + 2.2]))
       const freeTop = Math.min(panelBottom / height, 0.6)
       const isNarrow = width < height
 
@@ -510,7 +516,9 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       plane.material.opacity = planeShown
       plane.visible = planeShown > 0
 
-      const dark = clamp01((route.sunAngleAt(u) - 100) / 7), beat = (performance.now() % 2000) / 2000
+      const sunAngle = route.sunAngleAt(u)
+      darkness = close * ease((sunAngle - 86) / 22)      // from just before sunset to the end of twilight
+      const dark = clamp01((sunAngle - 100) / 7), beat = (performance.now() % 2000) / 2000
       const flash = Math.max(beat < 0.08 ? Math.sin(beat / 0.08 * Math.PI) : 0, beat >= 0.12 && beat < 0.2 ? Math.sin((beat - 0.12) / 0.08 * Math.PI) : 0)
       lights.forEach((light, i) => {
         light.material.opacity = planeShown * dark * (0.05 + 0.95 * flash)
