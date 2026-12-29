@@ -16,6 +16,7 @@ Lightpath calculates the flight trajectory between any two airports and visualiz
 - **Time animation** — Watch flights move through changing light as Earth rotates
 - **Moon visibility** — See when the moon is in view, from which side of the aircraft, and in which phase
 - **Aurora** — See the aurora and where it can appear along the flight, from measured or forecast activity
+- **Sea ice** — The average ice for the day of the flight at both poles, with glaciers and ice shelves
 - **Opening flights** — Real routes play when the site opens, with the moon in its true place and phase
 - **Astronomical accuracy** — Uses NOAA equations for solar declination and Jean Meeus algorithms for solar position
 
@@ -40,7 +41,7 @@ Lightpath calculates the flight trajectory between any two airports and visualiz
 - Animated flight playback with sun position sync
 - Color and black-and-white visualization modes
 - Shareable flight URLs that open the same flight in any timezone
-- Optional overlays: airport dots, graticule, timezone boundaries, FIR boundaries, twilight lines, moon visibility, aurora
+- Optional overlays: airport dots, graticule, timezone boundaries, FIR boundaries, twilight lines, moon visibility, aurora, sea ice
 
 ---
 
@@ -72,6 +73,7 @@ src/
     ├── air.js           # Glow of the air around the globe
     ├── relief.js        # Mountains with shadows, seen from close by
     ├── moon.js          # The moon of the opening flights, and its light on the sea
+    ├── ice.js           # Sea ice by day of the year, glaciers and ice shelves
     ├── auroraUtils.js   # Aurora calculation
     ├── auroraOval.js    # The aurora around the poles
     ├── auroraWings.js   # The aurora along the path
@@ -89,6 +91,8 @@ scripts/
 ├── build-city-names.js  # GeoNames + OurAirports → city-names.json
 ├── build-moon.py        # NASA's CGI Moon Kit → moon.webp
 ├── build-aurora-tables.py # OVATION Prime + Kp record → aurora-tables.json
+├── build-sea-ice.py     # NOAA/NSIDC satellite record → sea-ice/
+├── build-land-ice.py    # Outlines of ice sheets, ice shelves and glaciers → land-ice.webp
 └── build-airlines.js    # iata-utils CSV → airlines.json
 
 api/
@@ -105,6 +109,7 @@ tests/
 ├── airport-search-test.mjs # Local names, accents, order of results
 ├── aurora-test.mjs      # Aurora calculation against the reference libraries
 ├── aurora-activity-test.mjs # Which activity a flight gets
+├── ice-test.mjs         # Which sea ice a date gets, whole files
 └── opening-flight-test.mjs # Smooth camera and light, plane in sight, right times, place of the moon
 
 public/
@@ -116,6 +121,8 @@ public/
 ├── earth-bump.jpg       # Heights, with a smaller one for phones
 ├── ocean-mask.webp      # Where the sea is (lossless)
 ├── moon.webp            # Near side of the moon: brightness and slopes
+├── sea-ice/             # Average sea ice, one file every 5 days
+├── land-ice.webp        # Ice sheets, ice shelves and glaciers (lossless)
 ├── graticule-10.geojson # Latitude/longitude grid
 ├── timezones.geojson    # Timezone boundaries
 ├── fir-regions.geojson  # Flight Information Region boundaries
@@ -144,6 +151,7 @@ node tests/airport-search-test.mjs
 node tests/opening-flight-test.mjs
 node tests/aurora-test.mjs
 node tests/aurora-activity-test.mjs
+node tests/ice-test.mjs
 ```
 
 ---
@@ -156,6 +164,8 @@ Astronomical calculations: [solar-calculator](https://www.npmjs.com/package/sola
 Topography: [NASA](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/topography-bathymetry-maps/)
 Moon: [NASA's Scientific Visualization Studio](https://svs.gsfc.nasa.gov/4720), from Lunar Reconnaissance Orbiter data
 Aurora: [OVATION Prime](https://github.com/lkilcommons/OvationPyme), activity from [GFZ Potsdam](https://kp.gfz.de/en/) (CC BY 4.0) and [NOAA](https://www.swpc.noaa.gov/products/planetary-k-index)
+Sea ice: [NOAA/NSIDC](https://nsidc.org/data/g02202), average of 2016–2025
+Glaciers and ice shelves: [SCAR Antarctic Digital Database](https://doi.org/10.5285/981b1444-c57e-40f1-b6e9-884b44cad00e) (CC BY 4.0), [PROMICE](https://doi.org/10.22008/FK2/O8CLRE) (CC BY 4.0) and [Natural Earth](https://www.naturalearthdata.com/)
 
 Designed and developed by [Studio Folder](https://www.studiofolder.it)
 

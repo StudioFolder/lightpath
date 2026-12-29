@@ -24,6 +24,7 @@ import { createAuroraWings } from './utils/auroraWings'
 import { createAir } from './utils/air'
 import { addRelief } from './utils/relief'
 import { createMoon } from './utils/moon'
+import { createIce } from './utils/ice'
 import { createOpeningFlight } from './utils/openingFlight'
 import { createRoutePreview } from './utils/routePreview'
 import { createCameraView } from './utils/cameraView'
@@ -113,6 +114,7 @@ function App() {
   const [showFirRegions, setShowFirRegions] = useState(false)
   const [showMoonPath, setShowMoonPath] = useState(true)
   const [showAurora, setShowAurora] = useState(true)
+  const [showSeaIce, setShowSeaIce] = useState(true)
   const [isLayersOpen, setIsLayersOpen] = useState(false)
   const [auroraNote, setAuroraNote] = useState(null)  // says where the aurora's strength comes from
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false)
@@ -169,6 +171,8 @@ function App() {
   const navLightsRef = useRef({ port: null, starboard: null })
   const twilightSphereRef = useRef(null)
   const airRef = useRef(null)    // the glow around the globe
+  const iceRef = useRef(null)    // sea ice and glaciers, see ice.js
+  const seaIceShownRef = useRef(1)  // 0 when the layer is switched off
   const skyColorRef = useRef(new THREE.Color(BG_COLOR_DARK))    // of the mode; the night darkens it
   const twilightLinesRef = useRef({
     terminatorDay: null,
@@ -634,6 +638,9 @@ function App() {
       openingWaitsForRef.current.delete('relief')
     }))
 
+    const ice = createIce({ oceanMask: oceanMaskTexture, anisotropy: renderer.capabilities.getMaxAnisotropy(), pixelRatio: renderer.getPixelRatio() })
+    iceRef.current = ice
+
     const reliefUniforms = { uRelief: { value: 0 }, uReliefSun: { value: new THREE.Vector3(1, 0, 0) }, uReliefMoon: { value: new THREE.Vector3(-1, 0, 0) }, uMoonlight: { value: 0 } }
     const material = new THREE.MeshStandardMaterial({
       map: earthTexture,
@@ -677,6 +684,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       )
 
       addRelief(shader, reliefUniforms, isMobile ? 9 : 16)
+      ice.addTo(shader)
     }
 
     const sphere = new THREE.Mesh(geometry, material)
@@ -746,7 +754,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     airRef.current = air
 
     // The moon, for the opening flights
-    const moon = createMoon(oceanMaskTexture, texture => renderer.initTexture(texture))
+    const moon = createMoon(oceanMaskTexture, texture => renderer.initTexture(texture), ice.uniforms)
     scene.add(moon.group)
     const glowGeometry = new THREE.SphereGeometry(2.05, 64, 64)
     const glowMaterial = new THREE.ShaderMaterial({
@@ -1058,7 +1066,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
     const skyClock = createSkyClock()
 
-    // Lights the globe for the moment on show. seasonTime sets the time of year of the aurora
+    // Lights the globe for the moment on show. seasonTime sets the time of year of the aurora and of the sea ice
     function updateSun(source, time, seasonTime, elapsed, moveMs) {
       const sky = skyClock.at(source, time, seasonTime, elapsed, moveMs)
       const phi = (90 - sky.latitude) * (Math.PI / 180)
@@ -1089,6 +1097,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         setAuroraOpacity()
       }
       updateAurora(new Date(sky.ms), sunDirection, new Date(sky.season))
+
+      ice.update(sky.season, elapsed)
+      material.iceVersion = ice.version  // so that sceneWatcher notices when the ice changes
     }
 
     // The flight that plays until something is searched
@@ -1561,6 +1572,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       renderer.domElement.removeEventListener('pointerdown', endOpening)
       opening.dispose()
       moon.dispose()
+      ice.dispose()
+      iceRef.current = null
       openingRef.current = null
       auroraOvalRef.current?.dispose()
       auroraOvalRef.current = null
@@ -3426,6 +3439,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       return () => easing.cancel()
     }, [showAurora])
 
+    // Sea ice layer. Glaciers stay
+    useEffect(() => {
+      const easing = animateValue(seaIceShownRef.current, showSeaIce ? 1 : 0, value => {
+        seaIceShownRef.current = value
+        iceRef.current?.setSeaIce(value)
+      })
+      return () => easing.cancel()
+    }, [showSeaIce])
+
     // Moon visibility path toggle (affects the 3D path only, not the moon stat)
     useEffect(() => {
       showMoonPathRef.current = showMoonPath
@@ -3552,6 +3574,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         // N for the aurora (northern lights)
         if (e.key === 'n' || e.key === 'N') {
           setShowAurora(prev => !prev)
+        }
+
+        // I for the sea ice
+        if (e.key === 'i' || e.key === 'I') {
+          setShowSeaIce(prev => !prev)
         }
 
         // L for twilight lines toggle
@@ -4261,6 +4288,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           airRef.current.visible = !isBWMode || t < 1
         }
 
+        // The ice is white in color mode, and only an outline in Paper Mode
+        iceRef.current?.setPaper(isBWMode ? easeT : 1 - easeT)
+
         // Interpolate graticule color
         const graticule = sceneRef.current.getObjectByName('graticule')
         if (graticule) {
@@ -4423,6 +4453,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         { id: 'twilight', name: 'Twilight', letter: 'L', isOn: showTwilightLines, onToggle: () => setShowTwilightLines(!showTwilightLines) },
       ] },
       { name: 'Globe', layers: [
+        { id: 'sea-ice', name: 'Sea Ice', letter: 'I', isOn: showSeaIce, onToggle: () => setShowSeaIce(!showSeaIce) },
         { id: 'airports', name: 'Airports', letter: 'A', isOn: showAirports, onToggle: () => setShowAirports(!showAirports) },
         { id: 'graticule', name: 'Graticule', letter: 'G', isOn: showGraticule, onToggle: () => setShowGraticule(!showGraticule) },
         { id: 'timezones', name: 'Timezones', letter: 'T', isOn: showTimezones, onToggle: () => setShowTimezones(!showTimezones) },

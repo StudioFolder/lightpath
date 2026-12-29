@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { ICE_COVER } from './ice.js'
 
 // The moon in the opening flights: where it really is, with the mountains and seas it really has
 // (NASA's maps, see scripts/build-moon.py), lit by the real sun, so its phase and the shadows in its
@@ -105,7 +106,7 @@ const SEA_VERTEX = `
   varying vec3 vPlace; varying vec2 vMap;
   void main() { vPlace = position; vMap = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
 `
-const SEA_FRAGMENT = `
+const SEA_FRAGMENT = `${ICE_COVER}
   uniform vec3 uMoon; uniform vec3 uSun; uniform float uLight; uniform float uTime; uniform sampler2D uOcean;
   varying vec3 vPlace; varying vec2 vMap;
 
@@ -138,7 +139,7 @@ const SEA_FRAGMENT = `
     float path = (smoothPath + 1.25 * points * (0.35 + chance)) * mix(0.6, 1.0, mirror);
     vec3 colour = mix(vec3(1.0, 0.55, 0.22), vec3(0.84, 0.90, 1.0), smoothstep(-0.02, 0.30, up));
     float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
-    float light = path * texture2D(uOcean, vMap).r * shown;
+    float light = path * texture2D(uOcean, vMap).r * (1.0 - iceCover(n, vMap)) * shown;
     gl_FragColor = vec4(colour * light + grain * step(0.004, light), 1.0);
   }
 `
@@ -146,8 +147,9 @@ const SEA_FRAGMENT = `
 /**
  * @param {THREE.Texture} oceanMask - white where there is sea
  * @param {(texture: THREE.Texture) => void} loadTexture - sends one to the graphics card before it is needed
+ * @param {object} iceUniforms - of createIce: the moon doesn't glitter on ice
  */
-export function createMoon(oceanMask, loadTexture) {
+export function createMoon(oceanMask, loadTexture, iceUniforms) {
   const direction = new THREE.Vector3(1, 0, 0), north = new THREE.Vector3(0, 1, 0), sun = new THREE.Vector3(-1, 0, 0)
   const face = new THREE.TextureLoader().load('/moon.webp', loadTexture)      // brightness in red, how the ground leans in green and blue
   face.anisotropy = 4
@@ -163,7 +165,7 @@ export function createMoon(oceanMask, loadTexture) {
   disc.renderOrder = -1.8      // behind the air and the aurora
 
   const sea = new THREE.Mesh(new THREE.SphereGeometry(2.0035, 128, 96), new THREE.ShaderMaterial({
-    uniforms: { uMoon: { value: direction }, uSun: { value: sun }, uLight: { value: 0 }, uTime: { value: 0 }, uOcean: { value: oceanMask } },
+    uniforms: { uMoon: { value: direction }, uSun: { value: sun }, uLight: { value: 0 }, uTime: { value: 0 }, uOcean: { value: oceanMask }, ...iceUniforms },
     vertexShader: SEA_VERTEX, fragmentShader: SEA_FRAGMENT,
     transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendSrc: THREE.OneMinusDstColorFactor, blendDst: THREE.OneFactor,
