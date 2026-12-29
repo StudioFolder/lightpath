@@ -15,6 +15,8 @@ Lightpath calculates the flight trajectory between any two airports and visualiz
 - **Solar illumination mapping** — Color-codes flight segments by daylight, twilight (civil/nautical/astronomical), and darkness
 - **Time animation** — Watch flights move through changing light as Earth rotates
 - **Moon visibility** — See when the moon is in view, from which side of the aircraft, and in which phase
+- **Aurora** — See the aurora and where it can appear along the flight, from measured or forecast activity
+- **Opening flights** — Real routes play when the site opens, with the moon in its true place and phase
 - **Astronomical accuracy** — Uses NOAA equations for solar declination and Jean Meeus algorithms for solar position
 
 ---
@@ -33,10 +35,12 @@ Lightpath calculates the flight trajectory between any two airports and visualiz
 - Real-time solar position calculation
 - Latitude-dependent twilight width modeling
 - Two search modes: airport-to-airport routing (Great Circle Routes) and flight number lookup
+- Real flights of the last 14 days listed for any route
+- City search in local languages
 - Animated flight playback with sun position sync
 - Color and black-and-white visualization modes
 - Shareable flight URLs that open the same flight in any timezone
-- Optional overlays: airport dots, graticule, timezone boundaries, FIR boundaries, twilight lines, moon visibility
+- Optional overlays: airport dots, graticule, timezone boundaries, FIR boundaries, twilight lines, moon visibility, aurora
 
 ---
 
@@ -50,10 +54,12 @@ src/
 │   ├── FlightInputPanel.jsx
 │   ├── RouteFlights.jsx # Estimated route and real flights between two airports
 │   ├── AnimationControls.jsx
+│   ├── LayersPanel.jsx  # Switches for all layers
 │   ├── MoonStat.jsx
 │   └── ShareButton.jsx
 ├── services/
-│   └── fr24.js          # FlightRadar24 API client
+│   ├── fr24.js          # FlightRadar24 API client
+│   └── aurora.js        # Aurora activity for a flight
 └── utils/
     ├── geoUtils.js      # Coordinate conversion + flight scaling
     ├── airportSearch.js # Airport search, local city names included
@@ -62,10 +68,13 @@ src/
     ├── routePreview.js  # Estimated route on the globe before Start
     ├── cameraView.js    # Draws with the opening flights' own camera
     ├── skyClock.js      # The moment the globe is lit for
-    ├── lightColours.js  # Colours of a path, by the light
+    ├── lightColours.js  # Colours of a path and darkness of the sky, by the light
     ├── air.js           # Glow of the air around the globe
     ├── relief.js        # Mountains with shadows, seen from close by
     ├── moon.js          # The moon of the opening flights, and its light on the sea
+    ├── auroraUtils.js   # Aurora calculation
+    ├── auroraOval.js    # The aurora around the poles
+    ├── auroraWings.js   # The aurora along the path
     ├── sceneUtils.js    # Labels on the globe
     ├── animationUtils.js # Fade animations
     ├── sceneWatcher.js  # Skips drawing while nothing moves
@@ -79,11 +88,13 @@ scripts/
 ├── build-airports.js    # OurAirports CSV → airports.json
 ├── build-city-names.js  # GeoNames + OurAirports → city-names.json
 ├── build-moon.py        # NASA's CGI Moon Kit → moon.webp
+├── build-aurora-tables.py # OVATION Prime + Kp record → aurora-tables.json
 └── build-airlines.js    # iata-utils CSV → airlines.json
 
 api/
 ├── flight-lookup.js     # FlightRadar24 proxy (Vercel function)
 ├── route-flights.js     # Flights between two airports (Vercel function)
+├── aurora.js            # Measured and forecast activity (Vercel function)
 ├── _fr24.js             # Shared by the two: limits, saved answers, calls
 └── _track.js            # Recorded track → smooth, timed path
 
@@ -92,12 +103,19 @@ tests/
 ├── flight-lookup-test.mjs # Flight lookup, cache, credit limit
 ├── route-flights-test.mjs # List of a route's flights, how long it is saved
 ├── airport-search-test.mjs # Local names, accents, order of results
-└── opening-flight-test.mjs # Smooth camera, plane in sight, right times
+├── aurora-test.mjs      # Aurora calculation against the reference libraries
+├── aurora-activity-test.mjs # Which activity a flight gets
+└── opening-flight-test.mjs # Smooth camera and light, plane in sight, right times, place of the moon
 
 public/
 ├── airports.json        # Pre-built airport database (~8,400 airports)
 ├── airlines.json        # Pre-built airline database (~1,080 airlines)
+├── city-names.json      # Names of cities in other languages
+├── aurora-tables.json   # Strength of the aurora, by season and activity
 ├── earth-texture.webp   # Custom Earth texture (lossless)
+├── earth-bump.jpg       # Heights, with a smaller one for phones
+├── ocean-mask.webp      # Where the sea is (lossless)
+├── moon.webp            # Near side of the moon: brightness and slopes
 ├── graticule-10.geojson # Latitude/longitude grid
 ├── timezones.geojson    # Timezone boundaries
 ├── fir-regions.geojson  # Flight Information Region boundaries
@@ -121,6 +139,11 @@ Run the checks:
 ```bash
 node tests/flight-timing-test.mjs
 node tests/flight-lookup-test.mjs
+node tests/route-flights-test.mjs
+node tests/airport-search-test.mjs
+node tests/opening-flight-test.mjs
+node tests/aurora-test.mjs
+node tests/aurora-activity-test.mjs
 ```
 
 ---
@@ -128,9 +151,11 @@ node tests/flight-lookup-test.mjs
 ## Credits
 
 Airport data: [OurAirports](https://ourairports.com/data/)
+City names: [GeoNames](https://www.geonames.org/) (CC BY 4.0)
 Astronomical calculations: [solar-calculator](https://www.npmjs.com/package/solar-calculator) (NOAA) and [suncalc](https://github.com/mourner/suncalc) (Jean Meeus)
 Topography: [NASA](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/topography-bathymetry-maps/)
 Moon: [NASA's Scientific Visualization Studio](https://svs.gsfc.nasa.gov/4720), from Lunar Reconnaissance Orbiter data
+Aurora: [OVATION Prime](https://github.com/lkilcommons/OvationPyme), activity from [GFZ Potsdam](https://kp.gfz.de/en/) (CC BY 4.0) and [NOAA](https://www.swpc.noaa.gov/products/planetary-k-index)
 
 Designed and developed by [Studio Folder](https://www.studiofolder.it)
 
