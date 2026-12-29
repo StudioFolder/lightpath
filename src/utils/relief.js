@@ -72,6 +72,6 @@ if (uMoonlight > 0.0) {
   vec3 moon = normalize((viewMatrix * vec4(uReliefMoon, 0.0)).xyz), ground = normalize(vPlace);
   float night = smoothstep(-0.1, -0.24, dot(ground, uReliefSun)), shade = mix(1.0, moonShade, uRelief);
   float slope = shade * (max(0.0, dot(normal, moon)) - max(0.0, dot(ground, uReliefMoon)));
-  reflectedLight.directDiffuse += diffuseColor.rgb * 3.0 * max(0.0, slope - 0.06) * (1.0 - oceanFactor) * night * uMoonlight;
+  reflectedLight.directDiffuse += diffuseColor.rgb * 0.45 * max(0.0, slope - 0.06) * (1.0 - oceanFactor) * night * uMoonlight;
 }`)
 }
