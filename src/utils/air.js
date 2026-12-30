@@ -1,30 +1,55 @@
 import * as THREE from 'three'
 
-// The glow of the air around the globe: a thin layer lit by the sun, pale blue by day, warm where
-// the sun is on the horizon, violet after it, nothing at night. Its colours are close to those of
-// the flight paths, so with the whole globe in view it is faint and nearly grey: there the path has
-// to stand out. Beside the plane it has all its strength.
+// The glow of the air around the globe: a thin layer that takes its colour from the height of the
+// sun. The colours are those air gives to sunlight: blue by day, paler as the sun goes down, gold
+// and then orange where it sets, a dim red once the light has come all its way through the air,
+// and then blue again, the blue of twilight. With the whole globe in view it is faint and nearly
+// grey: there the path has to stand out. Beside the plane it has all its strength.
+//
+// Two things change the colours, as in the sky but more than in the sky, so that they can be told
+// apart. The time of day: morning air is cooler and cleaner, so sunrise is rosier, and sunset more
+// orange. And the season: there is more haze in summer, so the colours are paler, and purer in
+// winter. Evening is where the sun is in the west; summer counts in full from 45 degrees of
+// latitude at midsummer, and not at all in the tropics.
 const AIR_TOP = 0.11
 const FROM_AFAR = { strength: 0.3, saturation: 0.3 }
+const SEASON = 0.5      // how much paler the colours are at midsummer, and purer at midwinter
 const AIR_FRAGMENT = `
   precision highp float;
   uniform vec3 uSun; uniform vec3 uMoon; uniform float uMoonlight; uniform float uOpacity; uniform float uCloseness;
   varying vec3 vPosition;
   const int STEPS = 12;
+  const vec3 GREY = vec3(0.3, 0.59, 0.11);
+  vec3 gold, amber, ember;      // the colours of the low sun, by the time of day
+  float purity;                 // and how pure they all are, by the season
   vec3 airColour(float angle) {
     vec3 c = mix(vec3(0.42, 0.62, 1.0), vec3(0.80, 0.86, 0.95), smoothstep(55.0, 84.0, angle));
-    c = mix(c, vec3(1.0, 0.78, 0.42), smoothstep(82.0, 89.0, angle));
-    c = mix(c, vec3(1.0, 0.42, 0.12), smoothstep(88.0, 93.0, angle));
-    c = mix(c, vec3(0.62, 0.10, 0.20), smoothstep(92.0, 98.0, angle));
-    c = mix(c, vec3(0.16, 0.06, 0.34), smoothstep(97.0, 103.0, angle));
-    return mix(c, vec3(0.012, 0.018, 0.05), smoothstep(102.0, 111.0, angle));
+    c = mix(c, gold, smoothstep(82.0, 89.0, angle));
+    c = mix(c, amber, smoothstep(88.0, 92.5, angle));
+    c = mix(c, ember, smoothstep(91.5, 95.5, angle));
+    c = mix(c, vec3(0.17, 0.22, 0.46), smoothstep(94.0, 99.5, angle));
+    c = mix(c, vec3(0.012, 0.018, 0.05), smoothstep(99.0, 111.0, angle));
+    return max(mix(vec3(dot(c, GREY)), c, purity), 0.0);
   }
   void main() {
     vec3 o = cameraPosition, d = normalize(vPosition - o);
     float b = dot(o, d), h = b * b - dot(o, o), top = 2.0 + ${AIR_TOP}, q = h + top * top;
     if (q <= 0.0) discard;
     float t0 = max(0.0, -b - sqrt(q)), t1 = -b + sqrt(q);
-    if (h + 4.0 > 0.0) t1 = -b - sqrt(h + 4.0);      // the ground is behind
+    bool isGround = h + 4.0 > 0.0;
+    if (isGround) t1 = -b - sqrt(h + 4.0);      // the ground is behind
+
+    // The time of day and the season where the line of sight is lowest
+    vec3 place = normalize(o + d * (isGround ? t1 : max(t0, -b)));
+    vec3 east = cross(vec3(0.0, 1.0, 0.0), place), level = uSun - place * dot(place, uSun);
+    float evening = clamp(-1.5 * dot(level, east) / max(length(level) * length(east), 0.0001), -1.0, 1.0);
+    float summer = clamp(3.6 * place.y * uSun.y, -1.0, 1.0);
+    float later = 0.5 + 0.5 * evening;      // 0 in the morning, 1 in the evening
+    gold = mix(vec3(1.0, 0.87, 0.72), vec3(1.0, 0.79, 0.48), later);
+    amber = mix(vec3(0.98, 0.63, 0.51), vec3(0.98, 0.51, 0.15), later);
+    ember = mix(vec3(0.61, 0.33, 0.45), vec3(0.57, 0.21, 0.09), later);
+    purity = 1.0 - ${SEASON.toFixed(2)} * summer;
+
     float dt = (t1 - t0) / float(STEPS), grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 sum = vec3(0.0);
     for (int i = 0; i < STEPS; i++) {
@@ -35,7 +60,7 @@ const AIR_FRAGMENT = `
       sum += light * exp(-up / 0.020) * dt;
     }
     vec3 colour = 1.0 - exp(-1.9 * sum);
-    colour = mix(vec3(dot(colour, vec3(0.3, 0.59, 0.11))), colour, mix(${FROM_AFAR.saturation.toFixed(2)}, 1.0, uCloseness));
+    colour = mix(vec3(dot(colour, GREY)), colour, mix(${FROM_AFAR.saturation.toFixed(2)}, 1.0, uCloseness));
     colour *= mix(${FROM_AFAR.strength.toFixed(2)}, 1.0, uCloseness) * uOpacity;
     vec3 u = fract(vec3(gl_FragCoord.xyx) * vec3(0.1031, 0.1030, 0.0973));
     u += dot(u, u.yxz + 33.33);
