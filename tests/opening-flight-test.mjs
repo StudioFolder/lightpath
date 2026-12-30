@@ -1,6 +1,6 @@
 // Checks the flights that play when the site opens (src/utils/openingFlight.js): that each has
 // something to show, that the camera and the sun move without jolts, also from one flight to the
-// next, and that the plane stays in sight.
+// next, that the plane stays in sight, and that on phones the whole route is, once it has landed.
 // Run with: node tests/opening-flight-test.mjs
 import assert from 'node:assert/strict'
 
@@ -11,6 +11,8 @@ console.warn = () => {}
 
 const THREE = await import('three')
 const { FLIGHTS, createDeck, createOpeningFlight, prepare } = await import('../src/utils/openingFlight.js')
+const { PACE } = await import('../src/utils/flightScene.js')
+const { LABEL } = await import('../src/utils/sceneUtils.js')
 
 const { latLonToVector3 } = await import('../src/utils/geoUtils.js')
 const { createGlobeCamera } = await import('../src/utils/globeCamera.js')
@@ -34,12 +36,13 @@ const SCREENS = {
   'a large screen': { width: 1920, height: 1080, top: 290 },
   'a low window': { width: 1100, height: 600, top: 290 },
   'a phone': { width: 390, height: 664, top: 300 },
+  'a tall phone': { width: 393, height: 760, top: 300 },
   'a small phone': { width: 375, height: 553, top: 300 },
 }
 
 FLIGHTS.forEach((flight, index) => {
   const name = `${flight.from.city} to ${flight.to.city}`
-  const { script, route: { changes } } = prepare(flight)
+  const { script, route } = prepare(flight), { changes } = route
   check(`${name} has a sunset and a sunrise`, () => {
     const types = changes.map(change => change.type)
     assert.ok(types.includes('sunset') && types.includes('sunrise'), types.join(', '))
@@ -47,7 +50,7 @@ FLIGHTS.forEach((flight, index) => {
 
   for (const [where, screen] of Object.entries(SCREENS)) {
     // This flight, then the turn to the next one
-    const FPS = where === 'a laptop' ? 60 : 15      // turning is the same on all
+    const FPS = ['a laptop', 'a phone'].includes(where) ? 60 : 20      // turning is the same on all wide screens, and on all upright ones
     const order = [index, (index + 1) % FLIGHTS.length]
     const { opening } = open({ draw: () => order.shift() }, screen)
     opening.begin(true)
@@ -55,10 +58,12 @@ FLIGHTS.forEach((flight, index) => {
     const camera = new THREE.PerspectiveCamera()
     const { width, height, top } = screen
     const turning = [], hidden = []      // the globe also turns to the next flight at the end, faster but from afar
+    const ends = []        // the two airports with their labels, once the camera is back from the plane
     let before = null
     const clock = createSkyClock(), sunMoves = []      // degrees between two frames
     let sunBefore = null
 
+    let seconds = 0
     for (let i = 0; i < (script.length + 1) / 0.85 * FPS; i++) {
       if (FPS === 60) {
         const { latitude, longitude } = clock.at(opening.departure, opening.time, opening.departure, 1000 / FPS, opening.turnMs)
@@ -67,15 +72,32 @@ FLIGHTS.forEach((flight, index) => {
         sunBefore = sun
       }
       opening.update(1000 / FPS, false, screen)
+      seconds += 1 / FPS * PACE
       const { position, quaternion, fov, centreY } = opening.pose
       if (before) turning.push(before.angleTo(quaternion) * 180 / Math.PI * FPS)
       before = quaternion.clone()
 
-      if (plane.material.opacity < 0.5) continue      // landing: it fades
+      const isTold = seconds > script.pullOut[1] && seconds < script.turn[0]
+      if (!isTold && plane.material.opacity < 0.5) continue      // landing: it fades
       camera.position.copy(position); camera.quaternion.copy(quaternion)
       camera.fov = fov; camera.aspect = width / height
       camera.setViewOffset(width, height, 0, -(centreY - 0.5) * height, width, height)
       camera.updateMatrixWorld()
+      if (isTold) {
+        if (width > height) continue
+        const [from, afterIt, beforeIt, to] = [0, 1 / 16, 15 / 16, 1].map(u => {
+          const place = route.pointAt(u, new THREE.Vector3()).multiplyScalar(2.01)
+          assert.ok(place.dot(position) > 4.04, 'behind the globe')
+          place.project(camera)
+          return { x: (place.x + 1) / 2 * width, y: (1 - place.y) / 2 * height }
+        })
+        for (const [end, next] of [[from, afterIt], [to, beforeIt]]) {
+          const x = end.x - next.x, y = end.y - next.y, away = Math.hypot(x, y)
+          const middle = { x: end.x + x / away * (LABEL.width / 2 + LABEL.gap), y: end.y + y / away * (LABEL.height / 2 + LABEL.gap) }
+          ends.push({ lean: Math.atan2(Math.abs(from.y - to.y), Math.abs(from.x - to.x)), left: middle.x - LABEL.width / 2, right: middle.x + LABEL.width / 2, top: middle.y - LABEL.height / 2, bottom: middle.y + LABEL.height / 2 })
+        }
+        continue
+      }
       const at = plane.position.clone().project(camera), x = (at.x + 1) / 2 * width, y = (1 - at.y) / 2 * height
       const isBehindPanel = y < top && Math.abs(x - width / 2) < 220
       if (isBehindPanel || y < 0 || y > height || x < 0 || x > width) hidden.push((i / FPS).toFixed(1))
@@ -83,15 +105,22 @@ FLIGHTS.forEach((flight, index) => {
 
     const fastest = Math.max(...turning)
     const jolt = Math.max(...turning.slice(1).map((speed, i) => Math.abs(speed - turning[i])))
-    if (FPS === 60) check(`${name}: a smooth camera, ${fastest.toFixed(0)}° a second at most`, () => {
+    if (FPS === 60) check(`${name} on ${where}: a smooth camera, ${fastest.toFixed(0)}° a second at most`, () => {
       assert.ok(fastest < 60, `${fastest.toFixed(0)}° a second, ${(turning.indexOf(fastest) / FPS).toFixed(1)} s in`)
       assert.ok(jolt < 1, `changes by ${jolt.toFixed(2)}° a second between two frames`)
     })
-    if (FPS === 60) check(`${name}: the sun moves smoothly, also to the next flight`, () => {
+    if (where === 'a laptop') check(`${name}: the sun moves smoothly, also to the next flight`, () => {
       const jump = Math.max(...sunMoves.slice(1).map((move, i) => Math.abs(move - sunMoves[i])))
       assert.ok(jump < 0.03, `a jump of ${jump.toFixed(2)}°`)
     })
     check(`${name} on ${where}: the plane in sight`, () => assert.deepEqual([...new Set(hidden)], []))
+    if (height > width) check(`${name} on ${where}: after the landing the whole route leans between the panel and the flight's name`, () => {
+      assert.ok(ends.length > 50)
+      const room = { left: Math.min(...ends.map(end => end.left)), right: Math.max(...ends.map(end => end.right)), top: Math.min(...ends.map(end => end.top)), bottom: Math.max(...ends.map(end => end.bottom)) }
+      assert.ok(room.left > 0 && room.right < width && room.top > top + 6 && room.bottom < height - 82, `labels from ${room.left.toFixed(0)} to ${room.right.toFixed(0)} and from ${room.top.toFixed(0)} to ${room.bottom.toFixed(0)}`)
+      const lean = Math.min(...ends.map(end => end.lean)) * 180 / Math.PI
+      assert.ok(lean > 18, `leans by ${lean.toFixed(0)}°`)
+    })
   }
 })
 

@@ -15,7 +15,8 @@ const ICON = 10
 const PADDING = 9               // at the two ends
 const SPACE = 5                 // between the text and the icon
 const GAP = 9                   // from the point on the globe to the label
-const MARGIN = 12               // from the edge of the screen
+const MARGIN = 12               // from the edge of the share card
+export const LABEL = { width: 56, height: TALL, gap: GAP }      // with a code of three letters
 const SHADOW = 12               // how far the shadow goes
 const DETAIL = 4                // text is drawn this many times larger, for sharp screens and the share card
 const FONT = `${TEXT * DETAIL}px ABCRepro, system-ui, -apple-system, sans-serif`
@@ -58,7 +59,7 @@ function lookBehind(renderer, { x: width, y: height }) {
 }
 
 const VERTEX = `
-  uniform vec3 uAway; uniform vec2 uHalf; uniform vec2 uScreen; uniform float uUnit; uniform float uAlwaysSeen;
+  uniform vec3 uAway; uniform vec2 uHalf; uniform vec2 uScreen; uniform float uUnit; uniform float uIsCard;
   varying vec2 vAt; varying float vSeen;
   vec4 onScreen(vec3 place) { return projectionMatrix * viewMatrix * vec4(place, 1.0); }
   void main() {
@@ -68,15 +69,16 @@ const VERTEX = `
     vec2 point = a.xy / a.w * screen, way = b.xy / b.w * screen - point;
     way = length(way) > 0.0001 ? normalize(way) : vec2(0.0, -1.0);
 
-    // Beside its point, on the side it is told. Where the screen ends it moves in, and below its point
+    // Beside its point, on the side it is told, also where the screen ends: on a globe that moves, a label that
+    // stays in the picture would go around its point. Only on the share card it moves in, and below its point
     vec2 aside = way * (uHalf + ${GAP}.0), reach = max(screen - uHalf - ${MARGIN}.0, 0.0);
     float inwards = clamp(point.x + aside.x, -reach.x, reach.x) - point.x - aside.x;
-    inwards = clamp(inwards, -2.0 * (uHalf.x + ${GAP}.0), 2.0 * (uHalf.x + ${GAP}.0));
+    inwards = clamp(inwards, -2.0 * (uHalf.x + ${GAP}.0), 2.0 * (uHalf.x + ${GAP}.0)) * uIsCard;
     float below = mix(-1.0, 1.0, smoothstep(0.3, 0.5, way.y)) * (uHalf.y + ${GAP}.0);
     aside = vec2(aside.x + inwards, mix(aside.y, below, clamp(abs(inwards) / 12.0, 0.0, 1.0)));
 
     vAt = position.xy * (uHalf + ${SHADOW}.0);
-    vSeen = max(uAlwaysSeen, smoothstep(0.0, 0.05, dot(normalize(cameraPosition - place), normalize(place))));      // goes with its point behind the globe
+    vSeen = max(uIsCard, smoothstep(0.0, 0.05, dot(normalize(cameraPosition - place), normalize(place))));      // goes with its point behind the globe
     gl_Position = a.w > 0.0 ? vec4((point + aside + vAt) / screen, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
   }
 `
@@ -165,7 +167,7 @@ async function createLabel({ text, icon, at, away }) {
     uInk: { value: ink }, uBehind: behind, uPaper: paper,
     uAway: { value: away.clone().normalize() }, uHalf: { value: new THREE.Vector2(width / 2, TALL / 2) },
     uScreen: { value: new THREE.Vector2(1, 1) }, uUnit: { value: 1 },
-    uOpacity: { value: 1 }, uAlwaysSeen: { value: 0 },
+    uOpacity: { value: 1 }, uIsCard: { value: 0 },
   }
   const material = new THREE.ShaderMaterial({
     uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT,
@@ -183,7 +185,7 @@ async function createLabel({ text, icon, at, away }) {
   label.onBeforeRender = (renderer, scene, camera) => {
     renderer.getDrawingBufferSize(uniforms.uScreen.value)
     uniforms.uUnit.value = card ?? renderer.getPixelRatio()
-    uniforms.uAlwaysSeen.value = card ? 1 : 0
+    uniforms.uIsCard.value = card ? 1 : 0
     uniforms.uOpacity.value = material.opacity
     // The copy costs time, so not for a label behind the globe or off the screen
     const isHidden = toEye.copy(camera.position).sub(label.position).dot(label.position) < 0

@@ -103,10 +103,10 @@ function shortestPath(from, to) {
   const start = latLonToVector3(from.lat, from.lon, 1), end = latLonToVector3(to.lat, to.lon, 1)
   const angle = start.angleTo(end)
   const headingAt = (u, out) => out.copy(start).multiplyScalar(-Math.cos((1 - u) * angle)).addScaledVector(end, Math.cos(u * angle)).normalize()
+  const pointAt = (u, out) => out.copy(start).multiplyScalar(Math.sin((1 - u) * angle)).addScaledVector(end, Math.sin(u * angle)).normalize()
   return {
-    km: distanceKm(from, to),
-    pointAt: (u, out) => out.copy(start).multiplyScalar(Math.sin((1 - u) * angle)).addScaledVector(end, Math.sin(u * angle)).normalize(),
-    headingAt, courseAt: headingAt,
+    km: distanceKm(from, to), pointAt,
+    headingAt, guideAt: (u, place, course) => { pointAt(u, place); headingAt(u, course) },
     placeAt: (share) => share, shareAt: (u) => u,
   }
 }
@@ -122,7 +122,7 @@ function shortestPath(from, to) {
  */
 export function layOut({ from, to, departure, lasts = estimateFlightHours(distanceKm(from, to)) * 3_600_000, path, isCalm = false }) {
   const isFlown = !!path
-  const { km, pointAt, headingAt, courseAt, placeAt, shareAt } = path ?? shortestPath(from, to)
+  const { km, pointAt, headingAt, guideAt, placeAt, shareAt } = path ?? shortestPath(from, to)
   const leaves = new Date(departure).getTime()
   // u is always the share of the path; the share of the time is another number when the speed changes
   const sunAngleAt = (u) => {
@@ -155,10 +155,11 @@ export function layOut({ from, to, departure, lasts = estimateFlightHours(distan
   // The camera looks north: from the right of the plane, or its left. The aurora is towards the
   // nearer pole, so north of northern flights. On southern ones the camera stays closer to straight
   // behind, to have it in view as well
-  const side = new THREE.Vector3().crossVectors(pointAt(0.5, point), courseAt(0.5, heading)).y >= 0 ? 1 : -1
+  guideAt(0.5, point, heading)
+  const side = point.cross(heading).y >= 0 ? 1 : -1
   const isAuroraInView = pointAt(darkest, new THREE.Vector3()).y > 0
 
-  return { from, to, km, leaves, lasts, isFlown, pointAt, headingAt, courseAt, placeAt, shareAt, sunAngleAt, changes, side, level, script: writeScript(km, side, isAuroraInView, isCalm ? CALM : QUICK) }
+  return { from, to, km, leaves, lasts, isFlown, pointAt, headingAt, guideAt, placeAt, shareAt, sunAngleAt, changes, side, level, script: writeScript(km, side, isAuroraInView, isCalm ? CALM : QUICK) }
 }
 
 /** Places along a route, for the moon and the daylight: when the plane is there, and how long it takes to fly past each. */
@@ -484,18 +485,21 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
   let isPaper = false
   const pose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: 50, centreY: 0.5 }
   const p = new THREE.Vector3(), n = new THREE.Vector3(), h = new THREE.Vector3(), r = new THREE.Vector3(), up = new THREE.Vector3()
-  const course = new THREE.Vector3(), abeam = new THREE.Vector3()
+  const guide = new THREE.Vector3(), zenith = new THREE.Vector3(), course = new THREE.Vector3(), abeam = new THREE.Vector3()
   const eye = new THREE.Vector3(), farEye = new THREE.Vector3(), target = new THREE.Vector3(), back = new THREE.Vector3(), seen = new THREE.Vector3()
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), whole = new THREE.Quaternion()
   const centre = new THREE.Vector3(), upwards = new THREE.Vector3(0, 1, 0)
+  const turned = new THREE.Quaternion(), axis = new THREE.Vector3()
+  const ways = { above: new THREE.Quaternion(), under: new THREE.Quaternion() }      // how the pose was turned from each view, see goBack
 
   /**
    * Takes the pose back to another view: by an even turn, and by equal steps in how large the globe is
    * in the picture. The plane glides between its places in the two pictures, and the rest turns around it.
    * @param {number} share - how much is left of this pose
    * @param {{ position: THREE.Vector3, quaternion: THREE.Quaternion, fov: number, centreY?: number }} view
+   * @param {THREE.Quaternion} way - the turn between the two, as of the last time. All 0 when it can be any
    */
-  const goBack = (share, { position, quaternion, fov, centreY = 0.5 }) => {
+  const goBack = (share, { position, quaternion, fov, centreY = 0.5 }, way) => {
     const midway = mix(fov, pose.fov, share)
     const size = Math.exp(mix(Math.log(sizeOnScreen(position.length(), fov)), Math.log(sizeOnScreen(pose.position.length(), pose.fov)), share))
     farEye.copy(position).normalize()
@@ -505,7 +509,12 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
 
     whole.setFromUnitVectors(farEye, eye.copy(pose.position).normalize())
     pose.position.copy(farEye).applyQuaternion(turn.identity().slerp(whole, share)).multiplyScalar(distanceFor(size, midway))
-    pose.quaternion.copy(turn.copy(quaternion).slerp(pose.quaternion, share))
+    // The shorter way round can become the longer one while the camera is between the two: it goes on the way it began, or it would jump
+    turned.copy(quaternion).invert().multiply(pose.quaternion)
+    if ((way.dot(turned) || turned.w) < 0) turned.set(-turned.x, -turned.y, -turned.z, -turned.w)
+    way.copy(turned)
+    const sine = axis.copy(turned).length()
+    pose.quaternion.copy(quaternion).multiply(turn.setFromAxisAngle(axis.divideScalar(sine || 1), 2 * Math.atan2(sine, turned.w) * share))
     whole.setFromUnitVectors(wanted.applyQuaternion(pose.quaternion), back.copy(p).sub(pose.position).normalize())
     pose.quaternion.premultiply(whole)
     pose.fov = midway
@@ -530,7 +539,7 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
      * @param {number} seconds - since it began
      * @param {object} now - goes on to flight.show(), with:
      * @param {number} [now.follow] - 1 to go down to the plane when it is time, 0 to stay above, or on the way between the two
-     * @param {{ position: THREE.Vector3, quaternion: THREE.Quaternion, fov: number }} now.above - how the whole globe is seen: the camera looks at its centre
+     * @param {{ position: THREE.Vector3, quaternion: THREE.Quaternion, fov: number, centreY?: number }} now.above - how the whole globe is seen: the camera looks at its centre
      * @param {object} [now.under] - another view to come from or go to, see goBack
      * @param {number} [now.strength] - how much is seen of this flight, and how much of the view under it
      * @param {{ width: number, height: number, top: number, bottom: number, rest: number }} now.screen - in pixels; top and bottom are
@@ -542,20 +551,25 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
       const { route } = flight, { script } = route, shown = all * strength
       const u = route.placeAt(travelled(seconds, script.flying))
       const closeness = closeAt(seconds, script) * following
-      const close = script.isCalm ? closeness : 1      // how close this pose is; the rest of the way back is an even turn, see below
       const isNarrow = width < height
+      const isEven = !script.isCalm || isNarrow        // whether the way down and back is an even turn, see goBack; from afar, with a whole globe, it is a wider one
+      const close = isEven ? 1 : closeness             // how close this pose is
       const freeTop = Math.min(top / height, 0.6), freeBottom = Math.max(bottom / height, freeTop + 0.1)
 
-      // Around the plane
+      const lift = RADIUS + 0.012 * script.scale
       route.pointAt(u, n); route.headingAt(u, h); r.crossVectors(h, n)
-      route.courseAt(u, course); abeam.crossVectors(course, n)      // the camera doesn't take every turn of the plane
-      p.copy(n).multiplyScalar(RADIUS + 0.012 * script.scale)
+      p.copy(n).multiplyScalar(lift)
+
+      // Around the plane, or where it would be on the camera's own path: the camera doesn't take every
+      // turn of a real flight, and the plane moves a little in the picture instead
+      route.guideAt(u, zenith, course); abeam.crossVectors(course, zenith)
+      guide.copy(zenith).multiplyScalar(lift)
       const aside = follow(seconds, script.around) * Math.PI / 180, high = follow(seconds, script.above) * Math.PI / 180
       const distance = follow(seconds, script.away) * (isNarrow ? 1.2 : 1)
-      eye.copy(p)
+      eye.copy(guide)
         .addScaledVector(course, -distance * Math.cos(high) * Math.cos(aside))
         .addScaledVector(abeam, distance * Math.cos(high) * Math.sin(aside))
-        .addScaledVector(n, distance * Math.sin(high))
+        .addScaledVector(zenith, distance * Math.sin(high))
 
       // Between above and beside: the direction turns, the height above the ground shrinks by equal shares
       farEye.set(0, 0, 1).applyQuaternion(above.quaternion)
@@ -564,12 +578,12 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
       whole.setFromUnitVectors(farEye, eye)
       turn.identity().slerp(whole, close)
       pose.position.copy(farEye).applyQuaternion(turn).multiplyScalar(2 + altitude)
-      target.copy(p).addScaledVector(course, 0.10 * script.scale).multiplyScalar(close)
-      up.copy(upwards).applyQuaternion(above.quaternion).multiplyScalar(1 - close).addScaledVector(n, close).normalize()
+      target.copy(guide).addScaledVector(course, 0.10 * script.scale).multiplyScalar(close)
+      up.copy(upwards).applyQuaternion(above.quaternion).multiplyScalar(1 - close).addScaledVector(zenith, close).normalize()
       back.copy(pose.position).sub(target).normalize()
       pose.quaternion.setFromRotationMatrix(matrix.lookAt(back, centre, up))
       pose.fov = mix(above.fov, isNarrow ? NARROW_FOV : FOV, close)
-      pose.centreY = mix(0.5, mix(freeTop, freeBottom, rest), close)
+      pose.centreY = mix(above.centreY ?? 0.5, mix(freeTop, freeBottom, rest), close)
 
       // The plane would pass behind a panel on the way in and out: move everything, gently
       const isFlying = during(seconds, script.appear) * (1 - during(seconds, [script.flying[1] - 2, script.flying[1] + 1]))
@@ -579,8 +593,10 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
       pose.centreY += isFlying * softly(top + 36 - planeY)
       if (bottom < height) pose.centreY -= isFlying * softly(planeY - bottom + 36)
 
-      if (!script.isCalm && closeness < 1) goBack(closeness, above)
-      if (strength < 1) goBack(strength, under)
+      if (closeness === 0 || closeness === 1) ways.above.set(0, 0, 0, 0)
+      if (strength === 0 || strength === 1) ways.under.set(0, 0, 0, 0)
+      if (isEven && closeness < 1) goBack(closeness, above, ways.above)
+      if (strength < 1) goBack(strength, under, ways.under)
 
       const pixel = 2 * slopeOf(pose.fov) / height      // the size of one, at distance 1
 
