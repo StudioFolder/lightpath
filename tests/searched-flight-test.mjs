@@ -138,7 +138,7 @@ for (const [name, route] of Object.entries(FLIGHTS)) {
       assert.deepEqual(app.hidden, [], `the plane out of sight: ${app.hidden.slice(0, 4).join('; ')}`)
       if (where === 'a laptop') console.log(`        ${Math.round(route.km)} km in ${seconds.toFixed(0)} s, ${fastest.toFixed(0)}° a second at most, ${turn.toFixed(2)} from one frame to the next`)
     })
-    check(`${name} on ${where}: at the end the whole route is in view, level, and the globe as large as ever`, () => {
+    check(`${name} on ${where}: at the end the whole route is in view, level or leaning on an upright screen, and the globe as large as ever`, () => {
       const { width, height, top, bottom } = screen, { camera } = app, seen = []
       camera.updateMatrixWorld()
       for (let i = 0; i <= 10; i++) {
@@ -149,8 +149,16 @@ for (const [name, route] of Object.entries(FLIGHTS)) {
         assert.ok(isInFront && x > 12 && x < width - 12 && y > top && y < bottom - 60, `${i / 10}: ${x.toFixed(0)}, ${y.toFixed(0)}${isInFront ? '' : ', behind the globe'}`)
       }
       const [from, to] = [seen[0], seen.at(-1)]
-      assert.ok(Math.abs(to.y - from.y) < 0.02 * Math.abs(to.x - from.x) + 1, `not level: ${from.y.toFixed(0)} to ${to.y.toFixed(0)}`)
-      assert.ok(camera.up.y > 0.34 || to.x > from.x, 'neither north is up nor the departure on the left')
+      if (width > height) {
+        assert.ok(Math.abs(to.y - from.y) < 0.02 * Math.abs(to.x - from.x) + 1, `not level: ${from.y.toFixed(0)} to ${to.y.toFixed(0)}`)
+        assert.ok(camera.up.y > 0.34 || to.x > from.x, 'neither north is up nor the departure on the left')
+      } else {
+        // On an upright screen it leans, with the end that is further north on top, or the arrival
+        // unless it goes half-way round the world, where an end would go behind the globe
+        const northwards = route.headingAt(0.5, new THREE.Vector3()).y
+        if (route.km < 12000) assert.ok(Math.abs(to.y - from.y) > 0.5 * Math.abs(to.x - from.x), `hardly leaning: ${from.x.toFixed(0)}, ${from.y.toFixed(0)} to ${to.x.toFixed(0)}, ${to.y.toFixed(0)}`)
+        if (route.km < 12000 && (Math.abs(northwards) > 0.25 || Math.abs(northwards) < 0.08)) assert.equal(to.y < from.y, Math.abs(northwards) > 0.15 ? northwards > 0 : true, 'the wrong end is on top')
+      }
       const size = sizeOnScreen(camera.position.length(), camera.fov), usual = sizeOnScreen(getFlightScale(route.km).cameraRadius, USUAL_FOV)
       assert.ok(size > (width > height ? usual : halfOnScreen(width, height) / height * 2) * 0.985, `the globe is ${(size / usual).toFixed(2)} times its size`)
     })
