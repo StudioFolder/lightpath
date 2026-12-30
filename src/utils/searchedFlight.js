@@ -104,9 +104,13 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
     takeAway()
     const before = left ?? leaving.at(-1)
     const { scaleFactor, cameraRadius } = getFlightScale(route.km)
+    // As thick on every screen, but on phones, where the globe is smaller, in proportion to it: or the moon's
+    // line and the aurora's strokes would be large, and far from the path
+    const asThick = (view.distance - 2) * slopeOf(view.fov) / (cameraRadius - 2) / slopeOf(USUAL_FOV)
+    const smaller = sizeOnScreen(view.distance, view.fov) / sizeOnScreen(cameraRadius, USUAL_FOV)
     const flight = createFlight(route, {
       isPaper, warmUp, moon,
-      scale: scaleFactor * viewportScale * (view.distance - 2) * slopeOf(view.fov) / (cameraRadius - 2) / slopeOf(USUAL_FOV),      // as thick on every screen
+      scale: scaleFactor * viewportScale * asThick * smaller,
       after: before?.flight,
     })
     group.add(flight.group)

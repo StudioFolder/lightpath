@@ -144,11 +144,12 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
   const getFlight = () => {
     const prepared = look(prepare(FLIGHTS[draw()])), { route, fromAfar } = prepared
     // The globe is smaller from afar than when a flight is searched, so the moon's line and the
-    // aurora's strokes are drawn larger
+    // aurora's strokes are drawn larger. On upright screens not more than on a laptop, or they
+    // would be far from the path
     const half = sizeOnScreen(fromAfar.distance, fromAfar.fov) * screen.height / 2
     const flight = createFlight(route, {
       isPaper, warmUp,
-      scale: (6 + half / 120) / (0.0175 * half),
+      scale: Math.min((6 + half / 120) / (0.0175 * half), screen.width < screen.height ? 1.4 : Infinity),
       moon: computeMoonSummary(placesAlong(route, SAMPLES), route.leaves, route.lasts)?.perPoint,      // none when the moon is never up
     })
     seeAurora?.(pathOf(route, SAMPLES)).then(flight.setAurora, () => {})
