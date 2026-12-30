@@ -7,48 +7,88 @@
     <meta name="robots" content="index, follow">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
     <link rel="canonical" href="https://lightpath.cc/">
-    <!-- Primary Meta Tags -->
-    <title>Lightpath</title>
+    <!-- Titles and texts for search engines and link previews. api/link-preview.js
+         reads them from here, and puts the cities and the date of a flight in the titles. -->
+    <title>Lightpath: sun, moon and aurora along your flight</title>
     <meta name="title" content="Lightpath — Trace your flight through daylight, twilight, and darkness">
-    <meta name="description" content="An interactive 3D visualization showing how flight paths intersect with Earth's day-night cycle.">
+    <meta name="description" content="Follow any flight through daylight, twilight and night on a 3D globe: when the sun sets, where the moon is and the chance of an aurora. Enter two cities or a flight number.">
     <meta name="author" content="Studio Folder">
     <meta name="keywords" content="flight visualization, flying, aviation, daylight, twilight, data visualization, 3D globe, Three.js, great circle routes">
     <!-- Open Graph / Facebook -->
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://lightpath.cc/">
     <meta property="og:title" content="Lightpath — Trace your flight through daylight, twilight, and darkness">
-    <meta property="og:description" content="An interactive 3D visualization showing how flight paths intersect with Earth's day-night cycle.">
-    <meta property="og:image" content="https://lightpath.cc/og-image.png">
+    <meta property="og:description" content="Follow any flight through daylight, twilight and night on a 3D globe: when the sun sets, where the moon is and the chance of an aurora. Enter two cities or a flight number.">
+    <meta property="og:image" content="https://lightpath.cc/link-preview.jpg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="A plane on the night side of the globe, its path coloured from daylight to darkness, with the moon and an aurora on the horizon">
     <meta property="og:site_name" content="Lightpath">
     <meta property="og:locale" content="en_GB">
     <!-- Twitter -->
     <meta property="twitter:card" content="summary_large_image">
     <meta property="twitter:url" content="https://lightpath.cc/">
     <meta property="twitter:title" content="Lightpath — Trace your flight through daylight, twilight, and darkness">
-    <meta property="twitter:description" content="An interactive 3D visualization showing how flight paths intersect with Earth's day-night cycle.">
-    <meta property="twitter:image" content="https://lightpath.cc/og-image.png">
+    <meta property="twitter:description" content="Follow any flight through daylight, twilight and night on a 3D globe: when the sun sets, where the moon is and the chance of an aurora. Enter two cities or a flight number.">
+    <meta property="twitter:image" content="https://lightpath.cc/link-preview.jpg">
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "WebApplication",
-      "name": "Lightpath",
-      "url": "https://lightpath.cc",
-      "description": "An interactive 3D visualization showing how flight paths intersect with Earth's day-night cycle.",
-      "applicationCategory": "Visualization",
-      "operatingSystem": "Web",
-      "author": {
-        "@type": "Organization",
-        "name": "Studio Folder",
-        "url": "https://studiofolder.it"
-      }
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "@id": "https://lightpath.cc/#website",
+          "name": "Lightpath",
+          "alternateName": [
+            "Lightpath by Studio Folder",
+            "lightpath.cc"
+          ],
+          "url": "https://lightpath.cc/",
+          "inLanguage": "en",
+          "publisher": {
+            "@id": "https://lightpath.cc/#studio"
+          }
+        },
+        {
+          "@type": "WebApplication",
+          "@id": "https://lightpath.cc/#app",
+          "name": "Lightpath",
+          "url": "https://lightpath.cc/",
+          "description": "Follow any flight through daylight, twilight and night on a 3D globe: when the sun sets, where the moon is and the chance of an aurora. Enter two cities or a flight number.",
+          "image": "https://lightpath.cc/link-preview.jpg",
+          "applicationCategory": "TravelApplication",
+          "operatingSystem": "Any",
+          "browserRequirements": "Requires JavaScript and WebGL",
+          "isAccessibleForFree": true,
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "EUR"
+          },
+          "license": "https://creativecommons.org/licenses/by-nc/4.0/",
+          "creator": {
+            "@id": "https://lightpath.cc/#studio"
+          }
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://lightpath.cc/#studio",
+          "name": "Studio Folder",
+          "url": "https://www.studiofolder.it"
+        }
+      ]
     }
     </script>
     <!-- Analytics -->
     <script defer src="https://cloud.umami.is/script.js" data-website-id="a17149a6-c570-4c55-b301-97f9ff316b61"></script>
   </head>
   <body>
+    <!-- For screen readers and search engines: the app itself is mostly a picture -->
+    <div style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">
+      <h1>Lightpath: sun, moon and aurora along your flight</h1>
+      <p>Lightpath shows the light outside the window of any flight, on a 3D globe. Choose two airports and a departure time, or enter a flight number, and it traces the journey through daylight, twilight and darkness: when the sun rises and sets, where the moon is, and the chance of seeing an aurora.</p>
+      <noscript>Lightpath needs JavaScript to draw the globe.</noscript>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

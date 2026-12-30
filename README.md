@@ -105,6 +105,7 @@ api/
 ├── flight-lookup.js     # FlightRadar24 proxy (Vercel function)
 ├── route-flights.js     # Flights between two airports (Vercel function)
 ├── aurora.js            # Measured and forecast activity (Vercel function)
+├── link-preview.js      # Titles of flight links in messaging apps and social networks (Vercel function)
 ├── _fr24.js             # Shared by the two: limits, saved answers, calls
 └── _track.js            # Recorded track → smooth, timed path
 
@@ -115,6 +116,7 @@ tests/
 ├── airport-search-test.mjs # Local names, accents, order of results
 ├── aurora-test.mjs      # Aurora calculation against the reference libraries
 ├── aurora-activity-test.mjs # Which activity a flight gets
+├── link-preview-test.mjs # Titles of flight links, and who gets them
 ├── ice-test.mjs         # Which sea ice a date gets, whole files
 ├── opening-flight-test.mjs # Smooth camera and light, plane in sight, right times, place of the moon
 └── searched-flight-test.mjs # The same for searched flights, with the slider, turning the globe and other dates
@@ -159,6 +161,7 @@ node tests/opening-flight-test.mjs
 node tests/searched-flight-test.mjs
 node tests/aurora-test.mjs
 node tests/aurora-activity-test.mjs
+node tests/link-preview-test.mjs
 node tests/ice-test.mjs
 ```
 

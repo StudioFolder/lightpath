@@ -58,6 +58,12 @@ export function normaliseRoute(raw) {
 // Where the flights between two airports are saved, in this direction only
 export const routeKey = (route) => `route1:${route}`;
 
+// Where the path of the last flight with a number is saved. Saved paths are already
+// smoothed: change the number when the settings in _track.js change, or flights looked
+// up before keep their old shape. Entries under older names expire by themselves within
+// 30 days.
+export const trackKey = (flight) => `track2:${flight}`;
+
 export function clientIp(req) {
   const xff = req.headers?.['x-forwarded-for'];
   const first = (Array.isArray(xff) ? xff[0] : xff)?.split(',')[0].trim();

@@ -1,6 +1,6 @@
 import {
   SUMMARY_CREDITS, TRACK_CREDITS, cacheGet, cacheSet, callFr24, clientIp,
-  isoUtc, normaliseFlight, normaliseRoute, reserveCredits, routeKey, toMs,
+  isoUtc, normaliseFlight, normaliseRoute, reserveCredits, routeKey, toMs, trackKey,
 } from './_fr24.js';
 import { trackToPath } from './_track.js';
 
@@ -83,10 +83,7 @@ export default async function handler(req, res) {
   const route = normaliseRoute(req.query?.route);
   const listed = route && (await cacheGet(routeKey(route)))?.flights?.find(f => normaliseFlight(f.flight) === flight);
 
-  // Cached paths are already smoothed: change the number when the settings in
-  // _track.js change, or flights looked up before keep their old shape. Entries
-  // under older names expire by themselves within 30 days.
-  const latestKey = `track2:${flight}`;
+  const latestKey = trackKey(flight);
   const key = listed ? `${latestKey}:${route}` : latestKey;
 
   let cached = await cacheGet(key);
