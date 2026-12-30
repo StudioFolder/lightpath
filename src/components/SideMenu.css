@@ -1,0 +1,435 @@
+/* About, Data and Layers: three words at the top right. About and Data open a slider from the right
+   edge, Layers a glass panel below. On phones the same words and pages are inside the menu */
+
+.side-menu {
+  --hi: rgba(255, 255, 255, 0.92);
+  --mid: rgba(255, 255, 255, 0.66);
+  --low: rgba(255, 255, 255, 0.5);
+  --off: rgba(255, 255, 255, 0.22);
+  --knob: #1c1e20;
+  --line: rgba(255, 255, 255, 0.08);
+  --side: rgba(21, 22, 25, 0.9);
+  --glass: rgba(30, 31, 33, 0.55);
+  --edge: transparent;
+  --margin: max(32px, env(safe-area-inset-right));      /* like the footer's */
+  --row: 30px;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  color: var(--mid);
+  font-size: 13px;
+}
+
+.bw-mode .side-menu {
+  --hi: var(--bw-text-primary);
+  --mid: var(--bw-text-tertiary);
+  --low: var(--bw-text-tertiary);
+  --off: var(--bw-bg-panel);
+  --knob: var(--bw-bg-panel);
+  --line: var(--bw-border);
+  --side: var(--bw-bg-panel);
+  --glass: var(--bw-bg-panel);
+  --edge: var(--bw-border);
+}
+
+.bw-mode .side-panel,
+.bw-mode .layers-glass .side-page {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+/* The words stay where they are when the slider moves in behind them, and so does Share (.footer-share) */
+
+.side-words {
+  position: absolute;
+  top: 20px;
+  right: var(--margin);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  height: 56px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.side-word {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--hi);
+  font: inherit;
+  text-shadow: 0 0 14px rgba(0, 0, 0, 0.4);      /* the globe behind them can be bright */
+  opacity: 0.85;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+
+.side-word::before {      /* easier to hit */
+  content: '';
+  position: absolute;
+  inset: -14px -13px;
+}
+
+.side-word:hover,
+.side-word[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.side-menu.open .side-word[aria-expanded='false']:not(:hover) {
+  opacity: 0.5;
+}
+
+.side-menu.open .side-word,
+.bw-mode .side-word {
+  text-shadow: none;
+}
+
+.bw-mode .side-word {
+  opacity: 1;
+}
+
+.bw-mode .side-menu.open .side-word[aria-expanded='false']:not(:hover) {
+  opacity: 0.6;
+}
+
+.side-menu button:focus-visible,
+.side-menu a:focus-visible {
+  outline: 1px solid var(--mid);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+/* The slider */
+
+.side-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 11;      /* over the search panel, in narrow windows */
+  width: calc(288px + var(--margin));
+  border-left: 1px solid var(--line);
+  background: var(--side);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  visibility: hidden;
+  transform: translateX(101%);
+  transition: transform 0.5s var(--ease), visibility 0s 0.5s;
+}
+
+.side-menu.open .side-panel {
+  visibility: visible;
+  transform: none;
+  transition: transform 0.5s var(--ease);
+}
+
+.side-page {
+  --top: 96px;
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: var(--top) var(--margin) 68px 32px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(transparent calc(var(--top) - 28px), #000 calc(var(--top) - 4px), #000 calc(100% - 64px), transparent calc(100% - 44px));
+  mask-image: linear-gradient(transparent calc(var(--top) - 28px), #000 calc(var(--top) - 4px), #000 calc(100% - 64px), transparent calc(100% - 44px));
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s ease, visibility 0s 0.15s;
+}
+
+.side-page.shown {
+  opacity: 1;
+  visibility: inherit;
+  transition: opacity 0.3s ease 0.12s;
+}
+
+.side-page::-webkit-scrollbar {
+  display: none;
+}
+
+/* The glass panel of Layers, below its word. The space between them is part of it, for the mouse */
+
+.side-layers {
+  position: relative;
+}
+
+.layers-glass {
+  position: absolute;
+  top: 100%;
+  right: -20px;
+  width: 256px;
+  padding-top: 12px;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
+  transition: opacity 0.2s ease, transform 0.3s var(--ease), visibility 0s 0.3s;
+}
+
+.side-layers.open .layers-glass {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.2s ease, transform 0.3s var(--ease);
+}
+
+.layers-glass .side-page {
+  position: static;
+  max-height: calc(100vh - 140px);
+  max-height: calc(100dvh - 140px);
+  padding: 16px 20px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(15px);
+  backdrop-filter: blur(15px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  line-height: normal;
+  opacity: 1;
+  visibility: inherit;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* The pages: the same headings and rows in all of them */
+
+.side-page h3 {
+  margin: 18px 0 4px;
+  color: var(--low);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.side-page > :first-child,
+.side-page > :first-child > h3 {
+  margin-top: 0;
+}
+
+.side-page p {
+  margin: 0 0 10px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+
+.side-page p:first-child {
+  color: var(--hi);
+}
+
+.side-page a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--off);
+  text-underline-offset: 3px;
+  transition: color 0.2s;
+}
+
+.side-page a:hover {
+  color: var(--hi);
+}
+
+.bw-mode .side-page a {
+  text-decoration-color: currentColor;
+}
+
+.side-data ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.side-data li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 10px;
+  padding: 5px 0;
+  line-height: 18px;
+}
+
+.side-data .whole {
+  display: block;
+}
+
+.side-data li:not(.whole) > :first-child,
+.side-data em {
+  color: var(--hi);
+}
+
+.side-data em {
+  display: block;
+  margin-top: 5px;
+  font-style: normal;
+}
+
+.layer-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--row);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 0.2s;
+}
+
+.layer-row[aria-checked='true'],
+.layer-row:not(:disabled):hover {
+  color: var(--hi);
+}
+
+.layer-row:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.layer-name {
+  flex: 1;
+}
+
+.layer-letter {
+  margin-right: 12px;
+  font-family: inherit;
+  font-feature-settings: "ss16";
+  font-size: 17px;
+  font-weight: 240;
+  line-height: 1;
+  opacity: 0.6;
+}
+
+[aria-checked='true'] > .layer-letter {
+  opacity: 0.85;
+}
+
+.layer-switch {
+  --size: 16px;
+  position: relative;
+  flex: none;
+  width: calc(var(--size) * 2 - 4px);
+  height: var(--size);
+  border-radius: var(--size);
+  background: var(--off);
+  transition: background 0.2s;
+}
+
+.layer-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(var(--size) - 4px);
+  height: calc(var(--size) - 4px);
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.2s var(--ease), background 0.2s;
+}
+
+[aria-checked='true'] > .layer-switch {
+  background: var(--hi);
+}
+
+[aria-checked='true'] > .layer-switch::after {
+  background: var(--knob);
+  transform: translateX(calc(var(--size) - 4px));
+}
+
+/* In paper mode a switch is an outline when off, black when on */
+.bw-mode .layer-letter {
+  opacity: 1;
+}
+
+.bw-mode .layer-switch {
+  box-shadow: inset 0 0 0 1px var(--hi);
+}
+
+.bw-mode .layer-row[aria-checked='false'] > .layer-switch::after {
+  background: var(--hi);
+  transform: scale(0.67);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .side-menu { --row: 38px; }
+  .layer-letter { display: none; }
+}
+
+/* Narrow windows: the words one below the other, clear of the search panel */
+
+@media (max-width: 880px) {
+  .side-menu:not(.in-menu) .side-words {
+    top: 34px;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+    height: auto;
+    line-height: 28px;
+  }
+
+  .side-menu:not(.in-menu) .side-word::before { inset: 0 -13px; }
+  .side-menu:not(.in-menu) .side-page { --top: 140px; }
+}
+
+@media (max-width: 768px) {
+  .side-menu:not(.in-menu) { --margin: max(16px, env(safe-area-inset-right)); }
+  .side-menu:not(.in-menu) .side-words { top: 20px; }
+}
+
+/* Phones: no slider, all of it is in the menu */
+
+@media (max-width: 600px) {
+  .side-menu:not(.in-menu) { display: none; }
+
+  .in-menu {
+    --margin: 22px;
+    --row: 35px;
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    font-size: 15px;
+  }
+
+  .in-menu .side-words {
+    position: static;
+    flex: none;
+    justify-content: space-between;
+    height: 60px;
+    padding: 0 var(--margin);
+    font-size: 17px;
+  }
+
+  .in-menu .side-panel {
+    position: relative;
+    flex: 1;
+    width: auto;
+    min-height: 0;
+    border: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .in-menu .side-page {
+    padding: 12px var(--margin) 28px;
+    -webkit-mask-image: linear-gradient(transparent, #000 12px, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(transparent, #000 12px, #000 calc(100% - 28px), transparent);
+  }
+
+  .in-menu h3 { font-size: 12px; line-height: 18px; }
+  .in-menu p { line-height: 23px; }
+  .in-menu .layer-switch { --size: 20px; }
+  .in-menu li { grid-template-columns: 90px minmax(0, 1fr); font-size: 14px; line-height: 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-menu, .side-menu * { transition: none !important; }
+}

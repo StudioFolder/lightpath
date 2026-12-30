@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import { AURORA_GLSL, auroraBlending } from './auroraOval'
+import { AURORA_GLSL, auroraBlending } from './auroraOval.js'
 
 // Where to look for the aurora along the flight: one stroke about every 35 km on each side of the path.
 // It points to the aurora; its length and brightness are the chance of seeing it, and its tilt is how high above
-// the horizon to look, at its true value, so the strokes stand up from the path like wings.
+// the horizon to look, at half its true value: aurora near enough to see stands some 35° up, too steep to read.
+// So the strokes stand up from the path like wings.
 // Used by the app and by prototypes/aurora, so the two always look the same.
 
 const D2R = Math.PI / 180
@@ -12,10 +13,12 @@ const SPACING_KM = 34
 const GAP = 0.02             // clear space between the middle of the path and the first ink
 const LENGTH = 0.18          // of a stroke at 100% chance; the globe's radius is 2
 const MIN_CHANCE = 0.004
+const TILT = 0.5             // of the true angle above the horizon
+const LEAST_TURN = 30        // degrees between a stroke and the path, at least: about as far forward as a side window shows
 
 const VERTEX = `
   attribute vec3 aFrom;      // point on the path, as a direction from the centre of the Earth
-  attribute vec3 aDirection; // along the ground, towards the aurora
+  attribute vec3 aDirection; // along the ground, towards the aurora, or as near to that as stands clear of the path
   attribute vec4 aStroke;    // chance, place along the path (0 to 1), how squarely it leaves the path, tilt
   uniform float uGap; uniform float uLength; uniform float uTilt;
   uniform vec2 uHalfSize; uniform float uPixelRatio;
@@ -75,13 +78,27 @@ export function createAuroraWings({ samples, km, scale = 1 }) {
     const between = (name) => a[name] + (b[name] - a[name]) * t
     const point = toScene(a.p).lerp(toScene(b.p), t).normalize()
     const towardsPole = toScene(a.dir).lerp(toScene(b.dir), t).normalize()
+    // Which way the plane is heading here, and what is to its right
+    const before = samples[Math.max(Math.floor(x) - 1, 0)], after = samples[Math.min(Math.floor(x) + 2, samples.length - 1)]
+    const heading = toScene(after.p).sub(toScene(before.p))
+    heading.addScaledVector(point, -heading.dot(point)).normalize()
+    const starboard = new THREE.Vector3().crossVectors(heading, point)
 
     for (const [side, sign] of [['pole', 1], ['equator', -1]]) {
       const chance = between(side)
       if (chance < MIN_CHANCE) continue
+      // On a flight towards the pole the aurora is ahead, and a stroke pointing to it would hide in the path:
+      // it is turned out from the path, to the side the aurora is on, swinging over where that side changes
+      const way = towardsPole.clone().multiplyScalar(sign), least = Math.sin(LEAST_TURN * D2R)
+      let across = way.dot(starboard)
+      if (Math.abs(across) < least) {
+        const along = Math.sign(way.dot(heading)) || 1
+        across = Math.min(Math.max(across / 0.06, -1), 1) * least
+        way.copy(heading).multiplyScalar(along * Math.sqrt(1 - across * across)).addScaledVector(starboard, across)
+      }
       from.push(point.x, point.y, point.z)
-      direction.push(towardsPole.x * sign, towardsPole.y * sign, towardsPole.z * sign)
-      stroke.push(chance, place, Math.abs(between('starboard')), between(`${side}Angle`) * D2R)
+      direction.push(way.x, way.y, way.z)
+      stroke.push(chance, place, Math.abs(across), between(`${side}Angle`) * TILT * D2R)
     }
   }
 
@@ -96,7 +113,7 @@ export function createAuroraWings({ samples, km, scale = 1 }) {
   const uniforms = {
     uGap: { value: GAP * scale },
     uLength: { value: LENGTH * scale },
-    uTilt: { value: 1 },             // times the true angle
+    uTilt: { value: 1 },             // times the tilt above, for studies
     uHalfSize: { value: new THREE.Vector2(1, 1) },
     uPixelRatio: { value: 1 },
     uProgress: { value: 0 },

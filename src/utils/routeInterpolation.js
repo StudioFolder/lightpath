@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { latLonToVector3 } from './geoUtils.js'
-import { greatCircle } from './auroraUtils.js'
 
 /**
  * Centripetal Catmull-Rom curve with adjustable tangent strength.
@@ -66,101 +65,94 @@ export class RouteCurve extends THREE.Curve {
   }
 }
 
-/**
- * Interpolate a timestamp at a given arc-length fraction along the route.
- *
- * @param {Array}  controlPoints      - Array of { lat, lon, timestamp }
- * @param {number} fraction           - Arc-length fraction 0–1
- * @param {Array}  [arcLengthFractions] - Per-control-point arc-length fractions.
- *   If omitted, falls back to linear interpolation between first and last timestamps.
- */
-export function interpolateTimestamp(controlPoints, fraction, arcLengthFractions) {
-  if (!arcLengthFractions) {
-    const t0 = new Date(controlPoints[0].timestamp).getTime();
-    const t1 = new Date(controlPoints[controlPoints.length - 1].timestamp).getTime();
-    return new Date(t0 + fraction * (t1 - t0));
+/** A curve through these points that never turns back between two of them (Fritsch and Carlson, 1980). xs must rise. */
+function createEvenCurve(xs, ys) {
+  const last = xs.length - 1
+  const steep = (i) => (ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i])
+  const slopes = xs.map((_, i) => {
+    if (i === 0) return steep(0)
+    if (i === last) return steep(last - 1)
+    const before = steep(i - 1), after = steep(i)
+    if (before * after <= 0) return 0
+    const w1 = 2 * (xs[i + 1] - xs[i]) + xs[i] - xs[i - 1], w2 = xs[i + 1] - xs[i] + 2 * (xs[i] - xs[i - 1])
+    return (w1 + w2) / (w1 / before + w2 / after)
+  })
+  return (x) => {
+    if (x <= xs[0]) return ys[0]
+    if (x >= xs[last]) return ys[last]
+    let low = 0, high = last
+    while (high - low > 1) { const middle = (low + high) >> 1; if (xs[middle] <= x) low = middle; else high = middle }
+    const width = xs[high] - xs[low], t = (x - xs[low]) / width, t2 = t * t, t3 = t2 * t
+    return (2 * t3 - 3 * t2 + 1) * ys[low] + (t3 - 2 * t2 + t) * width * slopes[low] + (3 * t2 - 2 * t3) * ys[high] + (t3 - t2) * width * slopes[high]
   }
-
-  // Find the segment [i, i+1] that contains this arc-length fraction
-  let i = arcLengthFractions.length - 2;
-  for (let j = 0; j < arcLengthFractions.length - 1; j++) {
-    if (fraction <= arcLengthFractions[j + 1]) {
-      i = j;
-      break;
-    }
-  }
-
-  const segSpan = arcLengthFractions[i + 1] - arcLengthFractions[i];
-  const t = segSpan === 0 ? 0 : (fraction - arcLengthFractions[i]) / segSpan;
-
-  const ms0 = new Date(controlPoints[i].timestamp).getTime();
-  const ms1 = new Date(controlPoints[i + 1].timestamp).getTime();
-  return new Date(ms0 + t * (ms1 - ms0));
 }
 
-/**
- * Inverse of interpolateTimestamp: build a function that maps a fraction of the
- * flight's duration (0–1) to the arc-length fraction the aircraft has reached.
- *
- * The playback clock runs evenly, but the aircraft doesn't: it covers less
- * ground per minute while climbing and descending. Everything drawn along the
- * path (plane, progress tube, labels) goes through this function, so it agrees
- * with the clock and with the path colours.
- *
- * @param {Array} controlPoints      - Array of { lat, lon, timestamp }, in time order
- * @param {Array} arcLengthFractions - Per-control-point arc-length fractions
- * @returns {(timeFraction: number) => number}
- */
-export function createTimeToPath(controlPoints, arcLengthFractions) {
-  const ms = controlPoints.map(cp => new Date(cp.timestamp).getTime());
-  const start = ms[0];
-  const span = ms[ms.length - 1] - start;
-  if (!(span > 0)) return (timeFraction) => timeFraction;
-
-  const timeFractions = ms.map(t => (t - start) / span);
-
-  return (timeFraction) => {
-    if (timeFraction <= 0) return 0;
-    if (timeFraction >= 1) return 1;
-
-    let i = 0;
-    while (i < timeFractions.length - 2 && timeFraction > timeFractions[i + 1]) i++;
-
-    const segSpan = timeFractions[i + 1] - timeFractions[i];
-    const t = segSpan > 0 ? (timeFraction - timeFractions[i]) / segSpan : 1;
-    return arcLengthFractions[i] + t * (arcLengthFractions[i + 1] - arcLengthFractions[i]);
-  };
-}
+const TURN_KM = 250      // the camera's course is that of the stretches up to this long on each side of the plane
 
 /**
- * Points evenly spaced along a flight, with the time at each, on the same path and
- * clock as the drawn one: the control points in flight mode, a great circle in route mode.
+ * The path a real flight took, for layOut in flightScene.js: where the plane is, which way it
+ * flies, which way the camera looks, and how the share of the time and the share of the path go
+ * together. Speeds change gradually from one track point to the next, so nothing jerks.
  *
- * @param {object} flight          - { departure, arrival, departureTime, flightDurationMs }
- * @param {Array | null} controlPoints - Array of { lat, lon, timestamp } in flight mode
- * @param {number} tension         - as given to RouteCurve
- * @param {number} count
- * @returns {{ points: number[][], times: number[] }} unit vectors (x to 0° longitude, z to the north pole) and ms
+ * @param {Array} controlPoints - Array of { lat, lon, timestamp }, from take-off to landing
+ * @param {number} tension      - as given to RouteCurve
  */
-export function samplePath(flight, controlPoints, tension, count) {
-  const fractions = Array.from({ length: count }, (_, i) => i / (count - 1))
-
-  if (!controlPoints) {
-    const { departure, arrival, departureTime, flightDurationMs } = flight
-    return {
-      points: greatCircle([departure.lat, departure.lon], [arrival.lat, arrival.lon], count).points,
-      times: fractions.map(f => departureTime.getTime() + f * flightDurationMs),
-    }
-  }
-
+export function createFlownPath(controlPoints, tension) {
   const curve = new RouteCurve(controlPoints.map(cp => latLonToVector3(cp.lat, cp.lon, 1)), tension)
-  const lengths = curve.getLengths(controlPoints.length - 1)
-  const arcLengthFractions = lengths.map(l => l / lengths[lengths.length - 1])
+  const parts = 8                // lengths measured between two points
+  curve.arcLengthDivisions = (controlPoints.length - 1) * parts
+  const lengths = curve.getLengths(), length = lengths.at(-1)
+
+  const ms = controlPoints.map(cp => new Date(cp.timestamp).getTime())
+  const shares = [], places = []
+  controlPoints.forEach((_, i) => {
+    const share = (ms[i] - ms[0]) / (ms.at(-1) - ms[0])
+    if (shares.length && !(share > shares.at(-1))) return      // two points at the same moment
+    shares.push(share)
+    places.push(lengths[i * parts] / length)
+  })
+
+  const steps = 500
+  // On the ground: between far points the curve itself passes under it
+  const ground = curve.getSpacedPoints(steps).map(point => point.normalize())
+  const km = ground.slice(1).reduce((sum, point, i) => sum + point.angleTo(ground[i]), 0) * 6371
+
+  // The camera's course, an average of a wide stretch around the plane, less and less with the distance. Before the start and
+  // after the end the path goes on in a mirror, or the camera would feel the ends
+  const reach = Math.round(Math.min(TURN_KM / km, 0.3) * steps)
+  const beyond = (i) => {
+    if (i >= 0 && i <= steps) return ground[i]
+    const end = i < 0 ? 0 : steps
+    return ground[end].clone().multiplyScalar(2).sub(ground[2 * end - i])
+  }
+  const courses = ground.map((_, i) => {
+    const course = new THREE.Vector3()
+    for (let k = 1; k <= reach; k++) {
+      const weight = Math.sin(Math.PI * k / (reach + 1))
+      course.addScaledVector(beyond(i + k), weight).addScaledVector(beyond(i - k), -weight)
+    }
+    return course.normalize()
+  })
+
+  const here = new THREE.Vector3(), before = new THREE.Vector3()
+  const along = (u) => Math.min(1, Math.max(0, u))
+  const pointAt = (u, out) => curve.getPointAt(along(u), out).normalize()
+  const onGround = (direction, u) => direction.addScaledVector(pointAt(u, here), -direction.dot(here)).normalize()
   return {
-    points: fractions.map(f => {
-      const { x, y, z } = curve.getPointAt(f).normalize()
-      return [x, -z, y]
-    }),
-    times: fractions.map(f => interpolateTimestamp(controlPoints, f, arcLengthFractions).getTime()),
+    km, pointAt,
+    headingAt: (u, out) => {
+      pointAt(u - 0.0005, before)
+      return onGround(pointAt(u + 0.0005, out).sub(before), u)
+    },
+    courseAt: (u, out) => {
+      // Between three of them, so that the turn itself changes gradually too
+      const at = along(u) * steps, i = Math.round(at), f = at - i
+      out.copy(courses[i]).multiplyScalar(0.75 - f * f)
+      out.addScaledVector(courses[i === 0 ? 1 : i - 1], (0.5 - f) ** 2 / 2)
+      out.addScaledVector(courses[i === steps ? steps - 1 : i + 1], (0.5 + f) ** 2 / 2)
+      return onGround(out, u)
+    },
+    placeAt: createEvenCurve(shares, places),
+    shareAt: createEvenCurve(places, shares),
   }
 }

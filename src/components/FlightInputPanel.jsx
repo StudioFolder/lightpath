@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect } from 'react'
 import { DateTime } from 'luxon'
 import AirportSearchInput from './AirportSearchInput'
+import RouteFlights from './RouteFlights'
+import { findRouteFlights } from '../services/fr24'
+import { distanceKm, estimateFlightHours } from '../utils/geoUtils'
+
+const NO_LIST = { pair: '', status: 'idle', flights: [] }
 
 export default function FlightInputPanel({
   // State
@@ -37,7 +42,7 @@ export default function FlightInputPanel({
   setShowFlightStats,
   setIsHamburgerOpen,
   setIsMobileMenuClosing,
-  setExpandedSection,
+  setMenuPage,
   setShowMobileMenu,
   setIsMobileMenuAnimating,
   // Functions
@@ -46,6 +51,11 @@ export default function FlightInputPanel({
   calculateFlight,
   handleCallsignSearch,
   handleCallsignStart,
+  handleRouteFlightStart,
+  isRouteFlightLoading,
+  routeFlightError,
+  setRouteFlightError,
+  getAirlineName,
   getAirportTimezone,
 }) {
 
@@ -55,6 +65,36 @@ export default function FlightInputPanel({
   const panelRef = useRef(null)
   const airportColumnsRef = useRef(null)
   const callsignInputRef = useRef(null)
+
+  // Real flights between the two airports, and the one picked. Both belong to one pair, in one
+  // direction: with another pair they no longer count.
+  const pair = departureAirport && arrivalAirport && departureCode !== arrivalCode ? `${departureCode}-${arrivalCode}` : ''
+  const [routeFlights, setRouteFlights] = useState(NO_LIST)
+  const [pickedFlight, setPickedFlight] = useState(null)
+  const routeList = pair && routeFlights.pair === pair ? routeFlights : NO_LIST
+  const picked = pair && pickedFlight?.pair === pair ? pickedFlight : null
+
+  async function showRouteFlights() {
+    setRouteFlights({ ...NO_LIST, pair, status: 'loading' })
+    let list
+    try {
+      const flights = await findRouteFlights(departureCode, arrivalCode)
+      list = { pair, status: flights.length > 0 ? 'found' : 'none', flights }
+    } catch {
+      list = { ...NO_LIST, pair, status: 'error' }
+    }
+    // The airports may have changed in the meantime
+    setRouteFlights(current => current.pair === pair ? list : current)
+  }
+
+  function pickRouteFlight(flight, takeoff) {
+    setRouteFlightError(null)
+    setPickedFlight(flight && { ...flight, pair })
+    if (!flight || !departureTime) return
+    // Leave at the time this flight does, on the day already chosen
+    const departure = DateTime.fromJSDate(departureTime, { zone: getAirportTimezone(departureAirport) })
+    setDepartureTime(departure.set({ hour: takeoff.hour, minute: takeoff.minute, second: 0, millisecond: 0 }).toJSDate())
+  }
 
   // Callsign carousel
   const [callsignCarouselIndex, setCallsignCarouselIndex] = useState(0)
@@ -234,7 +274,7 @@ export default function FlightInputPanel({
           if (showMobileMenu) {
             setIsHamburgerOpen(false)
             setIsMobileMenuClosing(true)
-            setExpandedSection(null)
+            setMenuPage(null)
             const cleanup = () => {
               setShowMobileMenu(false)
               setIsMobileMenuClosing(false)
@@ -335,9 +375,6 @@ export default function FlightInputPanel({
         <div className="panel-content">
           {searchMode === 'route' ? (
             <>
-            {routePhase === 'ready' && (
-              <div className="callsign-result-label">Great Circle Route</div>
-            )}
             <div ref={airportColumnsRef} className={`airport-columns ${routePhase === 'ready' ? 'route-mode' : ''} ${routePhase === 'animating' ? 'fading-out' : ''}`}>
               <div className="airport-column">
                 <span className="column-label">FROM</span>
@@ -645,10 +682,8 @@ export default function FlightInputPanel({
                                 className={`autocomplete-item ${index === airlineDropdownIndex ? 'selected' : ''}`}
                                 onClick={() => selectAirline(airline)}
                               >
-                                <div className="autocomplete-line-1">
-                                  <span className="autocomplete-code">{airline.iata}</span>
-                                  <span className="autocomplete-name">{airline.name}</span>
-                                </div>
+                                <span className="autocomplete-code">{airline.iata}</span>
+                                <span className="autocomplete-name">{airline.name}</span>
                               </div>
                             ))}
                           </div>
@@ -662,6 +697,21 @@ export default function FlightInputPanel({
           )}
         </div>
       </div>
+
+      {searchMode === 'route' && routePhase === 'ready' && pair && panelFullyOpen && !isPanelCollapsed && (
+        <RouteFlights
+          key={pair}
+          estimatedMinutes={estimateFlightHours(distanceKm(departureAirport, arrivalAirport)) * 60}
+          status={routeList.status}
+          flights={routeList.flights}
+          picked={picked}
+          onPick={pickRouteFlight}
+          onShow={showRouteFlights}
+          timezone={getAirportTimezone(departureAirport)}
+          getAirlineName={getAirlineName}
+          error={picked && routeFlightError}
+        />
+      )}
 
       <div className={`flight-action-row ${showRouteActionRow || showCallsignActionRow ? 'visible' : ''}`}>
           <div className="datetime-pill">
@@ -745,14 +795,14 @@ export default function FlightInputPanel({
 
           {(showCallsignActionRow || (showRouteActionRow && arrivalAirport)) && (
             <button
-              className="calculate-pill"
-              onClick={showRouteActionRow ? calculateFlight : handleCallsignStart}
-              disabled={showRouteActionRow
+              className={`calculate-pill ${isRouteFlightLoading ? 'calculate-pill--loading' : ''}`}
+              onClick={!showRouteActionRow ? handleCallsignStart : picked ? () => handleRouteFlightStart(picked.flight, pair) : calculateFlight}
+              disabled={isRouteFlightLoading || (showRouteActionRow
                 ? (!airports || departureCode.length !== 3 || arrivalCode.length !== 3 || departureCode === arrivalCode)
-                : false
+                : false)
               }
             >
-              {showRouteActionRow ? 'CALCULATE' : 'START'}
+              START
             </button>
           )}
         </div>

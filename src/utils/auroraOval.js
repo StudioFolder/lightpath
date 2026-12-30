@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import * as Aurora from './auroraUtils'
+import * as Aurora from './auroraUtils.js'
 
 // The auroral oval, drawn as a volume of light around both poles.
 // Used by the app and by prototypes/aurora, so the two always look the same.
@@ -16,6 +16,20 @@ const D2R = Math.PI / 180
 // Rows are magnetic latitudes 35° to 90°, columns are half-hours of magnetic local time
 const LIGHT_ROWS = 56, LIGHT_COLUMNS = 48
 const FIRST_FLUX_ROW = 10             // the model starts at 45°
+
+/**
+ * How bright to draw the energy the aurora brings in (erg cm⁻² s⁻¹). Four parts in proportion to it, so that
+ * an ordinary night is faint and only a storm is bright, and one part that rises fast and levels off, which
+ * keeps the faintest aurora in view. The two agree on the night side of the oval in a Kp 7 storm.
+ */
+const STORM = 7.6                     // erg cm⁻² s⁻¹ there, in mid-January
+const seenOf = flux => flux * flux / (flux + 0.3)
+const levelledOff = seen => seen / (seen + 2)
+const IN_PROPORTION = levelledOff(seenOf(STORM)) / seenOf(STORM)
+const brightness = flux => {
+  const seen = seenOf(flux)
+  return 0.2 * levelledOff(seen) + 0.8 * IN_PROPORTION * seen
+}
 
 /**
  * The light to draw, from the energy the aurora brings in. The model is uneven where the aurora is
@@ -55,9 +69,7 @@ function lightField(fluxAt) {
         sum += weight * alongHours[r * LIGHT_COLUMNS + c]
         total += weight
       }
-      const flux = sum / total
-      const seen = flux * flux / (flux + 0.3)
-      light[row * LIGHT_COLUMNS + column] = seen / (seen + 2)
+      light[row * LIGHT_COLUMNS + column] = brightness(sum / total)
     }
   }
   return light

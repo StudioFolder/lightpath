@@ -1,5 +1,24 @@
 {
+  "functions": {
+    "api/link-preview.js": {
+      "includeFiles": "{index.html,public/airports.json}"
+    }
+  },
   "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/flight/:flight/:date?/:time?",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?:^(?:WhatsApp|TelegramBot|LinkedInBot|Viber)[/ ].*|.*(?:facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|redditbot|Cardyb|Mastodon|Pinterestbot|SkypeUriPreview|Iframely|Embedly).*)"
+        }
+      ],
+      "destination": "/api/link-preview?flight=:flight&date=:date&time=:time"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
   ]
 }

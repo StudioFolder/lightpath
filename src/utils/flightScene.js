@@ -1,0 +1,609 @@
+import * as THREE from 'three'
+import { latLonToVector3, distanceKm, estimateFlightHours, slopeOf, sizeOnScreen, distanceFor } from './geoUtils.js'
+import { getSunAngle } from './solarUtils.js'
+import { lightColour, paperColour, skyDarkness } from './lightColours.js'
+import { createEndLabels, createTimeLabel } from './sceneUtils.js'
+import { createAuroraWings } from './auroraWings.js'
+import { createMoonPath } from './moonPath.js'
+
+// How a flight looks and moves, for all of them: the opening flights (openingFlight.js) and the ones
+// that are searched (searchedFlight.js). Seen from above, the globe is whole and the path tells when
+// there was light, the moon and the aurora. Beside the plane, all of that is in the sky.
+//
+// Everything follows from one number, the seconds since the flight began, so the camera has no
+// momentum of its own to stutter or overshoot. The camera itself is not moved: the stage works out
+// a pose, and the app applies it for drawing only (cameraView.js).
+
+// ---------- the script, in seconds ----------
+
+export const PACE = 0.9          // of everything below: under 1 it all goes slower
+const KM_PER_SECOND = 300        // the same for every long flight, so longer ones take longer
+const SLOW_DOWN = 7              // the last seconds in the air
+// How it starts. The camera begins to come down to the plane at the first number of comesDown, and is there
+// so many seconds after the take-off. appear: when the plane begins to be kept clear of the panels
+const CALM = { isCalm: true, takeOff: 4.4, speedUp: 5, comesDown: [0.4, 4.2], appear: 2 }      // time to look at the whole globe first
+const QUICK = { isCalm: false, takeOff: 1, speedUp: 3, comesDown: [0, 5.4], appear: 0.2 }       // the route has been seen before Start
+const LONG = 2500                // km; on shorter flights everything is closer and slower, down to a share
+const CLOSEST = 0.45             // closer than this the coastlines blur
+
+/** Moves of the camera are [starts, ends, value]. */
+function writeScript(km, side, isAuroraInView, { isCalm, takeOff, speedUp, comesDown, appear }) {
+  const scale = Math.min(1, Math.max(CLOSEST, km / LONG))
+  const air = km / (KM_PER_SECOND * scale) + (speedUp + SLOW_DOWN) / 2
+  const landing = takeOff + air, soon = takeOff + 0.6
+  const by = (seconds) => takeOff + Math.min(seconds, 0.5 * air)      // short flights have no time for long moves
+  const beside = by(11.6)
+  const later = (seconds) => Math.max(beside + 0.3 * air, landing - seconds)
+  const swing = Math.min(1, Math.max(0, (air - 7) / 13))
+  const pullOut = [landing - Math.min(8, 0.4 * air), landing + 2 * (1 - swing) + 2.5]      // short ones take a little longer for the way out
+  const tell = mix(...pullOut, 0.78)                          // by then the times are back
+  return {
+    scale, isCalm,
+    flying: [takeOff, landing, Math.min(speedUp, 0.42 * air), Math.min(SLOW_DOWN, 0.58 * air)],
+    appear: [appear, takeOff],
+    closeIn: [comesDown[0], by(comesDown[1])],    // down to the plane at the departure
+    pullOut,                                      // back out, to see the whole route in its colours
+    tell: [tell, tell + 3.5],                     // the moon and the aurora are drawn along the route
+    still: pullOut[1] + 3.5,                      // all told: the moment shown when motion is switched off
+
+    // Where the camera stands around the plane: degrees to one side of straight behind it, degrees
+    // above it, and distance. Once behind the plane it stays on that side, and only drifts.
+    around: [[(50 + 72 * swing) * side], [soon, beside, (isAuroraInView ? 32 : 14) * side], [beside, later(3), (isAuroraInView ? 44 : 26) * side]],
+    above: [[42], [soon, by(10.6), 29], [by(10.6), later(5), 31]],
+    away: [[0.56 * scale], [soon, by(9.6), 0.64 * scale], [by(9.6), later(5), 0.72 * scale]],
+  }
+}
+
+export const clamp01 = (x) => Math.min(1, Math.max(0, x))
+/** From 0 to 1 with no jolt at either end: speed and acceleration both start and stop at zero. */
+export const ease = (x) => { const t = clamp01(x); return t * t * t * (t * (6 * t - 15) + 10) }
+export const during = (t, [start, end]) => ease((t - start) / (end - start))
+const follow = (t, [[first], ...moves]) => {
+  let value = first, before = first
+  for (const [start, end, next] of moves) {
+    value += (next - before) * during(t, [start, end])
+    before = next
+  }
+  return value
+}
+export const mix = (a, b, t) => a + (b - a) * t
+
+/** How far along the flight, as a share of its time: speeds up over the first seconds, slows down over the last. */
+export const travelled = (t, [start, end, speedUp, slowDown]) => {
+  const area = (x) => { const c = clamp01(x); return c ** 6 - 3 * c ** 5 + 2.5 * c ** 4 + Math.max(0, x - 1) }
+  const at = (s) => speedUp * area((s - start) / speedUp) - slowDown * area((s - end + slowDown) / slowDown)
+  return clamp01(at(Math.min(t, end)) / at(end))
+}
+/** The other way round: when the flight has come this far. */
+export const secondsAt = (share, flying) => {
+  let [early, late] = flying
+  for (let i = 0; i < 40; i++) {
+    const middle = (early + late) / 2
+    if (travelled(middle, flying) < share) early = middle
+    else late = middle
+  }
+  return (early + late) / 2
+}
+
+/** Up to 1 beside the plane, 0 from above. */
+export const closeAt = (seconds, { closeIn, pullOut }) => during(seconds, closeIn) * (1 - during(seconds, pullOut))
+/** How much is seen of the times, the moon and the aurora along the path, which belong to the view from above. */
+const fromAbove = (close) => 1 - ease(close * 2.2)
+
+const inHours = (ms) => { const minutes = Math.round(ms / 60_000); return `${Math.floor(minutes / 60)}h ${minutes % 60}m` }
+
+// ---------- a route and its light ----------
+
+export const RADIUS = 2.01
+const _place = new THREE.Vector3()
+export const latLonOf = ({ x, y, z }) => ({ lat: Math.asin(Math.min(1, Math.max(-1, y))) * 180 / Math.PI, lon: Math.atan2(z, -x) * 180 / Math.PI - 180 })
+
+/** The shortest line between two places. */
+function shortestPath(from, to) {
+  const start = latLonToVector3(from.lat, from.lon, 1), end = latLonToVector3(to.lat, to.lon, 1)
+  const angle = start.angleTo(end)
+  const headingAt = (u, out) => out.copy(start).multiplyScalar(-Math.cos((1 - u) * angle)).addScaledVector(end, Math.cos(u * angle)).normalize()
+  return {
+    km: distanceKm(from, to),
+    pointAt: (u, out) => out.copy(start).multiplyScalar(Math.sin((1 - u) * angle)).addScaledVector(end, Math.sin(u * angle)).normalize(),
+    headingAt, courseAt: headingAt,
+    placeAt: (share) => share, shareAt: (u) => u,
+  }
+}
+
+/**
+ * @param {object} flight
+ * @param {{ lat: number, lon: number, code: string }} flight.from
+ * @param {{ lat: number, lon: number, code: string }} flight.to
+ * @param {string | number | Date} flight.departure
+ * @param {number} [flight.lasts] - in ms, an estimate if left out
+ * @param {object} [flight.path] - the path that was flown, see createFlownPath; the shortest line if left out
+ * @param {boolean} [flight.isCalm] - shows the whole globe for a while before the take-off
+ */
+export function layOut({ from, to, departure, lasts = estimateFlightHours(distanceKm(from, to)) * 3_600_000, path, isCalm = false }) {
+  const isFlown = !!path
+  const { km, pointAt, headingAt, courseAt, placeAt, shareAt } = path ?? shortestPath(from, to)
+  const leaves = new Date(departure).getTime()
+  // u is always the share of the path; the share of the time is another number when the speed changes
+  const sunAngleAt = (u) => {
+    const { lat, lon } = latLonOf(pointAt(u, _place))
+    return getSunAngle(lat, lon, new Date(leaves + shareAt(u) * lasts))
+  }
+
+  // Seen from above, the route is level (see viewOfRoute), and this is up. North, or on routes between
+  // north and south, where it can't be, the side that has the departure on the left
+  const level = new THREE.Vector3().crossVectors(pointAt(0, new THREE.Vector3()), pointAt(1, new THREE.Vector3())).normalize()
+  if (level.lengthSq() < 0.5) level.set(0, 1, 0)
+  if (level.y < -0.34) level.negate()
+
+  // Sunsets and sunrises, found in hundredths of the way. Each time goes above the line, or below it
+  // if it would cover the time before it
+  const changes = [], point = new THREE.Vector3(), heading = new THREE.Vector3()
+  let darkest = 0.5, darkestSun = 0
+  for (let i = 1, wasDay = sunAngleAt(0.005) < 96; i < 100; i++) {
+    const u = (i + 0.5) / 100, sun = sunAngleAt(u), isDay = sun < 96
+    if (isDay !== wasDay) {
+      const aside = new THREE.Vector3().crossVectors(pointAt(i / 100, point), headingAt(i / 100, heading))
+      const last = changes.at(-1), isCrowded = last && i / 100 - last.u < 0.05
+      aside.multiplyScalar(isCrowded ? -Math.sign(aside.dot(last.aside)) || 1 : Math.sign(aside.dot(level)) || 1)
+      changes.push({ u: i / 100, type: isDay ? 'sunrise' : 'sunset', time: inHours(Math.floor(shareAt(i / 100) * lasts / 60_000) * 60_000), aside })
+    }
+    if (sun > darkestSun) { darkestSun = sun; darkest = u }
+    wasDay = isDay
+  }
+
+  // The camera looks north: from the right of the plane, or its left. The aurora is towards the
+  // nearer pole, so north of northern flights. On southern ones the camera stays closer to straight
+  // behind, to have it in view as well
+  const side = new THREE.Vector3().crossVectors(pointAt(0.5, point), courseAt(0.5, heading)).y >= 0 ? 1 : -1
+  const isAuroraInView = pointAt(darkest, new THREE.Vector3()).y > 0
+
+  return { from, to, km, leaves, lasts, isFlown, pointAt, headingAt, courseAt, placeAt, shareAt, sunAngleAt, changes, side, level, script: writeScript(km, side, isAuroraInView, isCalm ? CALM : QUICK) }
+}
+
+/** Places along a route, for the moon and the daylight: when the plane is there, and how long it takes to fly past each. */
+export function placesAlong({ pointAt, shareAt, leaves, lasts }, count) {
+  const point = new THREE.Vector3()
+  return Array.from({ length: count }, (_, i) => {
+    const u = (i + 0.5) / count
+    return { ...latLonOf(pointAt(u, point)), time: new Date(leaves + shareAt(u) * lasts), durationMs: (shareAt((i + 1) / count) - shareAt(i / count)) * lasts }
+  })
+}
+
+/**
+ * The same route for auroraAlong.js, both ends included.
+ * @returns {{ points: number[][], times: number[] }} unit vectors (x to 0° longitude, z to the north pole) and ms
+ */
+export function pathOf({ pointAt, shareAt, leaves, lasts }, count) {
+  const shares = Array.from({ length: count }, (_, i) => i / (count - 1)), point = new THREE.Vector3()
+  return {
+    points: shares.map(u => { const { x, y, z } = pointAt(u, point); return [x, -z, y] }),
+    times: shares.map(u => leaves + shareAt(u) * lasts),
+  }
+}
+
+// ---------- the line ----------
+
+// One ribbon that always faces the camera: flown, it has the colours of the light and a soft glow
+// that is strongest behind the plane; still to fly, it is the same thin line as every other route.
+const LINE_VERTEX = `
+  uniform float uPixel; uniform float uSize;
+  attribute vec3 heading; attribute float side; attribute float along; attribute vec3 light; attribute vec3 paper;
+  varying float vAcross; varying float vAlong; varying float vFar; varying float vSeen; varying float vDay; varying vec3 vLight; varying vec3 vPaper;
+  void main() {
+    vec3 toEye = cameraPosition - position;
+    vFar = uPixel * length(toEye);                  // the size of one pixel there
+    float reach = max(0.026 * uSize, 11.0 * vFar);
+    vAcross = side * reach;
+    vAlong = along; vLight = light; vPaper = paper;
+    vDay = smoothstep(0.25, 0.8, light.g);
+    vSeen = smoothstep(0.02, 0.2, dot(normalize(toEye), normalize(position)));    // sinks behind the horizon
+    vec3 p = position + normalize(cross(heading, toEye)) * vAcross;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  }
+`
+const LINE_FRAGMENT = `
+  uniform float uSize; uniform float uHead; uniform float uDrawn; uniform float uShown; uniform float uPaper;
+  varying float vAcross; varying float vAlong; varying float vFar; varying float vSeen; varying float vDay; varying vec3 vLight; varying vec3 vPaper;
+  float line(float half_) { return 1.0 - smoothstep(half_ - 0.6 * vFar, half_ + 0.6 * vFar, abs(vAcross)); }
+  void main() {
+    float reach = max(0.026 * uSize, 11.0 * vFar);
+    float flown = smoothstep(0.0, 0.0035, uHead - vAlong);       // comes out from under the plane
+    vec3 thinColour = vec3(uPaper > 0.5 ? 0.1 : 1.0);
+    float thin = line(0.55 * vFar) * 0.5 * step(vAlong, uDrawn) * (1.0 - flown);
+    float thick = line(max(0.0024 * uSize, 1.5 * vFar)) * flown;
+    float behind = exp(-(uHead - vAlong) * 16.0);
+    vec3 light = uPaper > 0.5 ? vPaper : vLight;
+    float fall = max(0.0, 1.0 - abs(vAcross) / reach);
+    vec3 hue = vLight / max(0.2, max(vLight.r, max(vLight.g, vLight.b)));
+    float start = smoothstep(0.0, 0.03, uHead - vAlong);
+    vec3 glow = hue * fall * fall * fall * (0.2 + 0.5 * behind) * mix(1.0, 0.5, vDay) * start * flown * (1.0 - uPaper);
+    vec3 core = mix(light, mix(hue, vec3(1.0), 0.25), 0.7 * behind * (1.0 - uPaper));      // the night is dark blue: lighter near the plane, to be seen
+    float a = max(thin, thick);
+    vec3 colour = thinColour * thin * (1.0 - thick) + core * thick + glow * (1.0 - thick);
+    gl_FragColor = vec4(colour, a) * uShown * vSeen;
+  }
+`
+
+function createLine({ pointAt, headingAt, sunAngleAt, script }) {
+  const count = 700
+  const position = [], heading = [], side = [], along = [], light = [], paper = [], index = []
+  const p = new THREE.Vector3(), h = new THREE.Vector3()
+  for (let i = 0; i <= count; i++) {
+    const u = i / count
+    pointAt(u, p).multiplyScalar(RADIUS)
+    headingAt(u, h)
+    const angle = sunAngleAt(u), isSunset = sunAngleAt(Math.min(1, u + 0.002)) > angle
+    const c = lightColour(angle, isSunset), bw = paperColour(angle)
+    for (const s of [-1, 1]) {
+      position.push(p.x, p.y, p.z); heading.push(h.x, h.y, h.z); side.push(s); along.push(u)
+      light.push(c.r, c.g, c.b); paper.push(bw.r, bw.g, bw.b)
+    }
+    if (i < count) { const k = i * 2; index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2) }
+  }
+  const geometry = new THREE.BufferGeometry()
+  const set = (name, values, size) => geometry.setAttribute(name, new THREE.Float32BufferAttribute(values, size))
+  set('position', position, 3); set('heading', heading, 3); set('side', side, 1)
+  set('along', along, 1); set('light', light, 3); set('paper', paper, 3)
+  geometry.setIndex(index)
+
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uPixel: { value: 0.001 }, uSize: { value: script.scale }, uHead: { value: 0 }, uDrawn: { value: 0 }, uShown: { value: 1 }, uPaper: { value: 0 } },
+    vertexShader: LINE_VERTEX, fragmentShader: LINE_FRAGMENT,
+    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  })
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.frustumCulled = false
+  return mesh
+}
+
+// ---------- one flight in the scene ----------
+
+const NEVER = Promise.resolve(null)
+
+/**
+ * Its line, the two airports, and what is told along the path.
+ *
+ * @param {object} route - from layOut
+ * @param {object} options
+ * @param {boolean} options.isPaper
+ * @param {number} options.scale - of the moon's line and the aurora's strokes
+ * @param {Array} [options.moon] - perPoint of computeMoonSummary
+ * @param {(thing: THREE.Texture | THREE.Object3D) => void} [options.warmUp] - sends a texture, or what draws an object, to the graphics card before it is needed
+ * @param {object} [options.after] - the flight whose place it takes: with the same airports, the labels stay
+ */
+export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => {}, after }) {
+  const group = new THREE.Group()
+  const line = createLine(route)
+  group.add(line)
+  const placeOf = (u) => route.pointAt(u, new THREE.Vector3()).multiplyScalar(RADIUS)
+
+  const dots = [0, 1].map(u => {
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 16), new THREE.MeshBasicMaterial({ transparent: true }))
+    dot.position.copy(placeOf(u))
+    group.add(dot)
+    return dot
+  })
+
+  let labels = [], times = [], request = 0, isDisposed = false, haveLabelsStayed = false
+  const ends = [placeOf(0).sub(placeOf(0.05)), placeOf(1).sub(placeOf(0.95))]      // the way the line leaves, without the first turns of a real flight
+  const labelling = (after?.giveLabels(route) ?? NEVER).then(given => {
+    haveLabelsStayed = given !== null
+    return given ?? createEndLabels(dots.map(dot => dot.position), ends, route.from.code, route.to.code)
+  })
+  labelling.then(made => {
+    labels = made
+    if (isDisposed) return
+    for (const label of labels) {
+      if (!haveLabelsStayed) label.visible = false
+      group.add(label)
+      warmUp(label.material.uniforms.uInk.value)
+      warmUp(label)
+    }
+  })
+
+  // The times of sunsets and sunrises, with a hoop over the line: only its upper half, as the line would hide the rest
+  const rings = route.changes.map(({ u }) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.25, 8, 24, Math.PI), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }))
+    ring.position.copy(placeOf(u))
+    const up = ring.position.clone().normalize(), along = route.headingAt(u, new THREE.Vector3())
+    ring.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, along), up, along))
+    ring.renderOrder = 1
+    group.add(ring)
+    return ring
+  })
+  const removeTimes = () => times.forEach(sprite => { sprite.removeFromParent(); sprite.material.map.dispose(); sprite.material.dispose() })
+  const makeTimes = async () => {
+    const current = ++request
+    const made = await Promise.all(route.changes.map(({ time, type }) => createTimeLabel(time, type, isPaper)))
+    if (current !== request) return
+    removeTimes()
+    times = made
+    times.forEach((sprite, i) => {
+      Object.assign(sprite.material, { depthTest: false, opacity: 0 })
+      sprite.renderOrder = 4
+      sprite.position.copy(rings[i].position)
+      group.add(sprite)
+      warmUp(sprite.material.map)
+    })
+  }
+
+  const moonPath = createMoonPath({ perPoint: moon, pointAt: placeOf, headingAt: u => route.headingAt(u, new THREE.Vector3()), scale, isReal: route.isFlown })
+  moonPath.show(0, isPaper)
+  group.add(moonPath.group)
+  warmUp(moonPath.group)
+
+  let wings = null, wingsAge = 0
+  const _toEye = new THREE.Vector3(), _right = new THREE.Vector3(), _up = new THREE.Vector3()
+
+  const flight = {
+    group, route,
+
+    /** Whoever has the same airports can go on with these labels, so that they don't blink. */
+    giveLabels({ from, to }) {
+      if (from.code !== route.from.code || to.code !== route.to.code) return null
+      return labelling.then(made => { labels = []; return made })
+    },
+
+    /** @param {Array | null} samples - what can be seen of the aurora, see auroraAlong.js */
+    setAurora(samples) {
+      wings?.dispose()
+      if (!wings) wingsAge = 0
+      wings = samples && !isDisposed ? createAuroraWings({ samples, km: route.km, scale }) : null
+      if (!wings) return
+      wings.setPaper(isPaper)
+      wings.mesh.visible = false
+      wings.mesh.renderOrder = -0.5      // over the oval, under the path
+      group.add(wings.mesh)
+      warmUp(wings.mesh)
+    },
+
+    setPaper(paper) {
+      isPaper = paper
+      line.material.uniforms.uPaper.value = paper ? 1 : 0
+      for (const { material } of dots) material.color.setHex(paper ? 0x1a1a1a : 0xe0e0e0)
+      for (const { material } of rings) material.color.setHex(paper ? 0x1a1a1a : 0xffffff)
+      makeTimes()
+      wings?.setPaper(paper)
+    },
+
+    /**
+     * @param {object} now
+     * @param {number} now.u - how far along the path the plane is
+     * @param {number} [now.head] - how far the coloured line goes, up to the plane's tail
+     * @param {number} [now.drawn] - how much there is of the thin line
+     * @param {number[]} [now.arrived] - how much there is of each airport
+     * @param {number} now.told - how much of the moon and the aurora along the path
+     * @param {number} [now.shown] - of all of it
+     * @param {number} [now.entering] - the same while it takes the place of another flight; labels that have stayed are there already
+     * @param {number} [now.close] - 1 beside the plane, 0 from above
+     * @param {number} now.pixel - the size of one, at distance 1
+     * @param {THREE.Camera | { position: THREE.Vector3, quaternion: THREE.Quaternion }} now.eye
+     * @param {{ moon: number, aurora: number }} now.layers - 0 when switched off, 1 when on
+     * @param {number} [now.ms] - since the last time
+     */
+    show({ u, head = u, drawn = 1, arrived = [1, 1], told, shown: all = 1, entering = 1, close = 0, pixel, eye, layers, ms = 0 }) {
+      const { uniforms } = line.material, shown = all * entering
+      uniforms.uPixel.value = pixel
+      uniforms.uHead.value = head
+      uniforms.uDrawn.value = drawn
+      uniforms.uShown.value = shown
+
+      const above = fromAbove(close) * shown
+      const setOpacity = (object, opacity) => { object.material.opacity = opacity; object.visible = opacity > 0 }
+      const inSight = ({ position }) => ease(_toEye.copy(eye.position).sub(position).normalize().dot(position) / RADIUS / 0.12)      // goes with its place behind the globe
+
+      dots.forEach((dot, i) => {
+        dot.scale.setScalar(Math.max(0.004 * route.script.scale, 3.2 * pixel * eye.position.distanceTo(dot.position)))
+        setOpacity(dot, shown * arrived[i])
+      })
+      labels.forEach((label, i) => {
+        setOpacity(label, (haveLabelsStayed ? all : shown) * arrived[i])
+        label.material.uniforms.uAway.value.lerp(ends[i], ms ? 1 - Math.exp(-ms / 150) : 1).normalize()
+      })
+      _right.set(1, 0, 0).applyQuaternion(eye.quaternion)
+      _up.set(0, 1, 0).applyQuaternion(eye.quaternion)
+      route.changes.forEach(({ u: at, aside }, i) => {
+        const opacity = above * clamp01((u - at) / 0.02) * inSight(rings[i])
+        const size = pixel * eye.position.distanceTo(rings[i].position)
+        rings[i].scale.setScalar(2.8 * size)
+        setOpacity(rings[i], opacity)
+        if (!times[i]) return
+        // Beside the line, on its side
+        const x = aside.dot(_right), y = aside.dot(_up), length = Math.hypot(x, y) || 1
+        times[i].center.set(0.5 - 0.525 * x / length, 0.5 - 0.65 * y / length)
+        times[i].scale.set(57 * size, 19 * size, 1)
+        setOpacity(times[i], opacity)
+      })
+
+      moonPath.show(told, isPaper, above * layers.moon)
+      if (wings) {
+        wingsAge += ms
+        const opacity = above * layers.aurora * (ms ? ease(wingsAge / 500) : 1)
+        wings.setProgress(told)
+        wings.setOpacity(opacity)
+        wings.mesh.visible = told > 0 && opacity > 0
+      }
+    },
+
+    dispose() {
+      isDisposed = true
+      request++
+      group.removeFromParent()
+      removeTimes()
+      labelling.then(() => labels.forEach(label => label.material.dispose()))
+      moonPath.dispose()
+      wings?.dispose()
+      for (const mesh of [line, ...dots, ...rings]) { mesh.geometry.dispose(); mesh.material.dispose() }
+    },
+  }
+  flight.setPaper(isPaper)
+  return flight
+}
+
+// ---------- the plane and the camera ----------
+
+const FOV = 52, NARROW_FOV = 62      // beside the plane, on computers and on phones held upright
+
+/**
+ * @param {object} options
+ * @param {THREE.Texture} options.planeTexture
+ * @param {THREE.Texture} options.planePaperTexture
+ * @param {THREE.Texture} options.glowTexture - for the lights on the wings
+ */
+export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
+  const group = new THREE.Group()
+
+  const planeGeometry = new THREE.PlaneGeometry(1, 1).rotateX(Math.PI / 2).rotateY(Math.PI)
+  const plane = new THREE.Mesh(planeGeometry, new THREE.MeshBasicMaterial({ map: planeTexture, transparent: true, side: THREE.DoubleSide, depthWrite: false }))
+  plane.renderOrder = 2
+  group.add(plane)
+
+  const lights = [-1, 1].map(() => {
+    const light = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }))
+    light.renderOrder = 3
+    group.add(light)
+    return light
+  })
+
+  let isPaper = false
+  const pose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: 50, centreY: 0.5 }
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), h = new THREE.Vector3(), r = new THREE.Vector3(), up = new THREE.Vector3()
+  const course = new THREE.Vector3(), abeam = new THREE.Vector3()
+  const eye = new THREE.Vector3(), farEye = new THREE.Vector3(), target = new THREE.Vector3(), back = new THREE.Vector3(), seen = new THREE.Vector3()
+  const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), whole = new THREE.Quaternion()
+  const centre = new THREE.Vector3(), upwards = new THREE.Vector3(0, 1, 0)
+
+  /**
+   * Takes the pose back to another view: by an even turn, and by equal steps in how large the globe is
+   * in the picture. The plane glides between its places in the two pictures, and the rest turns around it.
+   * @param {number} share - how much is left of this pose
+   * @param {{ position: THREE.Vector3, quaternion: THREE.Quaternion, fov: number, centreY?: number }} view
+   */
+  const goBack = (share, { position, quaternion, fov, centreY = 0.5 }) => {
+    const midway = mix(fov, pose.fov, share)
+    const size = Math.exp(mix(Math.log(sizeOnScreen(position.length(), fov)), Math.log(sizeOnScreen(pose.position.length(), pose.fov)), share))
+    farEye.copy(position).normalize()
+    const near = seen.copy(p).sub(pose.position).applyQuaternion(turn.copy(pose.quaternion).invert()).normalize()
+    const far = target.copy(p).sub(position).applyQuaternion(turn.copy(quaternion).invert()).normalize()
+    const wanted = far.lerp(near, share).normalize()
+
+    whole.setFromUnitVectors(farEye, eye.copy(pose.position).normalize())
+    pose.position.copy(farEye).applyQuaternion(turn.identity().slerp(whole, share)).multiplyScalar(distanceFor(size, midway))
+    pose.quaternion.copy(turn.copy(quaternion).slerp(pose.quaternion, share))
+    whole.setFromUnitVectors(wanted.applyQuaternion(pose.quaternion), back.copy(p).sub(pose.position).normalize())
+    pose.quaternion.premultiply(whole)
+    pose.fov = midway
+    pose.centreY = mix(centreY, pose.centreY, share)
+  }
+
+  return {
+    group,
+    pose,
+    /** 0 to 1: how dark the sky is where the plane is. */
+    night: 0,
+
+    /** Takes the plane away, while there is no flight. */
+    hide() {
+      for (const object of [plane, ...lights]) object.visible = false
+    },
+
+    /**
+     * Shows one moment of a flight, and works out where it is seen from.
+     *
+     * @param {object} flight - from createFlight
+     * @param {number} seconds - since it began
+     * @param {object} now - goes on to flight.show(), with:
+     * @param {number} [now.follow] - 1 to go down to the plane when it is time, 0 to stay above, or on the way between the two
+     * @param {{ position: THREE.Vector3, quaternion: THREE.Quaternion, fov: number }} now.above - how the whole globe is seen: the camera looks at its centre
+     * @param {object} [now.under] - another view to come from or go to, see goBack
+     * @param {number} [now.strength] - how much is seen of this flight, and how much of the view under it
+     * @param {{ width: number, height: number, top: number, bottom: number, rest: number }} now.screen - in pixels; top and bottom are
+     *   where the panels leave room, and rest is where the plane sits between the two, from 0 to 1
+     * @param {boolean} [now.hasPlane]
+     * @param {number} [now.path] - how far the coloured line goes at least; the plane decides otherwise
+     */
+    show(flight, seconds, { follow: following = 1, above, under, strength = 1, screen: { width, height, top, bottom, rest }, hasPlane = true, path = 0, shown: all = 1, ...now }) {
+      const { route } = flight, { script } = route, shown = all * strength
+      const u = route.placeAt(travelled(seconds, script.flying))
+      const closeness = closeAt(seconds, script) * following
+      const close = script.isCalm ? closeness : 1      // how close this pose is; the rest of the way back is an even turn, see below
+      const isNarrow = width < height
+      const freeTop = Math.min(top / height, 0.6), freeBottom = Math.max(bottom / height, freeTop + 0.1)
+
+      // Around the plane
+      route.pointAt(u, n); route.headingAt(u, h); r.crossVectors(h, n)
+      route.courseAt(u, course); abeam.crossVectors(course, n)      // the camera doesn't take every turn of the plane
+      p.copy(n).multiplyScalar(RADIUS + 0.012 * script.scale)
+      const aside = follow(seconds, script.around) * Math.PI / 180, high = follow(seconds, script.above) * Math.PI / 180
+      const distance = follow(seconds, script.away) * (isNarrow ? 1.2 : 1)
+      eye.copy(p)
+        .addScaledVector(course, -distance * Math.cos(high) * Math.cos(aside))
+        .addScaledVector(abeam, distance * Math.cos(high) * Math.sin(aside))
+        .addScaledVector(n, distance * Math.sin(high))
+
+      // Between above and beside: the direction turns, the height above the ground shrinks by equal shares
+      farEye.set(0, 0, 1).applyQuaternion(above.quaternion)
+      const altitude = Math.exp(mix(Math.log(above.position.length() - 2), Math.log(eye.length() - 2), close))
+      eye.normalize()
+      whole.setFromUnitVectors(farEye, eye)
+      turn.identity().slerp(whole, close)
+      pose.position.copy(farEye).applyQuaternion(turn).multiplyScalar(2 + altitude)
+      target.copy(p).addScaledVector(course, 0.10 * script.scale).multiplyScalar(close)
+      up.copy(upwards).applyQuaternion(above.quaternion).multiplyScalar(1 - close).addScaledVector(n, close).normalize()
+      back.copy(pose.position).sub(target).normalize()
+      pose.quaternion.setFromRotationMatrix(matrix.lookAt(back, centre, up))
+      pose.fov = mix(above.fov, isNarrow ? NARROW_FOV : FOV, close)
+      pose.centreY = mix(0.5, mix(freeTop, freeBottom, rest), close)
+
+      // The plane would pass behind a panel on the way in and out: move everything, gently
+      const isFlying = during(seconds, script.appear) * (1 - during(seconds, [script.flying[1] - 2, script.flying[1] + 1]))
+      seen.copy(p).sub(pose.position).applyQuaternion(turn.copy(pose.quaternion).invert())
+      const planeY = pose.centreY * height + seen.y / seen.z * height / 2 / slopeOf(pose.fov)
+      const softly = (overlap) => (overlap + Math.hypot(overlap, 40)) / 2 / height
+      pose.centreY += isFlying * softly(top + 36 - planeY)
+      if (bottom < height) pose.centreY -= isFlying * softly(planeY - bottom + 36)
+
+      if (!script.isCalm && closeness < 1) goBack(closeness, above)
+      if (strength < 1) goBack(strength, under)
+
+      const pixel = 2 * slopeOf(pose.fov) / height      // the size of one, at distance 1
+
+      const planeSize = Math.max(0.026 * script.scale, 20 * pixel * pose.position.distanceTo(p))
+      const planeShown = hasPlane ? clamp01((seconds - script.flying[0] + 0.8) / 0.8) * clamp01((1 - u) / 0.012) * shown : 0
+      plane.position.copy(p).addScaledVector(h, planeSize * 0.42)
+      plane.quaternion.setFromRotationMatrix(matrix.makeBasis(r, n, back.copy(h).negate()))
+      plane.scale.setScalar(planeSize)
+      plane.material.opacity = planeShown
+      plane.visible = planeShown > 0
+
+      const sunAngle = route.sunAngleAt(u)
+      this.night = skyDarkness(sunAngle)
+      const dark = clamp01((sunAngle - 100) / 7), beat = (performance.now() % 2000) / 2000
+      const flash = Math.max(beat < 0.08 ? Math.sin(beat / 0.08 * Math.PI) : 0, beat >= 0.12 && beat < 0.2 ? Math.sin((beat - 0.12) / 0.08 * Math.PI) : 0)
+      lights.forEach((light, i) => {
+        light.material.opacity = planeShown * dark * (0.05 + 0.95 * flash)
+        light.visible = !isPaper && light.material.opacity > 0
+        light.scale.setScalar(planeSize * 0.62)
+        light.position.copy(p).addScaledVector(h, planeSize * 0.3).addScaledVector(r, (i ? 0.5 : -0.5) * planeSize)
+      })
+
+      const head = u > 0 ? Math.min(1, u + planeSize * 0.3 / (RADIUS * route.km / 6371)) : 0
+      flight.show({ told: during(seconds, script.tell), ...now, shown, u: Math.max(u, path), head: Math.max(head, path), close: closeness, pixel, eye: pose })
+      return closeness
+    },
+
+    setPaper(paper) {
+      isPaper = paper
+      plane.material.map = paper ? planePaperTexture : planeTexture
+      plane.material.needsUpdate = true
+    },
+
+    dispose() {
+      group.removeFromParent()
+      plane.geometry.dispose(); plane.material.dispose()
+      lights.forEach(light => light.material.dispose())      // sprites all share one geometry
+    },
+  }
+}

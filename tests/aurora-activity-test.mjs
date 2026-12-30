@@ -9,14 +9,14 @@ const check = (name, got, wanted) => { const ok = got === wanted; if (!ok) faile
 
 const measured = [-4, -3, -2, -1].map(n => row(n, 5 + n, 'measured', 'GFZ Potsdam'))
 answer(measured)
-check('a past flight', (await loadAuroraActivity(START - 9 * HOUR, START - 1)).label, 'Aurora: measured, Kp 2–4 (GFZ Potsdam)')
+check('a past flight', (await loadAuroraActivity(START - 9 * HOUR, START - 1)).label, 'measured, Kp 2–4 (GFZ Potsdam)')
 answer([...measured, row(0, 1.33, 'estimated')])
-check('now', (await loadAuroraActivity(Date.now(), Date.now())).label, 'Aurora: activity now, Kp 1 (NOAA)')
+check('now', (await loadAuroraActivity(Date.now(), Date.now())).label, 'activity now, Kp 1 (NOAA)')
 answer([row(0, 1.33, 'estimated'), row(1, 3.67, 'forecast'), row(2, 6, 'forecast')])
-check('a flight leaving soon', (await loadAuroraActivity(START + 2 * HOUR, START + 8 * HOUR)).label, 'Aurora: forecast, Kp 1–6 (NOAA)')
+check('a flight leaving soon', (await loadAuroraActivity(START + 2 * HOUR, START + 8 * HOUR)).label, 'forecast, Kp 1–6 (NOAA)')
 check('a flight that outlasts the forecast', (await loadAuroraActivity(START + 2 * HOUR, START + 10 * HOUR)).kind, 'typical')
 globalThis.fetch = async () => { throw new Error('should not be asked') }
-check('a flight next year', (await loadAuroraActivity(Date.parse('2099-01-15T03:30Z'), Date.parse('2099-01-15T15:00Z'))).label, 'Aurora: typical January night, not a forecast')
+check('a flight next year', (await loadAuroraActivity(Date.parse('2099-01-15T03:30Z'), Date.parse('2099-01-15T15:00Z'))).label, 'typical January night, not a forecast')
 check('no connection', (await loadAuroraActivity(START, START)).kind, 'typical')
 
 const series = [row(0, 2, 'forecast'), row(1, 4, 'forecast')]

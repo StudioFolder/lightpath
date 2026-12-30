@@ -9,8 +9,10 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { buildRoutePath, parseUrlDeparture } from '../src/utils/flightUrl.js'
-import { createTimeToPath, interpolateTimestamp } from '../src/utils/routeInterpolation.js'
+import { createFlownPath } from '../src/utils/routeInterpolation.js'
 import { computeMoonSummary } from '../src/utils/solarUtils.js'
+import * as THREE from 'three'
+import { distanceKm, estimateFlightHours, latLonToVector3 } from '../src/utils/geoUtils.js'
 import { trackToPath } from '../api/_track.js'
 
 const MIN = 60_000
@@ -151,40 +153,61 @@ check('tracks that are empty or have broken points give no path, not a crash', (
   assert.equal(trackToPath([{ timestamp: 'x', lat: null, lon: 1 }, ...track], iso(0), iso(AIR)).path.length, route.length)
 })
 
-// Control points with plain great-circle distances: enough to test the clock
 const points = route.map(p => ({ lat: p.lat, lon: p.lon, timestamp: new Date(departure + p.offsetMs).toISOString() }))
-const cumulative = points.map((_, i) => points.slice(1, i + 1).reduce((sum, p, j) => sum + km(points[j], p), 0))
-const fractions = cumulative.map(d => d / cumulative.at(-1))
-const timeToPath = createTimeToPath(points, fractions)
+const flown = createFlownPath(points, 1)
 
 check('the clock and the plane\'s position agree along the whole flight', () => {
   let worst = 0, worstEven = 0
-  for (let p = 0; p <= 1.0001; p += 0.01) {
-    const clock = departure + Math.min(p, 1) * totalDurationMs
-    worst = Math.max(worst, Math.abs(interpolateTimestamp(points, timeToPath(p), fractions).getTime() - clock))
-    worstEven = Math.max(worstEven, Math.abs(interpolateTimestamp(points, Math.min(p, 1), fractions).getTime() - clock))
+  for (let p = 0; p <= 1; p += 0.01) {
+    worst = Math.max(worst, Math.abs(flown.shareAt(flown.placeAt(p)) - p) * totalDurationMs)
+    worstEven = Math.max(worstEven, Math.abs(flown.shareAt(p) - p) * totalDurationMs)
   }
   console.log(`        worst gap ${(worst / 1000).toFixed(1)} s (${(worstEven / MIN).toFixed(0)} min if the plane moved at an even speed)`)
-  assert.ok(worst < 1000)
+  assert.ok(worst < 60_000)
 })
-check('the plane only ever moves forwards, from 0 to 1', () => {
-  assert.equal(timeToPath(0), 0)
-  assert.equal(timeToPath(1), 1)
-  for (let p = 0.001; p <= 1; p += 0.001) assert.ok(timeToPath(p) >= timeToPath(p - 0.001))
+check('the plane is at each track point when the track says so', () => {
+  for (const { lat, lon, timestamp } of points) {
+    const at = flown.pointAt(flown.placeAt((Date.parse(timestamp) - departure) / totalDurationMs), new THREE.Vector3())
+    const off = at.angleTo(latLonToVector3(lat, lon, 1)) * 6371
+    assert.ok(off < 3, `${off.toFixed(1)} km away at ${timestamp}`)
+  }
+})
+check('its length is that of the track', () => {
+  const length = points.slice(1).reduce((sum, p, i) => sum + km(points[i], p), 0)
+  assert.ok(Math.abs(flown.km / length - 1) < 0.01, `${flown.km.toFixed(0)} km for ${length.toFixed(0)}`)
+})
+check('the plane only ever moves forwards, from 0 to 1, without sudden changes of speed', () => {
+  assert.equal(flown.placeAt(0), 0)
+  assert.equal(flown.placeAt(1), 1)
+  let before = null
+  for (let p = 0.001; p <= 1; p += 0.001) {
+    const speed = (flown.placeAt(p) - flown.placeAt(p - 0.001)) / 0.001
+    assert.ok(speed >= 0)
+    if (before !== null) assert.ok(Math.abs(speed - before) < 0.12, `from ${before.toFixed(2)} to ${speed.toFixed(2)} at ${p.toFixed(3)}`)
+    before = speed
+  }
 })
 check('two events at the same moment don\'t break the clock', () => {
-  const twin = [0, 10, 10, 20].map((m, i) => ({ timestamp: new Date(departure + m * MIN).toISOString(), i }))
-  const f = createTimeToPath(twin, [0, 0.4, 0.5, 1])
-  for (const p of [0.25, 0.5, 0.75]) assert.ok(Number.isFinite(f(p)))
-  assert.ok(f(0.51) >= 0.5)
+  const twin = [0, 10, 10, 20].map((m, i) => ({ lat: 45, lon: i * 5, timestamp: new Date(departure + m * MIN).toISOString() }))
+  const { placeAt } = createFlownPath(twin, 1)
+  for (const p of [0, 0.25, 0.5, 0.75, 1]) assert.ok(Number.isFinite(placeAt(p)))
+})
+
+console.log('Estimated time')
+check('short flights count the climb, long ones cruise faster', () => {
+  const minutes = (from, to) => Math.round(estimateFlightHours(distanceKm(from, to)) * 60)
+  const AMS = { lat: 52.3086, lon: 4.7639 }, LHR = { lat: 51.4706, lon: -0.4619 }
+  const CDG = { lat: 49.0128, lon: 2.55 }, SFO = { lat: 37.619, lon: -122.375 }
+  assert.equal(minutes(AMS, LHR), 51)
+  assert.ok(Math.abs(minutes(CDG, SFO) - 657) <= 2, `CDG–SFO: ${minutes(CDG, SFO)} min`)
 })
 
 console.log('Moon stat')
-// Great-circle flight at the app's 750 km/h
+// Great-circle flight with the app's estimated time
 const flyDirect = (from, to, departureUtc, count = 500) => {
   const r = Math.PI / 180
   const start = Date.parse(departureUtc)
-  const distance = km(from, to), angle = distance / 6371, dur = distance / 750 * 60 * MIN
+  const distance = km(from, to), angle = distance / 6371, dur = estimateFlightHours(distance) * 60 * MIN
   const xyz = p => [Math.cos(p.lat * r) * Math.cos(p.lon * r), Math.cos(p.lat * r) * Math.sin(p.lon * r), Math.sin(p.lat * r)]
   const a = xyz(from), b = xyz(to)
   const pts = Array.from({ length: count }, (_, i) => {

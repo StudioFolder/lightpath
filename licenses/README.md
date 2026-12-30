@@ -9,3 +9,11 @@ Lightpath is licensed under CC BY-NC 4.0 (see `LICENSE`), except for the files b
 - **Strength of the aurora:** computed from the OVATION Prime coefficients in [OvationPyme](https://github.com/lkilcommons/OvationPyme) by Liam Kilcommons, LGPL-3.0. The model is by Newell et al. ([2009](https://doi.org/10.1029/2009JA014326)), packaged as [ovation-prime](https://sourceforge.net/projects/ovation-prime/) by Redmon, Machol and Case. Changes by Studio Folder, December 2026: put on a grid of magnetic latitude, local time, season and Kp level; smoothed; widened above Kp 5. Everything needed to rebuild it is in the script.
 - **How often each Kp level occurs:** summarised by month from the [Kp record of GFZ Potsdam](https://kp.gfz.de/en/), CC BY 4.0. Matzka et al. ([2021](https://doi.org/10.1029/2020SW002641)).
 - **Magnetic coordinates:** computed with [aacgmv2](https://github.com/aburrell/aacgmv2).
+
+## Glaciers and ice shelves
+
+`public/land-ice.webp` is built by `scripts/build-land-ice.py` from these sources. Changes by Studio Folder, December 2026: joined, and drawn on one grid.
+
+- **Antarctica, with its ice shelves:** [SCAR Antarctic Digital Database 7.11](https://doi.org/10.5285/981b1444-c57e-40f1-b6e9-884b44cad00e), medium resolution polygons, 2025, British Antarctic Survey, CC BY 4.0.
+- **Greenland ice sheet, August 2022:** [PROMICE-2022 ice mask](https://doi.org/10.22008/FK2/O8CLRE), Luetzenburg et al., CC BY 4.0.
+- **All other glaciers:** [Natural Earth](https://www.naturalearthdata.com/), public domain.

@@ -30,7 +30,7 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
         transition: 'opacity 0.15s ease, max-height 0.15s ease, margin-bottom 0.15s ease',
         pointerEvents: 'none'
       }}>{label}</label>
-      <div className="autocomplete-container">
+      <div className={`autocomplete-container ${search && !airport ? 'typing' : ''}`}>
         <svg className="input-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="11" cy="11" r="7" />
           <line x1="16.5" y1="16.5" x2="21" y2="21" />
@@ -122,6 +122,7 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
             {results.map((result, index) => (
               <div
                 key={result.code}
+                ref={index === selectedIndex ? (row) => row?.scrollIntoView({ block: 'nearest' }) : undefined}
                 className={`autocomplete-item ${index === selectedIndex ? 'selected' : ''}`}
                 onClick={() => {
                   onSelect(result)
@@ -129,13 +130,11 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
                   setShowSuggestions(false)
                 }}
               >
-                <div className="autocomplete-line-1">
-                  <span className="autocomplete-code">{result.code}</span>
-                  <span className="autocomplete-name">{result.name}</span>
-                </div>
-                <div className="autocomplete-line-2">
-                  <span className="autocomplete-city">{result.city}, {result.country}</span>
-                </div>
+                <span className="autocomplete-code">{result.code}</span>
+                <span className="autocomplete-name">
+                  {result.city || result.name} <span className="autocomplete-country">{result.country}</span>
+                </span>
+                {result.city && <span className="autocomplete-detail">{result.name}</span>}
               </div>
             ))}
           </div>

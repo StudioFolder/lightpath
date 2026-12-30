@@ -4,7 +4,8 @@
 // How strong it is:         OVATION Prime electron energy flux (Newell et al. 2009), the model behind NOAA's map,
 //                           tied to Kp through hemispheric power (Zhang & Paxton 2008)
 // Magnetic coordinates:     AACGM-v2, epoch 2027 (Shepherd 2014)
-// How far it can be seen:   Case, MacDonald & Viereck 2016
+// Who can see it:           on ordinary nights, the Finnish Meteorological Institute's counts of nights with aurora;
+//                           in storms, Case, MacDonald & Viereck 2016
 // How active a night is:    GFZ Potsdam Kp record, 2015–2026
 
 const D2R = Math.PI / 180, R2D = 180 / Math.PI
@@ -150,11 +151,23 @@ export function fluxFields(doy, south) {
 export const SEEN_CEILING = 0.86
 export const pSeen = f => SEEN_CEILING * f * f / (1 + f * f)
 
-// How well aurora d degrees away can be seen: fades between 4° and 12°, half at 8° (Case et al. 2016 found the limit
-// of real sightings 8° from the oval). Straight overhead is out of view from a side window (same limits as the moon).
+// Who can see it. On an ordinary night the eye picks out the oval of Feldstein and Starkov, not the faint glow on its
+// equator side, where the model has much of its energy; and only from close by: in full overhead, not at all from 6°
+// away. Both limits are set on the Finnish Meteorological Institute's counts of dark, clear nights with aurora: 75% at
+// Kilpisjärvi, 50% in Lapland, 25% around Oulu, one a month in Helsinki. In a storm the whole glow is bright and shows
+// from far: from Kp 4 to Kp 7 the limits ease to all of the energy, seen from 4° to 12° away (Case et al. 2016 found
+// the limit of real sightings 8° from the oval, in the storms of spring 2015).
+const OVAL_EDGE = 1                             // degrees over which the oval's edges are soft: they are averages
+const CLOSE = [0, 6], FAR = [4, 12]             // degrees at which the view starts to fade and is gone: ordinary nights, storms
+const stormAt = kp => smoothstep(4, 7, kp)
+const inOval = (oval, mlat, mlt) => {
+  const edge = boundary(oval.eq, mlt), pole = boundary(oval.pole, mlt)
+  return smoothstep(edge - OVAL_EDGE, edge + OVAL_EDGE, mlat) * (1 - smoothstep(pole - OVAL_EDGE, pole + OVAL_EDGE, mlat))
+}
+// Straight overhead is out of view from a side window (same limits as the moon)
 const CRUISE_KM = 11, AURORA_KM = 110           // height of the aircraft, and of the bright lower edge of the aurora
 const elevation = d => Math.atan2(Math.cos(d * D2R) - (RE + CRUISE_KM) / (RE + AURORA_KM), Math.sin(d * D2R)) * R2D
-const reach = d => (1 - smoothstep(4, 12, d)) * (1 - clamp((elevation(d) - 45) / 30, 0, 1))
+const inWindow = d => 1 - clamp((elevation(d) - 45) / 30, 0, 1)
 // Degrees above the horizon you see from the window, which from cruise height lies about 3.4° below level
 export const angleAbove = d => elevation(d) + Math.acos(RE / (RE + CRUISE_KM)) * R2D
 
@@ -166,26 +179,32 @@ function lookTable() {
   const out = []
   for (let i = 0; i < G.nM; i++) {
     const a = (G.m0 + i * G.dm) * D2R, row = { pole: [], equator: [] }
-    for (let d = 0.5; d <= 12; d += d < 2 ? 0.5 : 1) for (const az of [-89, -60, -30, 0, 30, 60, 89]) for (const half of ['pole', 'equator']) {
-      const w = reach(d); if (w <= 0) continue
+    for (let d = 0.5; d < FAR[1]; d += d < 2 ? 0.5 : 1) for (const az of [-89, -60, -30, 0, 30, 60, 89]) for (const half of ['pole', 'equator']) {
+      const w = inWindow(d); if (w <= 0) continue
       const A_ = (half === 'pole' ? az : 180 - az) * D2R, g = d * D2R
       const la = Math.asin(clamp(Math.sin(a) * Math.cos(g) + Math.cos(a) * Math.sin(g) * Math.cos(A_), -1, 1))
       const dl = Math.atan2(Math.sin(A_) * Math.sin(g) * Math.cos(a), Math.cos(g) - Math.sin(a) * Math.sin(la))
       const y = (la * R2D - G.m0) / G.dm; if (y < 0) continue
       const y0 = Math.min(Math.floor(y), G.nM - 2), x = mod(dl * R2D / 7.5, G.nT), x0 = Math.floor(x)
-      row[half].push(y0, y - y0, x0, x - x0, w, angleAbove(d))
+      row[half].push(y0, y - y0, x0, x - x0, w, angleAbove(d), d * 2)
     }
-    out.push({ pole: new Float32Array(row.pole), equator: new Float32Array(row.equator) })      // six numbers per direction, packed: read a million times per flight
+    out.push({ pole: new Float32Array(row.pole), equator: new Float32Array(row.equator) })      // seven numbers per direction, packed: read a million times per flight
   }
   return out
 }
 const FIELDS = ['pole', 'equator', 'any', 'poleAngle', 'equatorAngle']
-export function chanceFields(flux) {
+// flux holds the strength at one Kp level after another, starting at firstKp
+export function chanceFields(flux, firstKp = 0) {
   looks ??= lookTable()
   const [, , nFM, nFT] = T.fluxShape, { nM, nT } = G
-  return flux.map(F => {
+  return flux.map((F, level) => {
+    const kp = firstKp + level, storm = stormAt(kp), oval = ovalCoefficients(kp)
+    const fade = Float32Array.from({ length: FAR[1] * 2 }, (_, j) => 1 - smoothstep(lerp(CLOSE[0], FAR[0], storm), lerp(CLOSE[1], FAR[1], storm), j / 2))      // by half degrees of distance
     let p = new Float32Array(nM * nT)
-    for (let i = 0; i < nM; i++) { const y = G.m0 + i * G.dm - 45; if (y >= 0) for (let t = 0; t < nT; t++) p[i * nT + t] = pSeen(F[Math.min(Math.round(y), nFM - 1) * nFT + t]) }
+    for (let i = 0; i < nM; i++) {
+      const mlat = G.m0 + i * G.dm, y = mlat - 45
+      if (y >= 0) for (let t = 0; t < nT; t++) p[i * nT + t] = pSeen(F[Math.min(Math.round(y), nFM - 1) * nFT + t] * lerp(inOval(oval, mlat, t / 2), 1, storm))
+    }
     // Light smoothing over about an hour of local time, as NOAA does, to even out the satellite counts
     const K = [0.06, 0.24, 0.4, 0.24, 0.06], q = new Float32Array(p.length)
     for (let i = 0; i < nM; i++) for (let t = 0; t < nT; t++) for (let k = -2; k <= 2; k++) q[i * nT + t] += K[k + 2] * p[i * nT + mod(t + k, nT)]
@@ -196,9 +215,9 @@ export function chanceFields(flux) {
     for (let i = 0; i < nM; i++) for (const half of ['pole', 'equator']) for (let t = 0; t < nT; t++) {
       let best = 0, sum = 0, total = 0
       const look = looks[i][half]
-      for (let n = 0; n < look.length; n += 6) {
+      for (let n = 0; n < look.length; n += 7) {
         const ty = look[n + 1], tx = look[n + 3], a = (t + look[n + 2]) % nT, b = (a + 1) % nT, o = look[n] * nT
-        const v = look[n + 4] * ((p[o + a] * (1 - tx) + p[o + b] * tx) * (1 - ty) + (p[o + nT + a] * (1 - tx) + p[o + nT + b] * tx) * ty)
+        const v = look[n + 4] * fade[look[n + 6]] * ((p[o + a] * (1 - tx) + p[o + b] * tx) * (1 - ty) + (p[o + nT + a] * (1 - tx) + p[o + nT + b] * tx) * ty)
         if (v > best) best = v
         const weight = v * v * v * v         // directions nearly as good as the best count, much weaker ones don't
         sum += weight * look[n + 5]; total += weight
@@ -246,7 +265,7 @@ const remember = (map, limit, key, make) => {
 }
 function chanceLevel(day, south, k) {
   return remember(levels, 60, `${day} ${south} ${k}`, () =>
-    chanceFields([remember(fluxes, 4, `${day} ${south}`, () => fluxFields(day, south))[k]])[0])
+    chanceFields([remember(fluxes, 4, `${day} ${south}`, () => fluxFields(day, south))[k]], k)[0])
 }
 
 // ---------- how active ----------

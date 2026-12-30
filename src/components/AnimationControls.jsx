@@ -14,6 +14,7 @@ export default function AnimationControls({
   isBWMode,
   // Callbacks
   onProgressChange,
+  onScrubbing,
   setIsPlaying,
   setIsPanelCollapsed,
   setShowFlightStats,
@@ -28,7 +29,7 @@ export default function AnimationControls({
     : null
 
   // animationProgress is a fraction of the flight's time; distance follows the path
-  const pathProgress = flightData?.timeToPath ? flightData.timeToPath(animationProgress) : animationProgress
+  const pathProgress = flightData ? flightData.route.placeAt(animationProgress) : animationProgress
 
   if (!flightResults) {
     return <div className="animation-controls" />
@@ -139,10 +140,12 @@ export default function AnimationControls({
             const handleUp = () => {
               document.removeEventListener('mousemove', handleMove)
               document.removeEventListener('mouseup', handleUp)
+              onScrubbing(false)
               svg.style.cursor = 'pointer'
             }
             
             svg.style.cursor = 'grabbing'
+            onScrubbing(true)
             handleMove(e)
             document.addEventListener('mousemove', handleMove)
             document.addEventListener('mouseup', handleUp)
@@ -162,9 +165,11 @@ export default function AnimationControls({
             
             const handleTouchEnd = () => {
               document.removeEventListener('touchmove', handleTouchMove)
-              document.removeEventListener('touchend', handleTouchEnd)
+              for (const name of ['touchend', 'touchcancel']) document.removeEventListener(name, handleTouchEnd)
+              onScrubbing(false)
             }
             
+            onScrubbing(true)
             if (e.touches.length > 0) {
               const touch = e.touches[0]
               const x = (touch.clientX - rect.left) / rect.width * 400
@@ -174,7 +179,7 @@ export default function AnimationControls({
             }
             
             document.addEventListener('touchmove', handleTouchMove, { passive: false })
-            document.addEventListener('touchend', handleTouchEnd)
+            for (const name of ['touchend', 'touchcancel']) document.addEventListener(name, handleTouchEnd)
           }}
         >
           <defs>
@@ -184,21 +189,14 @@ export default function AnimationControls({
               <stop offset="85%" stopOpacity="1" stopColor="white"/>
               <stop offset="100%" stopOpacity="0.1" stopColor="white"/>
             </linearGradient>
-            
-            <linearGradient id="arcGradientBW" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopOpacity="0.1" stopColor="#282828"/>
-              <stop offset="15%" stopOpacity="1" stopColor="#282828"/>
-              <stop offset="85%" stopOpacity="1" stopColor="#282828"/>
-              <stop offset="100%" stopOpacity="0.1" stopColor="#282828"/>
-            </linearGradient>
           </defs>
           
           <path
             d="M 0 65 Q 200 15, 400 65"
             fill="none"
-            stroke={`url(#${isBWMode ? 'arcGradientBW' : 'arcGradient'})`}
-            strokeWidth="1.5"
-            strokeOpacity="0.4"
+            {...(isBWMode
+              ? { stroke: '#0a0a0a', strokeWidth: 1.6, strokeDasharray: '0.1 5', strokeLinecap: 'round' }
+              : { stroke: 'url(#arcGradient)', strokeWidth: 1.5, strokeOpacity: 0.4 })}
           />
           
           {(() => {
@@ -213,8 +211,8 @@ export default function AnimationControls({
                 cx={x}
                 cy={y}
                 r="9"
-                fill={isBWMode ? "#282828" : "#ffffff"}
-                opacity="0.9"
+                fill={isBWMode ? "#0a0a0a" : "#ffffff"}
+                opacity={isBWMode ? 1 : 0.9}
                 style={{ pointerEvents: 'none' }}
               />
             )

@@ -1,0 +1,268 @@
+import * as THREE from 'three'
+import { computeMoonSummary } from './solarUtils.js'
+import { distanceFor, halfOnScreen } from './geoUtils.js'
+import { viewFrom, viewOfCity } from './globeCamera.js'
+import { PACE, layOut, placesAlong, pathOf, createFlight, createStage, travelled, closeAt, during, ease } from './flightScene.js'
+
+// The flights that play when the site opens, before anything is searched: one after the other,
+// in a different order each time. The globe is seen whole, the camera goes down to the plane,
+// follows it through the light, and comes back out to show the route in its colours, with when the
+// moon and the aurora could be seen on the way; then the globe turns to the next flight.
+// How each of them looks and moves is in flightScene.js.
+
+// Real nonstop routes, each on a day and at an hour that give it a sunset, a night and a sunrise, a
+// low sun over the land (a high one makes the mountains look flat), and most of them a moonrise that
+// the camera sees. After adding one, run tests/opening-flight-test.mjs.
+const LONDON = { city: 'London', code: 'LHR', lat: 51.4706, lon: -0.4619 }
+const TOKYO = { city: 'Tokyo', code: 'HND', lat: 35.5523, lon: 139.78 }
+const VANCOUVER = { city: 'Vancouver', code: 'YVR', lat: 49.1939, lon: -123.184 }
+const FRANKFURT = { city: 'Frankfurt', code: 'FRA', lat: 50.0333, lon: 8.5706 }
+const NEW_YORK = { city: 'New York', code: 'JFK', lat: 40.6394, lon: -73.7793 }
+const PARIS = { city: 'Paris', code: 'CDG', lat: 49.0128, lon: 2.55 }
+const DUBAI = { city: 'Dubai', code: 'DXB', lat: 25.2528, lon: 55.3644 }
+const LOS_ANGELES = { city: 'Los Angeles', code: 'LAX', lat: 33.9425, lon: -118.408 }
+const JOHANNESBURG = { city: 'Johannesburg', code: 'JNB', lat: -26.1392, lon: 28.246 }
+const SYDNEY = { city: 'Sydney', code: 'SYD', lat: -33.9461, lon: 151.177 }
+const SANTIAGO = { city: 'Santiago', code: 'SCL', lat: -33.393, lon: -70.7858 }
+const SAO_PAULO = { city: 'São Paulo', code: 'GRU', lat: -23.4356, lon: -46.4731 }
+const SINGAPORE = { city: 'Singapore', code: 'SIN', lat: 1.3502, lon: 103.994 }
+const AUCKLAND = { city: 'Auckland', code: 'AKL', lat: -37.0081, lon: 174.792 }
+
+export const FLIGHTS = [
+  { from: LONDON, to: TOKYO, departure: '2027-01-15T11:00:00Z' },             // under the aurora
+  { from: VANCOUVER, to: FRANKFURT, departure: '2027-12-18T23:00:00Z' },      // moonrise in the aurora, then the mountains of Greenland by its light
+  { from: NEW_YORK, to: PARIS, departure: '2027-09-24T22:00:00Z' },           // a crescent moon rises in the aurora
+  { from: DUBAI, to: LOS_ANGELES, departure: '2027-12-20T10:00:00Z' },        // over the pole, with two sunsets and a half moon
+  { from: JOHANNESBURG, to: SYDNEY, departure: '2027-07-23T15:00:00Z' },      // moonrise next to the southern aurora
+  { from: SYDNEY, to: SANTIAGO, departure: '2027-07-24T05:30:00Z' },          // moonrise over the South Pacific, and the Andes in the afternoon
+  { from: SAO_PAULO, to: JOHANNESBURG, departure: '2027-09-20T20:30:00Z' },   // moonlight on the South Atlantic
+  { from: SINGAPORE, to: AUCKLAND, departure: '2027-08-21T10:00:00Z' },       // across the equator, with a moonrise over Indonesia
+]
+
+const TURN = 7                   // seconds from one flight to the next
+const DRAW = [0.2, 2.6]          // the route draws itself on the whole globe
+const END_MS = 3000              // from the opening up to the app's own view
+const TO_CITY_MS = 4500          // meanwhile the globe turns to the city, and goes on a little longer
+const AFAR_FOV = 34              // the whole globe, seen from far away
+const SAMPLES = 480              // places along the route where the moon and the aurora are looked for
+
+/** When things happen after the landing, on top of the flight's own script. */
+const endingOf = ({ flying: [, landing] }) => ({
+  getNext: landing + 5.2,                       // while nothing moves, the next flight is prepared
+  turn: [landing + 9.5, landing + 9.5 + TURN],  // the colours fade, and the globe and the sun turn to the next flight
+  length: landing + 9.5 + TURN,
+})
+
+/**
+ * From afar the globe is seen from almost above the middle of the route, with north up, but rolled
+ * towards a level route so that the panel doesn't cover one of its ends.
+ */
+function viewFromAfar({ pointAt, headingAt, side }) {
+  const middle = pointAt(0.5, new THREE.Vector3())
+  const level = new THREE.Vector3().crossVectors(middle, headingAt(0.5, new THREE.Vector3())).multiplyScalar(side)
+  const north = new THREE.Vector3(0, 1, 0).addScaledVector(middle, -middle.y).normalize()
+  const roll = Math.atan2(new THREE.Vector3().crossVectors(north, level).dot(middle), north.dot(level))
+  const latitude = Math.abs(Math.asin(middle.y)) * 180 / Math.PI
+  const most = (35 + 3 * Math.max(0, latitude - 60)) * Math.PI / 180      // near a pole north says little
+  const up = north.applyAxisAngle(middle, Math.min(most, Math.max(-most, roll)))
+  const eye = middle.clone().multiplyScalar(Math.cos(0.1)).addScaledVector(up, Math.sin(0.1))      // the route a little below the middle of the screen
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eye, new THREE.Vector3(), up))
+}
+
+/** One of FLIGHTS, ready to play. */
+export function prepare(plan) {
+  const route = layOut({ ...plan, isCalm: true })
+  return {
+    route,
+    script: { ...route.script, ...endingOf(route.script) },
+    fromAfar: viewFromAfar(route),
+    caption: {
+      title: `${plan.from.city} to ${plan.to.city}`,
+      line: new Date(route.leaves).toLocaleString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }),
+    },
+  }
+}
+
+/** Deals the numbers below count in a random order, then again: never the same twice in a row. */
+export function createDeck(count, random = Math.random) {
+  let deck = [], last = -1
+  return () => {
+    if (deck.length === 0) {
+      deck = Array.from({ length: count }, (_, i) => i)
+      for (let i = count - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1)), swapped = deck[i]
+        deck[i] = deck[j]
+        deck[j] = swapped
+      }
+      if (deck.at(-1) === last) deck.unshift(deck.pop())
+    }
+    last = deck.pop()
+    return last
+  }
+}
+
+/**
+ * @param {object} options
+ * @param {THREE.Texture} options.planeTexture
+ * @param {THREE.Texture} options.planePaperTexture
+ * @param {THREE.Texture} options.glowTexture - for the lights on the wings
+ * @param {THREE.PerspectiveCamera} options.camera - the one that the visitor turns
+ * @param {object} options.globeCamera - moves it, see globeCamera.js
+ * @param {number} options.home - its usual distance from the centre of the globe
+ * @param {(thing: THREE.Texture | THREE.Object3D) => void} [options.warmUp] - see createFlight
+ * @param {(path: { points: number[][], times: number[] }) => Promise<Array>} [options.seeAurora] - see auroraAlong.js
+ * @param {boolean} [options.isStill] - no motion: a finished flight, seen whole
+ * @param {() => number} [options.draw] - picks the next of FLIGHTS
+ */
+export function createOpeningFlight({ planeTexture, planePaperTexture, glowTexture, camera, globeCamera, home, warmUp = () => {}, seeAurora, isStill = false, draw = createDeck(FLIGHTS.length) }) {
+  const stage = createStage({ planeTexture, planePaperTexture, glowTexture })
+  const { group } = stage
+  group.name = 'opening-flight'
+  group.visible = false
+
+  let isPaper = false
+  const getFlight = () => {
+    const prepared = prepare(FLIGHTS[draw()]), { route } = prepared
+    // The globe is smaller from afar than when a flight is searched, so the moon's line and the
+    // aurora's strokes are drawn larger
+    const half = halfOnScreen(globalThis.innerWidth ?? 1440, globalThis.innerHeight ?? 900)
+    const flight = createFlight(route, {
+      isPaper, warmUp,
+      scale: (6 + half / 120) / (0.0175 * half),
+      moon: computeMoonSummary(placesAlong(route, SAMPLES), route.leaves, route.lasts)?.perPoint,      // none when the moon is never up
+    })
+    seeAurora?.(pathOf(route, SAMPLES)).then(flight.setAurora, () => {})
+    return { ...prepared, flight, group: flight.group }
+  }
+  let shown = getFlight(), next = null, previous = null
+  group.add(shown.group)
+  const goOn = () => {
+    // The old flight is thrown away later, at a quiet moment. With it would go its shaders, and
+    // the new one would have to wait for the same ones to be compiled again
+    previous?.flight.dispose()
+    previous = shown
+    previous.group.removeFromParent()
+    shown = next ?? getFlight()
+    next = null
+    group.add(shown.group)
+  }
+
+  let seconds = isStill ? shown.script.still : 0
+  let closeness = 0, presence = 0
+  let strength = 0, from = 0, to = 0, sinceChange = 0, changeMs = 1
+  const isTurning = () => next !== null && seconds >= shown.script.turn[0]
+  const isNextNamed = () => isTurning() && seconds > shown.script.turn[0] + 2.2
+
+  let away = 7      // from afar, on this screen
+  const above = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: AFAR_FOV }
+  const drift = new THREE.Quaternion(), upwards = new THREE.Vector3(0, 1, 0)
+
+  const opening = {
+    group,
+    pose: stage.pose,
+    /** 0 to 1: how much of the picture is this flight, and how much the app's own view. */
+    get strength() { return strength },
+    /** 0 from afar, 1 beside the plane. */
+    get closeness() { return closeness * strength },
+    /** 0 to 1: how dark the sky is where the plane is. From afar it is always 0, as part of the globe is in daylight. */
+    get darkness() { return stage.night * closeness * strength },
+    /** 0 to 1: how much there is of what belongs to one flight only, like its moon. */
+    get presence() { return presence * strength },
+    /** Whether the plane has landed, and the path tells the rest. */
+    get isTold() { return opening.isOver ? false : seconds >= shown.script.flying[1] && !isTurning() },
+    get isOver() { return to === 0 && strength === 0 },
+    get isEnding() { return to === 0 },
+    get isMoving() { return !opening.isOver && (!isStill || strength !== to) },
+    /** When the flight on show leaves (ms). It changes as the globe starts turning to the next one. */
+    get departure() { return (isTurning() ? next : shown).route.leaves },
+    /** How long the globe takes to turn to the next flight (ms). */
+    turnMs: TURN / PACE * 1000,
+    /** The moment to light the globe for (ms). */
+    get time() { return isTurning() ? next.route.leaves : shown.route.leaves + travelled(seconds, shown.script.flying) * shown.route.lasts },
+    get caption() { return (isNextNamed() ? next : shown).caption },
+
+    /** @param {boolean} [isAtOnce] - otherwise the globe turns to the first flight, from wherever it is */
+    begin(isAtOnce = false) {
+      if (strength === 0 && seconds > 0) {
+        goOn()
+        seconds = isStill ? shown.script.still : 0
+      }
+      const { fromAfar: quaternion } = shown, up = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion)
+      const ms = isAtOnce ? 0 : Math.max(1800, globeCamera.goTo({ quaternion, up, distance: away, fov: AFAR_FOV }))
+      from = ms ? strength : 1; to = 1; sinceChange = 0; changeMs = ms || 1
+      strength = from
+      group.visible = true
+    },
+    /**
+     * Hands the globe over to the app's own view. The camera goes up from where it is, and the globe
+     * turns to the city meanwhile: straight from one to the other it would fly past the globe.
+     * @param {{ lat: number, lon: number }} [city] - without one it stays there
+     */
+    end(city) {
+      const { position, quaternion } = stage.pose
+      if (strength === 1) {
+        const ahead = new THREE.Vector3(0, 1, -1).applyQuaternion(quaternion)      // what is at the top of the picture stays there
+        globeCamera.goTo(viewFrom(position, { up: city ? ahead : undefined, distance: home }), 0)
+      }
+      if (city) globeCamera.goTo(viewOfCity(city, home), TO_CITY_MS)
+      from = strength; to = 0; sinceChange = 0; changeMs = END_MS
+    },
+
+    /**
+     * @param {number} ms - since the last update
+     * @param {boolean} isWaiting - holds the flight at its start, while the rest of the globe loads
+     * @param {{ width: number, height: number, top: number }} screen - in pixels; top is where the search panel ends
+     * @param {{ moon: number, aurora: number }} [layers] - 0 when switched off, 1 when on
+     * @param {object} [under] - what is seen without it: the usual camera, or the pose of a flight that was searched
+     */
+    update(ms, isWaiting, { width, height, top }, layers = { moon: 1, aurora: 1 }, under = camera) {
+      sinceChange += ms
+      strength = from + (to - from) * ease(sinceChange / changeMs)
+      away = distanceFor(halfOnScreen(width, height) / (height / 2), AFAR_FOV)
+      if (opening.isOver) { group.visible = false; return }
+
+      if (!isStill && !isWaiting && (to === 0 || strength > 0.95)) seconds += Math.min(ms, 50) / 1000 * PACE      // after a hiccup, carry on instead of jumping
+      if (!isStill && seconds >= shown.script.getNext && !next) {
+        previous?.flight.dispose()
+        previous = null
+        next = getFlight()
+      }
+      if (seconds >= shown.script.length) { seconds -= shown.script.length; goOn() }
+
+      const { script, fromAfar } = shown
+      const fadesOut = 1 - during(seconds, [script.turn[0], script.turn[0] + 2.2])
+      closeness = isStill ? 0 : closeAt(seconds, script)
+      presence = isStill ? 1 : during(seconds, [0, 2]) * fadesOut
+
+      // From afar: the whole globe in the middle of the screen, drifting a little
+      above.quaternion.copy(fromAfar)
+      if (isTurning()) above.quaternion.slerp(next.fromAfar, during(seconds, script.turn))
+      if (!isStill) above.quaternion.multiply(drift.setFromAxisAngle(upwards, -4 * Math.cos(seconds / script.length * 2 * Math.PI) * Math.PI / 180))
+      above.position.set(0, 0, away).applyQuaternion(above.quaternion)
+
+      stage.show(shown.flight, seconds, {
+        follow: isStill ? 0 : 1, above, under, strength, layers, ms,
+        screen: { width, height, top, bottom: height, rest: width < height ? 0.36 : 0.38 },
+        hasPlane: !isStill,
+        shown: isStill ? 1 : fadesOut,
+        // The first airport comes in at once, the second when the line gets there
+        drawn: isStill ? 1 : during(seconds, DRAW),
+        arrived: isStill ? [1, 1] : [during(seconds, [0, 0.8]), during(seconds, [DRAW[1] - 0.3, DRAW[1] + 0.5])],
+      })
+    },
+
+    setPaper(paper) {
+      if (paper === isPaper) return
+      isPaper = paper
+      stage.setPaper(paper)
+      shown.flight.setPaper(paper)
+      next?.flight.setPaper(paper)
+    },
+
+    dispose() {
+      for (const prepared of [shown, next, previous]) prepared?.flight.dispose()
+      stage.dispose()
+    },
+  }
+  return opening
+}

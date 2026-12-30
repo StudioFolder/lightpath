@@ -274,7 +274,7 @@ $('kp').oninput = () => { $('fixed').checked = true; activity() }
 $('showOval').onchange = e => { oval.mesh.visible = e.target.checked }
 $('showIso').onchange = e => { iso.visible = e.target.checked }
 $('showFlight').onchange = e => { wings.mesh.visible = e.target.checked }
-$('tilt').oninput = e => { wing.tilt = +e.target.value; setWing(); $('tiltValue').textContent = +e.target.value === 1 ? 'true' : +e.target.value ? '×' + (+e.target.value).toFixed(1) : 'flat' }
+$('tilt').oninput = e => { wing.tilt = +e.target.value; setWing(); $('tiltValue').textContent = +e.target.value === 1 ? 'as in the app' : +e.target.value ? '×' + (+e.target.value).toFixed(1) : 'flat' }
 $('wing').oninput = e => { wing.length = +e.target.value; setWing(); $('wingValue').textContent = '×' + (+e.target.value).toFixed(1) }
 $('paper').onchange = e => setPaper(e.target.checked)
 $('height').oninput = e => { oval.setHeight(+e.target.value); $('heightValue').textContent = +e.target.value === 1 ? 'true' : '×' + (+e.target.value).toFixed(1) }

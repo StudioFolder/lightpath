@@ -10,10 +10,11 @@ const LABELS = {
   forecast: 'forecast',
 }
 
-const typical = (ms) => ({
+/** What a night at this time of year is like, when nothing is known about the night itself. */
+export const typicalAurora = (ms) => ({
   kind: 'typical',
   series: null,
-  label: `Aurora: typical ${new Date(ms).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })} night, not a forecast`,
+  label: `typical ${new Date(ms).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })} night, not a forecast`,
 })
 
 let tables = null
@@ -33,26 +34,26 @@ export function loadAuroraTables() {
  * @returns {Promise<{ kind: string, series: Array | null, label: string }>}
  */
 export async function loadAuroraActivity(startMs, endMs) {
-  if (endMs > Date.now() + FORECAST_MS) return typical(startMs)
+  if (endMs > Date.now() + FORECAST_MS) return typicalAurora(startMs)
 
   const day = (ms) => new Date(ms).toISOString().slice(0, 10)
   let series
   try {
     const res = await fetch(`/api/aurora?from=${day(startMs)}&to=${day(endMs)}`)
-    if (!res.ok) return typical(startMs)
+    if (!res.ok) return typicalAurora(startMs)
     series = (await res.json()).series
   } catch {
-    return typical(startMs)
+    return typicalAurora(startMs)
   }
 
   const during = series.filter(({ time }) => time + INTERVAL_MS > startMs && time <= endMs)
   const needed = Math.floor(endMs / INTERVAL_MS) - Math.floor(startMs / INTERVAL_MS) + 1
-  if (during.length < needed) return typical(startMs)
+  if (during.length < needed) return typicalAurora(startMs)
 
   const kind = ['forecast', 'estimated'].find(k => during.some(row => row.kind === k)) ?? 'measured'
   const levels = during.map(row => Math.round(row.kp)), low = Math.min(...levels), high = Math.max(...levels)
   const { source } = during.find(row => row.kind === kind)
-  return { kind, series, label: `Aurora: ${LABELS[kind]}, Kp ${low === high ? low : `${low}–${high}`} (${source})` }
+  return { kind, series, label: `${LABELS[kind]}, Kp ${low === high ? low : `${low}–${high}`} (${source})` }
 }
 
 /** Kp at one moment, moving gradually from the middle of each three hours to the middle of the next. */
