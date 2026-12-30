@@ -1446,10 +1446,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       ctx.fillStyle = 'white'
       ctx.fill()
       const circleTexture = new THREE.CanvasTexture(canvas)
+      if (isMobile) {
+        // So small, the smaller copies of the circle that the texture keeps are too faint to be drawn at all
+        circleTexture.generateMipmaps = false
+        circleTexture.minFilter = THREE.LinearFilter
+      }
 
       const material = new THREE.PointsMaterial({
         vertexColors: true,
-        size: isBWMode ? 2.5 : 2.3,
+        size: (isBWMode ? 2.5 : 2.3) * (isMobile ? 0.55 : 1),      // on a phone the globe is half as large, and so are they
         sizeAttenuation: false,
         transparent: true,
         opacity: 0,  // Start invisible
@@ -1467,7 +1472,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         material.opacity = v
       })
       
-    }, [showAirports, airports, isBWMode])
+    }, [showAirports, airports, isBWMode, isMobile])
 
     // Effect to show/hide graticule
     useEffect(() => {

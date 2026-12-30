@@ -25,10 +25,15 @@ export function viewOfCity({ lat, lon }, distance) {
 }
 
 /**
- * A whole route: always level, a little above the middle of the screen, with the globe as large as
- * for any other route of that length. On a very long one the camera is farther away and sees less
- * wide, so that both ends are on this side of the globe while it stays as large. Only where the
- * screen is too narrow for the route the globe gets smaller, never smaller than in the opening flights.
+ * A whole route, a little above the middle of the screen, with the globe as large as for any other
+ * route of that length. On a very long one the camera is farther away and sees less wide, so that
+ * both ends are on this side of the globe while it stays as large. Only where the screen is too
+ * narrow for the route the globe gets smaller, never smaller than in the opening flights.
+ *
+ * On a screen that is wider than tall the route is level. On an upright one it leans, towards the
+ * corners of the room between the top of the screen and the panel at the bottom: there is more of
+ * it that way, and the globe can stay larger than the screen is wide. The end that is further north
+ * goes up, or the arrival on a route from east to west.
  *
  * @param {object} route - from layOut
  * @param {{ width: number, height: number }} screen - in pixels
@@ -36,26 +41,42 @@ export function viewOfCity({ lat, lon }, distance) {
  */
 export function viewOfRoute({ km, pointAt, level }, { width, height }, at) {
   const HIGH = 0.13, MARGIN = Math.min(80, width * 0.14), RIM = 8      // of the height above the middle; pixels at the sides, for the labels; degrees from the edge of the globe
+  const ABOVE = 0.38, BELOW = 0.12                                     // of the height: how far from the middle a leaning route may reach, clear of the top of the screen and of the panel
   const places = Array.from({ length: 17 }, (_, i) => pointAt(i / 16, new THREE.Vector3()))
   const middle = places[0].clone().add(places.at(-1))
   if (at !== undefined || middle.lengthSq() < 0.1) pointAt(at ?? 0.5, middle)
   middle.normalize()
 
+  // How much it leans: not at all on a square screen, all the way to the corners on one twice as tall as wide.
+  // Leaning brings one end nearer the edge of the globe: a route that goes half-way round the world leans less, or not at all
+  const most = Math.min(1, Math.max(0, (1 - width / height) / 0.5)) * Math.atan2((ABOVE + BELOW) / 2 * height, width / 2 - MARGIN)
+  const along = new THREE.Vector3().crossVectors(level, pointAt(0.5, new THREE.Vector3())).normalize()      // to the right, when the route is level
+  const isRightUp = Math.abs(along.y) > 0.15 ? along.y > 0 : places.at(-1).dot(along) > places[0].dot(along)
+
   const largest = sizeOnScreen(getFlightScale(km).cameraRadius, USUAL_FOV), smallest = Math.min(largest, halfOnScreen(width, height) / (height / 2))
-  const eye = new THREE.Vector3(), right = new THREE.Vector3()
-  for (let size = largest; ; size = Math.max(smallest, size - 0.02)) {
-    let distance = distanceFor(size, USUAL_FOV), fov = USUAL_FOV, low = 0
-    for (let i = 0; i < 6; i++) {
-      low = Math.asin(Math.min(0.9, 2 * HIGH * slopeOf(fov) * (distance - 2 * Math.cos(low)) / 2))
-      eye.copy(middle).multiplyScalar(Math.cos(low)).addScaledVector(level, -Math.sin(low)).normalize()
-      if (at !== undefined) continue
-      const farthest = Math.max(...places.map(place => place.angleTo(eye))) + RIM * Math.PI / 180
-      distance = Math.max(distance, 2 / Math.cos(Math.min(80 * Math.PI / 180, farthest)))
-      fov = fovFor(size, distance)
+  const up = new THREE.Vector3(), eye = new THREE.Vector3(), right = new THREE.Vector3(), upright = new THREE.Vector3()
+  for (const share of most ? [1, 0.75, 0.5, 0.25, 0] : [0]) {
+    const lean = most * share
+    up.copy(level).multiplyScalar(Math.cos(lean)).addScaledVector(along, (isRightUp ? 1 : -1) * Math.sin(lean)).normalize()
+    for (let size = largest; ; size = Math.max(smallest, size - 0.02)) {
+      let distance = distanceFor(size, USUAL_FOV), fov = USUAL_FOV, low = 0, farthest = 0
+      for (let i = 0; i < 6; i++) {
+        low = Math.asin(Math.min(0.9, 2 * HIGH * slopeOf(fov) * (distance - 2 * Math.cos(low)) / 2))
+        eye.copy(middle).multiplyScalar(Math.cos(low)).addScaledVector(up, -Math.sin(low)).normalize()
+        if (at !== undefined) continue
+        farthest = Math.max(...places.map(place => place.angleTo(eye)))
+        distance = Math.max(distance, 2 / Math.cos(Math.min(80 * Math.PI / 180, farthest + RIM * Math.PI / 180)))
+        fov = fovFor(size, distance)
+      }
+      if (lean && farthest > 78 * Math.PI / 180) break      // an end would be at the edge of the globe, or behind it
+      right.crossVectors(up, eye).normalize()
+      upright.crossVectors(eye, right)
+      const onScreen = (place, way) => place.dot(way) * 2 / (distance - 2 * place.dot(eye)) / slopeOf(fov) * height / 2      // pixels from the middle
+      const widest = Math.max(...places.map(place => Math.abs(onScreen(place, right))))
+      const heights = places.map(place => onScreen(place, upright))
+      const isInTheRoom = lean === 0 || Math.max(...heights) < ABOVE * height && Math.min(...heights) > -BELOW * height
+      if (at !== undefined || size === smallest || widest < width / 2 - MARGIN && isInTheRoom) return viewFrom(eye, { up, distance, fov })
     }
-    right.crossVectors(level, eye).normalize()
-    const widest = Math.max(...places.map(place => Math.abs(place.dot(right)) * 2 / (distance - 2 * place.dot(eye)))) / slopeOf(fov) * height / 2
-    if (at !== undefined || size === smallest || widest < width / 2 - MARGIN) return viewFrom(eye, { up: level, distance, fov })
   }
 }
 
