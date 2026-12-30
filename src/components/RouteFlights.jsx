@@ -63,7 +63,7 @@ export default function RouteFlights({ estimatedMinutes, status, flights, picked
       {message && <p className="route-flights-message" role="status">{message}</p>}
 
       {(status === 'idle' || status === 'loading') && (
-        <button type="button" className={`route-flights-show ${status === 'loading' ? 'loading' : ''}`} disabled={status === 'loading'} onClick={onShow}>
+        <button type="button" className={`route-flights-show ${status === 'loading' ? 'loading' : ''}`} disabled={status === 'loading'} data-umami-event="Search direct flights" onClick={onShow}>
           {status === 'loading' ? 'Looking for flights' : 'Search direct flights'}
         </button>
       )}

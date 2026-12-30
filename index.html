@@ -79,8 +79,16 @@
       ]
     }
     </script>
-    <!-- Analytics -->
-    <script defer src="https://cloud.umami.is/script.js" data-website-id="a17149a6-c570-4c55-b301-97f9ff316b61"></script>
+    <!-- Analytics: only on the live site. It counts a page view whenever the address changes, so for every
+         flight searched too. "/flight/MXP-JFK/2027-01-15/1300Z" is counted as "/flight/MXP-JFK", so that the
+         list of pages shows which routes people look at. Buttons are counted with data-umami-event. -->
+    <script>
+      window.shortenFlightUrl = (type, payload) => {
+        const shorten = (url) => url?.replace(/(\/flight\/[^/?#]+)[^?#]*/, '$1')
+        return { ...payload, url: shorten(payload.url), referrer: shorten(payload.referrer) }
+      }
+    </script>
+    <script defer src="https://cloud.umami.is/script.js" data-website-id="a17149a6-c570-4c55-b301-97f9ff316b61" data-domains="lightpath.cc,www.lightpath.cc" data-before-send="shortenFlightUrl"></script>
   </head>
   <body>
     <!-- For screen readers and search engines: the app itself is mostly a picture -->

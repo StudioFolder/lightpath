@@ -1112,6 +1112,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         isPlayingRef.current = false
         setIsPlaying(false)
         setShowFlightStats(true)
+        window.umami?.track('Watched to the end')
       }
 
       // Light the globe for the opening flight, the flight or the route that was searched, a flight number that was found, or now

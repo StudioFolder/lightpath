@@ -46,7 +46,7 @@ export default function ShareLink({ path, title, label, className = '' }) {
   }
 
   return (
-    <button type="button" className={`share-link ${isCopied ? 'copied' : ''} ${className}`} onClick={share}>
+    <button type="button" className={`share-link ${isCopied ? 'copied' : ''} ${className}`} data-umami-event="Share" onClick={share}>
       <span className="share-link-label">{label}</span>
       <span className="share-link-answer" role="status">{isCopied ? 'Link copied' : ''}</span>
     </button>
