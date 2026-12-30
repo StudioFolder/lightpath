@@ -7,6 +7,7 @@
   --quiet: rgba(255, 255, 255, 0.5);
   --picked: rgba(255, 255, 255, 0.12);
   --hover: rgba(255, 255, 255, 0.06);
+  --bright: #fff;
   --outline: rgba(255, 255, 255, 0.8);
   --columns: minmax(0, 1fr) 56px 64px;
   box-sizing: border-box;
@@ -28,6 +29,7 @@
   --quiet: rgba(40, 40, 40, 0.55);
   --picked: rgba(0, 0, 0, 0.08);
   --hover: rgba(0, 0, 0, 0.04);
+  --bright: #000;
   --outline: rgba(0, 0, 0, 0.5);
   border: 1px solid var(--bw-border);
   background: var(--bw-bg-panel);
@@ -73,14 +75,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.route-option-name small {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  color: var(--quiet);
 }
 
 .flight-input-wrapper .route-flights > .route-option {
@@ -142,23 +136,23 @@
   display: block;
   margin: 10px auto 6px;
   padding: 8px 18px;
-  border: 1px solid var(--outline);
+  border: 0;
   border-radius: 24px;
   background: transparent;
-  color: var(--name);
+  color: var(--figure);
   font-size: 12px;
   font-weight: 400;
   letter-spacing: 1.5px;
   text-transform: uppercase;
   cursor: pointer;
+  transition: color 0.2s;
 }
 
-.flight-input-wrapper .route-flights .route-flights-show:hover {
-  background: var(--hover);
+.flight-input-wrapper .route-flights .route-flights-show:not(:disabled):hover {
+  color: var(--bright);
 }
 
 .flight-input-wrapper .route-flights .route-flights-show.loading {
-  border-color: transparent;
   animation: pill-pulse 1.2s ease-in-out infinite;
   cursor: default;
 }

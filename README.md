@@ -36,7 +36,7 @@ Lightpath calculates the flight trajectory between any two airports and visualiz
 - Real-time solar position calculation
 - Latitude-dependent twilight width modeling
 - Two search modes: airport-to-airport routing (Great Circle Routes) and flight number lookup
-- Real flights of the last 14 days listed for any route
+- Real flights listed for any route
 - City search in local languages
 - Animated flight playback with sun position sync
 - Color and black-and-white visualization modes
@@ -55,7 +55,7 @@ src/
 │   ├── FlightInputPanel.jsx
 │   ├── RouteFlights.jsx # Estimated route and real flights between two airports
 │   ├── AnimationControls.jsx
-│   ├── LayersPanel.jsx  # Switches for all layers
+│   ├── SideMenu.jsx     # About, Data and Layers
 │   ├── MoonStat.jsx
 │   ├── ShareLink.jsx    # Share: the link of what is on the globe
 │   └── ShareButton.jsx  # Share card, hidden for now

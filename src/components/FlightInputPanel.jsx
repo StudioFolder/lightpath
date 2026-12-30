@@ -42,7 +42,7 @@ export default function FlightInputPanel({
   setShowFlightStats,
   setIsHamburgerOpen,
   setIsMobileMenuClosing,
-  setExpandedSection,
+  setMenuPage,
   setShowMobileMenu,
   setIsMobileMenuAnimating,
   // Functions
@@ -274,7 +274,7 @@ export default function FlightInputPanel({
           if (showMobileMenu) {
             setIsHamburgerOpen(false)
             setIsMobileMenuClosing(true)
-            setExpandedSection(null)
+            setMenuPage(null)
             const cleanup = () => {
               setShowMobileMenu(false)
               setIsMobileMenuClosing(false)
@@ -682,10 +682,8 @@ export default function FlightInputPanel({
                                 className={`autocomplete-item ${index === airlineDropdownIndex ? 'selected' : ''}`}
                                 onClick={() => selectAirline(airline)}
                               >
-                                <div className="autocomplete-line-1">
-                                  <span className="autocomplete-code">{airline.iata}</span>
-                                  <span className="autocomplete-name">{airline.name}</span>
-                                </div>
+                                <span className="autocomplete-code">{airline.iata}</span>
+                                <span className="autocomplete-name">{airline.name}</span>
                               </div>
                             ))}
                           </div>

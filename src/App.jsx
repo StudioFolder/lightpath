@@ -6,12 +6,11 @@ import tzlookup from 'tz-lookup'
 import pointInPolygon from 'point-in-polygon-hao'
 import { DateTime } from 'luxon'
 import packageJson from '../package.json'
-import ReactMarkdown from 'react-markdown'
 import { Line2 } from 'three/examples/jsm/lines/Line2.js'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
 import { useNavigate, useParams } from 'react-router-dom'
-import { latLonToVector3, getViewportScale, slopeOf } from './utils/geoUtils'
+import { latLonToVector3, getViewportScale } from './utils/geoUtils'
 import { indexAirports, searchAirports as searchAirportIndex } from './utils/airportSearch'
 import { getSubsolarPoint, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
 import { setLabelsPaper } from './utils/sceneUtils'
@@ -35,7 +34,7 @@ import { seeAuroraAlong } from './services/auroraAlong'
 import { createFlownPath } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
-import LayersPanel, { LayerList } from './components/LayersPanel'
+import SideMenu from './components/SideMenu'
 import ShareButton from './components/ShareButton'
 import ShareLink from './components/ShareLink'
 import AnimationControls from './components/AnimationControls'
@@ -57,7 +56,6 @@ const BG_COLOR_NIGHT = '#0d0f14'  // the sky while the plane is in the night
 // ===== DRAWING AND PLAYBACK (milliseconds) =====
 const MAX_IDLE_MS = 1000          // redraw at least this often, as a safety net
 const PHONE_MIN_FRAME_MS = 10     // caps 120 Hz phones at 60 frames a second, lets 60 and 90 Hz ones through
-const DOT_PULSE_MS = 30           // how often the location dot changes brightness
 const AURORA_REFRESH_MS = 15 * 60 * 1000  // how often to ask for newer aurora activity
 const AURORA_SAMPLES = 480          // points along the path where the chance of an aurora is worked out
 const LIGHT_SAMPLES = 2000          // the same for daylight and the moon
@@ -121,7 +119,6 @@ function App() {
   const [showMoonPath, setShowMoonPath] = useState(true)
   const [showAurora, setShowAurora] = useState(true)
   const [showSeaIce, setShowSeaIce] = useState(true)
-  const [isLayersOpen, setIsLayersOpen] = useState(false)
   const [auroraNote, setAuroraNote] = useState(null)  // says where the aurora's strength comes from
   const [isPanelCollapsed, setIsPanelCollapsed] = useState(false)
   const [panelKey, setPanelKey] = useState(0)  // a new key empties the search panel
@@ -132,10 +129,8 @@ function App() {
   const [showTwilightLines, setShowTwilightLines] = useState(false) 
   
   // Accordion/Info State
-  const [expandedSection, setExpandedSection] = useState(null)
-  const [aboutContent, setAboutContent] = useState('')
-  const [dataContent, setDataContent] = useState('')
-  const [isClosing, setIsClosing] = useState(false)
+  const [menuPage, setMenuPage] = useState(null)   // 'about', 'data', 'layers', or null when closed
+  const [menuTexts, setMenuTexts] = useState({ about: '', data: '' })
 
   // Mobile Detection
   // Compute initial mobile state synchronously so the scene effect can use it
@@ -383,7 +378,7 @@ function App() {
       // Auto-trigger lookup
       lookupFlight(flightNumber).then(result => {
         if (!result) {
-          setCallsignError('Flight not found in the last 14 days')
+          setCallsignError('Flight not found')
           return
         }
         setCallsignSearchResult(result)
@@ -472,12 +467,14 @@ function App() {
     if (cityNames) loadingRef.current.delete('names')
   }, [cityNames])
 
-  // Load about content on mount (for mobile menu)
+  // The texts of About and Data
   useEffect(() => {
-    fetch('/content/about.md')
-      .then(res => res.text())
-      .then(text => setAboutContent(text))
-      .catch(err => console.error('Error loading about content:', err))
+    for (const name of ['about', 'data']) {
+      fetch(`/content/${name}.md`)
+        .then(res => res.text())
+        .then(text => setMenuTexts(texts => ({ ...texts, [name]: text })))
+        .catch(err => console.error(`Error loading ${name}.md:`, err))
+    }
   }, [])
 
   useEffect(() => {
@@ -558,7 +555,7 @@ function App() {
       0.01,  // near clipping plane
       1000  // far clipping plane
     )
-    camera.position.z = 3.5  // move camera back so we can see the sphere
+    camera.position.copy(latLonToVector3(45.464, 9.190, 5))  // over Milan, until a flight takes over
     camera.userData.initialHeight = window.innerHeight
     cameraRef.current = camera 
 
@@ -734,50 +731,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     const atmosphereGlow = new THREE.Mesh(glowGeometry, glowMaterial)
     atmosphereGlow.renderOrder = -2  // the globe's shading first, then the aurora (-1), then everything drawn on the globe
     scene.add(atmosphereGlow)
-
-    // Add a marker at user location
-    const dotGeometry = new THREE.SphereGeometry(0.01, 32, 32)
-    const dotMaterial = new THREE.MeshStandardMaterial({ 
-      color: 0xffffff,
-      emissive: 0xffffff,
-      emissiveIntensity: 1,
-      roughness: 0.8,
-      metalness: 0.1
-    })
-    const dot = new THREE.Mesh(dotGeometry, dotMaterial)
-
-    // Function to position dot based on lat/lon
-    function positionDotAtLocation(lat, lon) {
-      dot.position.copy(latLonToVector3(lat, lon, 2))
-    }
-
-    // Function to point camera at a location
-    function centerCameraOnLocation(lat, lon) {
-      camera.position.copy(latLonToVector3(lat, lon, 5))
-      camera.lookAt(0, 0, 0)
-      controls.update()
-    }
-
-    // Try to get user's location
-    dot.visible = false
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          const userLat = position.coords.latitude
-          const userLon = position.coords.longitude
-          positionDotAtLocation(userLat, userLon)
-          dot.visible = true
-          if (!searchedRef.current?.isShown) centerCameraOnLocation(userLat, userLon)      // the answer can come late
-        },
-        (_error) => {
-          centerCameraOnLocation(45.464, 9.190)
-        }
-      )
-    } else {
-      centerCameraOnLocation(45.464, 9.190)
-    }
-
-    sphere.add(dot)
 
     // Calculate initial sun position
     const initialTime = new Date()
@@ -1113,7 +1066,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     let lastFrameTime = 0
     let lastDrawTime = -Infinity
     let lastDrawId = null       // the renderer's own count, to notice drawing done elsewhere
-    let lastPulseTime = -Infinity
     let lastPanelUpdate = 0
     let needsDraw = true
     const isMobileDevice = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
@@ -1162,14 +1114,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         setShowFlightStats(true)
       }
 
-      // Pulsate the dot brightness, unless the dot is on the far side of the globe
-      const isDotInView = dot.visible && dot.position.dot(camera.position) > 3.9
-      if (isDotInView && currentTime - lastPulseTime >= DOT_PULSE_MS) {
-        lastPulseTime = currentTime
-        const time = Date.now() * 0.002
-        dotMaterial.emissiveIntensity = 0.5 + Math.sin(time) * 0.5
-      }
-
       // Light the globe for the opening flight, the flight or the route that was searched, a flight number that was found, or now
       let skyTime
       if (!opening.isEnding) {
@@ -1214,9 +1158,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (Math.abs(darkness - night) < 0.002) night = darkness
       scene.background.copy(skyColorRef.current).lerp(nightColor, night * air.material.uniforms.uOpacity.value)
 
-      // Keep location dot constant size, accounting for viewport width
-      dot.scale.setScalar(0.6 * (camera.position.length() - 2) * slopeOf(camera.fov) * viewportScaleRef.current)
-      
       controls.autoRotate = autoRotateRef.current
       controls.update()
 
@@ -2511,7 +2452,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       try {
         const result = await lookupFlight(flightId)
         if (!result) {
-          setCallsignError('Flight not found in the last 14 days')
+          setCallsignError('Flight not found')
         } else {
           setCallsignSearchResult(result)
           // Set default departure time from typicalDepartureTimeUtc
@@ -2716,33 +2657,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       return [...exactIataMatches, ...iataStartMatches, ...exactIcaoMatches, ...icaoStartMatches, ...nameMatches, ...aliasMatches].slice(0, 8)
     }
 
-    const loadMarkdownContent = async (filename, section) => {
-      try {
-        // If clicking the same section, close it with animation
-        if (expandedSection === section) {
-          setIsClosing(true)
-          setTimeout(() => {
-            setExpandedSection(null)
-            setIsClosing(false)
-          }, 250) // Match animation duration
-          return
-        }
-        
-        const response = await fetch(`/content/${filename}`)
-        const text = await response.text()
-        
-        if (section === 'about') {
-          setAboutContent(text)
-        } else if (section === 'data') {
-          setDataContent(text)
-        }
-        
-        setExpandedSection(section)
-      } catch (error) {
-        console.error('Error loading content:', error)
-      }
-    }
-
     const getLocalDateAtAirport = (date, airport) => {
       if (!airport) return ''
       const timezone = getAirportTimezone(airport)
@@ -2912,9 +2826,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       ] },
     ]
 
-    // Where the aurora's strength comes from. Empty while it is worked out for another flight, null when the layer is off
-    const isNoteCurrent = auroraNote?.flightResults === flightResults && auroraNote.isOpening === isOpening
-    const layersNote = showAurora ? isNoteCurrent ? auroraNote.label : '' : null
+    // Where the aurora's strength comes from. None while it is worked out for another flight, or when the layer is off
+    const isNoteCurrent = showAurora && auroraNote?.flightResults === flightResults && auroraNote.isOpening === isOpening
+    const auroraSource = isNoteCurrent ? `On ${flightResults || isOpening ? 'this flight' : 'the globe'}: ${auroraNote.label}` : null
+    const menu = { page: menuPage, onPage: setMenuPage, texts: menuTexts, groups: layerGroups, auroraNote: auroraSource }
 
     return (
       <div className={`app ${isLoading ? 'loading' : 'loaded'} ${isBWMode ? 'bw-mode' : ''} ${flightResults ? 'has-flight' : ''} ${showFlightStats ? 'stats-visible' : ''} ${isPlaying ? 'playing' : ''} ${showMobileMenu ? 'menu-open' : ''} ${isMobileMenuClosing ? 'menu-closing' : ''}`}>
@@ -2943,7 +2858,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
                 setIsMobileMenuAnimating(true)
                 setIsHamburgerOpen(false)
                 setIsMobileMenuClosing(true)
-                setExpandedSection(null)  // ← add this
+                setMenuPage(null)
                 setTimeout(() => {
                   setShowMobileMenu(false)
                   setTimeout(() => {
@@ -2970,32 +2885,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           <div className="mobile-menu-offcanvas">
             <div className={`mobile-menu-content-wrap ${isMobileMenuClosing ? '' : 'visible'}`}>
 
-              {aboutContent && (
-                <div className="mobile-menu-about">
-                  <ReactMarkdown components={{ a: ({node: _node, ...props}) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>
-                    {aboutContent.replace('{version}', packageJson.version)}
-                  </ReactMarkdown>
-                </div>
-              )}
-              
-              <button 
-                className="mobile-menu-link"
-                onClick={() => loadMarkdownContent('data.md', 'data')}
-              >
-                Data
-                <svg className={`nav-chevron ${expandedSection === 'data' ? 'open' : ''}`} width="10" height="10" viewBox="0 0 10 10" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-                </svg>
-              </button>
-              
-              {expandedSection === 'data' && dataContent && (
-                <div className="mobile-menu-accordion">
-                  <ReactMarkdown components={{ a: ({node: _node, ...props}) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>{dataContent}</ReactMarkdown>
-                </div>
-              )}
-
-              <LayerList groups={layerGroups} note={layersNote} />
-              
+              <SideMenu {...menu} isInMenu />
               </div>
               <div className="mobile-menu-bottom">
 
@@ -3019,43 +2909,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           </div>
         )}
 
-        <div className="nav-accordion">
-
-          <button 
-            className="nav-link"
-            onClick={() => loadMarkdownContent('about.md', 'about')}
-          >
-            About
-            <svg className={`nav-chevron ${expandedSection === 'about' ? 'open' : ''}`} width="10" height="10" viewBox="0 0 10 10" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-          </button>
-
-          {expandedSection === 'about' && aboutContent && (
-            <div className={`accordion-content ${isClosing ? 'closing' : ''}`}>
-              <ReactMarkdown components={{ a: ({node: _node, ...props}) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>
-                {aboutContent.replace('{version}', packageJson.version)}
-              </ReactMarkdown>
-            </div>
-          )}
-                    
-          <button 
-            className="nav-link"
-            onClick={() => loadMarkdownContent('data.md', 'data')}
-          >
-            Data
-            <svg className={`nav-chevron ${expandedSection === 'data' ? 'open' : ''}`} width="10" height="10" viewBox="0 0 10 10" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M2 3.5L5 6.5L8 3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-          </button>
-            
-          {expandedSection === 'data' && dataContent && (
-            <div className={`accordion-content ${isClosing ? 'closing' : ''}`}>
-              <ReactMarkdown components={{ a: ({node: _node, ...props}) => <a {...props} target="_blank" rel="noopener noreferrer" /> }}>{dataContent}</ReactMarkdown>
-            </div>
-          )}
-
-        </div>
+        <SideMenu {...menu} />
 
         <div className="footer-info">
           <img 
@@ -3075,13 +2929,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         <div className="footer-info footer-share">
           <ShareLink {...shared} label={hasRoute ? 'Share this flight' : 'Share'} className={flightPath && animationProgress >= 1 ? 'landed' : ''} />
         </div>
-
-        <LayersPanel
-          isOpen={isLayersOpen}
-          onOpenChange={setIsLayersOpen}
-          groups={layerGroups}
-          note={layersNote}
-        />
 
         <FlightInputPanel
           key={panelKey}
@@ -3117,7 +2964,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           setShowFlightStats={setShowFlightStats}
           setIsHamburgerOpen={setIsHamburgerOpen}
           setIsMobileMenuClosing={setIsMobileMenuClosing}
-          setExpandedSection={setExpandedSection}
+          setMenuPage={setMenuPage}
           setShowMobileMenu={setShowMobileMenu}
           setIsMobileMenuAnimating={setIsMobileMenuAnimating}
           searchAirlines={searchAirlines}

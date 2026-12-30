@@ -78,11 +78,6 @@ body:has(.bw-mode) {
 }
 
 /* Text colors */
-.bw-mode .nav-link,
-.bw-mode .accordion-content {
-  color: var(--bw-text-primary);
-}
-
 .bw-mode .input-group input,
 .bw-mode .animation-controls,
 .bw-mode .animation-route,
@@ -106,15 +101,7 @@ body:has(.bw-mode) {
   color: var(--bw-text-tertiary);
 }
 
-.bw-mode .accordion-content h1,
-.bw-mode .accordion-content h2 {
-  color: var(--bw-text-dark);
-}
-
 /* Hover states */
-.bw-mode .nav-link:hover {
-  color: rgba(40, 40, 40, 1);
-}
 
 .bw-mode .flight-input .collapse-button {
   color: rgba(40, 40, 40, 0.6) !important;
@@ -258,7 +245,6 @@ body:has(.bw-mode) {
   color: rgba(40, 40, 40, 0.85);
 }
 
-
 .bw-mode .footer-info,
 .bw-mode .footer-info a {
   color: rgba(40, 40, 40, 0.3);
@@ -296,33 +282,12 @@ body:has(.bw-mode) {
 }
 
 .bw-mode .autocomplete-dropdown {
-  background: rgba(245, 245, 245, 0.95);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
-  border: 1px solid var(--bw-border-light);
+  --hi: rgba(20, 20, 20, 0.94);
+  --mid: rgba(40, 40, 40, 0.68);
+  --hover: rgba(0, 0, 0, 0.07);
+  background: rgba(250, 250, 250, 0.97);
+  border: 1px solid var(--bw-border);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .autocomplete-item {
-  color: var(--bw-text-primary);
-  border-bottom: 1px solid rgba(40, 40, 40, 0.1);
-}
-
-.bw-mode .autocomplete-item:hover,
-.bw-mode .autocomplete-item.selected {
-  background: rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .autocomplete-code {
-  color: var(--bw-text-dark);
-}
-
-.bw-mode .autocomplete-name {
-  opacity: 0.9;
-}
-
-.bw-mode .autocomplete-city {
-  opacity: 0.5;
 }
 
 .bw-mode .animation-controls {
@@ -388,19 +353,27 @@ canvas {
   right: 32px;
 }
 
+/* The code on the left, large; the city and, below it, the name of the airport */
 .autocomplete-dropdown {
+  --hi: rgba(255, 255, 255, 0.95);
+  --mid: rgba(255, 255, 255, 0.62);
+  --hover: rgba(255, 255, 255, 0.1);
   position: absolute;
   top: 100%;
   left: 0;
   right: 0;
-  background: rgba(30, 30, 30, 0.9);
+  z-index: 1000;
+  box-sizing: border-box;
+  max-height: 294px;      /* five rows and a half, so that it shows that there are more */
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 24px;
+  background: rgba(24, 25, 27, 0.94);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
-  border-radius: 24px;
-  margin-top: 4px;
-  max-height: 320px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
   overflow-y: auto;
-  z-index: 1000;
+  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 
@@ -409,60 +382,56 @@ canvas {
 }
 
 .airport-columns .autocomplete-dropdown {
-  width: 300px;
+  width: 320px;
   left: 50%;
   transform: translateX(-50%);
 }
 
 .autocomplete-item {
-  padding: 10px 12px;
-  padding-left: 24px;
-  cursor: pointer;
-  color: #fff;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: baseline;
+  padding: 7px 14px 8px;
+  border-radius: 16px;
+  color: var(--mid);
+  font-size: 12px;
+  line-height: 17px;
   text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  transition: background 0.15s;
-}
-
-.autocomplete-item:last-child {
-  border-bottom: none;
+  cursor: pointer;
 }
 
 .autocomplete-item:hover,
 .autocomplete-item.selected {
-  background: rgba(255, 255, 255, 0.15);
-}
-
-.autocomplete-line-1 {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  background: var(--hover);
 }
 
 .autocomplete-code {
+  color: var(--hi);
   font-family: 'ABCReproMono', monospace;
+  font-size: 15px;
   font-weight: 600;
-  font-size: 13px;
+}
+
+.autocomplete-name,
+.autocomplete-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .autocomplete-name {
-  font-size: 12px;
-  opacity: 0.8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--hi);
+  font-size: 14px;
+  line-height: 20px;
 }
 
-.autocomplete-line-2 {
-  padding-left: 32px;
+.autocomplete-country {
+  margin-left: 2px;
+  color: var(--mid);
 }
 
-.autocomplete-city {
-  font-size: 12px;
-  opacity: 0.4;
+.autocomplete-detail {
+  grid-column: 2;
 }
 
 /* ── Clear button inside selected input ── */
@@ -1069,7 +1038,6 @@ canvas {
   color: var(--bw-text-primary);
 }
 
-
 .flight-input.collapsed .collapse-lens {
   opacity: 0.7;
   transition: opacity 0.2s ease;
@@ -1132,7 +1100,6 @@ canvas {
   50% { opacity: 0.5; }
   100% { opacity: 1; }
 }
-
 
 .share-icon {
   width: 18px;
@@ -1469,6 +1436,15 @@ canvas {
   opacity: 1;
 }
 
+/* While typing, a city's name takes the place of the magnifying glass */
+.autocomplete-container.typing .input-search-icon {
+  opacity: 0;
+}
+
+.airport-columns .input-group .typing input {
+  padding-inline: 4px;
+}
+
 .bw-mode .input-search-icon {
   color: rgba(40, 40, 40, 0.3);
 }
@@ -1556,7 +1532,6 @@ canvas {
   outline: none;
 }
 
-
 .airport-details {
   display: flex;
   flex-direction: column;
@@ -1615,10 +1590,6 @@ canvas {
   text-align: center;
   font-size: 24px;
   font-family: 'ABCReproMono', monospace;
-}
-
-.callsign-input-column .autocomplete-name {
-  opacity: 0.45;
 }
 
 /* Always show clear button in callsign input (not just on hover) */
@@ -1926,7 +1897,8 @@ canvas {
 
 .footer-info.footer-share {
   left: auto;
-  right: 32px;
+  right: max(32px, env(safe-area-inset-right));
+  z-index: 12;      /* over the slider of SideMenu.css */
 }
 
 /* Shares the link. The answer takes the place of the words, from the right */
@@ -1949,6 +1921,7 @@ canvas {
   inset: -12px -16px;
 }
 
+.side-menu.open ~ .footer-share .share-link,
 .share-link.landed,
 .share-link:hover {
   color: rgba(255, 255, 255, 0.5);
@@ -1975,6 +1948,7 @@ canvas {
 .share-link.copied .share-link-answer { opacity: 1; }
 
 .bw-mode .share-link { color: rgba(40, 40, 40, 0.3); }
+.bw-mode .side-menu.open ~ .footer-share .share-link,
 .bw-mode .share-link.landed,
 .bw-mode .share-link:hover { color: rgba(40, 40, 40, 0.5); }
 .bw-mode .share-link-answer { color: rgba(20, 20, 20, 0.92); }
@@ -2139,184 +2113,7 @@ canvas {
 }
 
 /* ========================================
-   17. NAVIGATION ACCORDION (desktop)
-   ======================================== */
-
-.nav-chevron {
-  flex-shrink: 0;
-  opacity: 0;
-  transition: transform 0.2s ease, opacity 0.2s;
-  transform: rotate(0deg);
-  margin-left: 5px;
-  vertical-align: middle;
-}
-
-.nav-chevron.open {
-  transform: rotate(180deg);
-  opacity: 1;
-}
-
-.nav-link:hover .nav-chevron {
-  opacity: 1;
-}
-
-.bw-mode .nav-chevron {
-  color: var(--bw-text-secondary);
-}
-
-.nav-tagline {
-  margin: 12px 0 18px 0;
-  padding: 0;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.bw-mode .nav-tagline {
-  color: var(--bw-text-secondary);
-}
-
-.nav-accordion {
-  position: absolute;
-  top: 92px;
-  left: 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  pointer-events: all;
-  z-index: 100;
-  max-width: 260px;
-  align-items: flex-start;
-}
-
-.nav-link {
-  background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 13px;
-  cursor: pointer;
-  padding: 4px 0;
-  text-align: left;
-  transition: color 0.2s;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.nav-link:hover {
-  color: rgba(255, 255, 255, 1);
-}
-
-.accordion-content {
-  background: none;
-  backdrop-filter: none;
-  border: none;
-  border-radius: 0;
-  padding: 0;
-  padding-left: 12px;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 13px; 
-  line-height: 1.5;
-  overflow: hidden;
-  animation: accordionExpandDesktop 0.3s ease forwards;
-}
-
-@keyframes accordionExpandDesktop {
-  from { max-height: 0; opacity: 0; }
-  to { max-height: 800px; opacity: 1; }
-}
-
-/* Links inside accordion content */
-.accordion-content a {
-  color: rgba(255, 255, 255, 0.5);
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.accordion-content a:hover {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.accordion-content > *:first-child {
-  margin-top: 0;
-}
-
-.bw-mode .accordion-content a {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .accordion-content a:hover {
-  color: var(--bw-text-secondary);
-}
-
-/* Links inside mobile accordion content */
-.mobile-menu-accordion a {
-  color: rgba(255, 255, 255, 0.5);
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.mobile-menu-accordion a:hover {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.bw-mode .mobile-menu-accordion a {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .mobile-menu-accordion a:hover {
-  color: var(--bw-text-secondary);
-}
-
-.mobile-menu-accordion > *:first-child {
-  margin-top: 0;
-}
-
-.accordion-content h1 {
-  font-size: 16px;
-  margin: 0 0 12px 0;
-  color: #fff;
-}
-
-.accordion-content h2 {
-  font-size: 13px;
-  margin: 15px 0 8px 0;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.accordion-content p {
-  margin: 0 0 10px 0;
-}
-
-.accordion-content ul {
-  margin: 0 0 10px 20px;
-  padding: 0;
-}
-
-.accordion-content li {
-  margin-bottom: 5px;
-}
-
-.accordion-content.closing {
-  animation: accordionCollapseDesktop 0.25s ease forwards;
-  overflow: hidden;
-}
-
-@keyframes accordionCollapseDesktop {
-  from { max-height: 800px; opacity: 1; }
-  to { max-height: 0; opacity: 0; }
-}
-
-.accordion-content .accordion-less {
-  margin-left: -12px;
-}
-
-.accordion-less {
-  margin-bottom: 0;
-}
-
-/* ========================================
-   18. MOBILE MENU & HAMBURGER
+   17. MOBILE MENU & HAMBURGER
    ======================================== */
 
 /* Hamburger menu button */
@@ -2337,7 +2134,6 @@ canvas {
   z-index: 100;
   padding: 0;
 }
-
 
 /* Center hamburger with search panel on tablet */
 @media (min-width: 601px) and (max-width: 768px) {
@@ -2483,160 +2279,7 @@ canvas {
   margin-bottom: 12px;
 }
 
-.mobile-menu-link {
-  display: block;
-  width: 100%;
-  padding: 10px 16px 10px 20px;
-  background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 8px;
-  transition: background 0.2s;
-  margin-bottom: 4px;
-}
-
-.mobile-menu-link:hover {
-  background: none;
-}
-
-.bw-mode .mobile-menu-link {
-  color: rgba(40, 40, 40, 0.9);
-}
-
-.bw-mode .mobile-menu-link:hover {
-  background: rgba(40, 40, 40, 0.08);
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .bw-mode .mobile-menu-link:hover {
-    background: none;
-  }
-}
-
-.mobile-menu-accordion {
-  padding: 8px 16px 36px 42px;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 14px;
-  line-height: 1.6;
-  margin-bottom: 0;
-  max-height: 0;
-  opacity: 0;
-  animation: accordionOpen 0.4s ease forwards;
-}
-
-.mobile-menu-accordion .accordion-less {
-  margin-left: -22px !important;
-}
-
 /* Mobile tagline */
-.mobile-menu-tagline {
-  margin: 0 0 4px 0;
-  padding: 10px 16px 10px 20px;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 16px;
-  line-height: 1.5;
-}
-
-.bw-mode .mobile-menu-tagline {
-  color: rgba(40, 40, 40, 0.7);
-}
-
-@keyframes accordionOpen {
-  from { max-height: 0; opacity: 0; overflow: hidden; }
-  to { max-height: 600px; opacity: 1; overflow: visible; }
-}
-
-.bw-mode .mobile-menu-accordion {
-  color: rgba(40, 40, 40, 0.8);
-}
-
-.mobile-menu-accordion h1 {
-  font-size: 16px;
-  margin: 0 0 8px 0;
-  color: #fff;
-}
-
-.bw-mode .mobile-menu-accordion h1 {
-  color: rgba(40, 40, 40, 0.9);
-}
-
-.mobile-menu-accordion h2 {
-  font-size: 14px;
-  margin: 12px 0 6px 0;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.bw-mode .mobile-menu-accordion h2 {
-  color: rgba(40, 40, 40, 0.85);
-}
-
-.mobile-menu-accordion p {
-  margin: 0 0 8px 0;
-}
-
-.mobile-menu-accordion > *:last-child {
-  margin-bottom: 0;
-}
-
-.mobile-menu-about {
-  padding: 10px 16px 4px 20px;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 16px;
-  line-height: 1.6;
-}
-
-.mobile-menu-about h1 {
-  font-size: 16px;
-  margin: 0 0 8px 0;
-  color: #fff;
-}
-
-.mobile-menu-about h2 {
-  font-size: 14px;
-  margin: 12px 0 6px 0;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.mobile-menu-about p {
-  margin: 0 0 8px 0;
-}
-
-.mobile-menu-about > *:first-child {
-  margin-top: 0;
-}
-
-.mobile-menu-about a {
-  color: rgba(255, 255, 255, 0.5);
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.mobile-menu-about a:hover {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.bw-mode .mobile-menu-about {
-  color: rgba(40, 40, 40, 0.8);
-}
-
-.bw-mode .mobile-menu-about h1 {
-  color: rgba(40, 40, 40, 0.9);
-}
-
-.bw-mode .mobile-menu-about h2 {
-  color: rgba(40, 40, 40, 0.85);
-}
-
-.bw-mode .mobile-menu-about a {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .mobile-menu-about a:hover {
-  color: var(--bw-text-secondary);
-}
 
 /* Mobile menu divider */
 .mobile-menu-divider {
@@ -2704,7 +2347,7 @@ canvas {
 }
 
 /* ========================================
-   19. MEDIA: TABLET (max-width: 768px)
+   18. MEDIA: TABLET (max-width: 768px)
    ======================================== */
 
 @media (max-width: 768px) {
@@ -2716,13 +2359,6 @@ canvas {
   
   .info-overlay .logo {
     height: 30px;
-  }
-  
-  /* Nav accordion - narrower */
-  .nav-accordion {
-    top: 60px;
-    left: 16px;
-    max-width: 220px;
   }
   
   /* Flight input panel - narrower */
@@ -2776,7 +2412,7 @@ canvas {
   }
 
   .footer-info.footer-share {
-    right: 16px;
+    right: max(16px, env(safe-area-inset-right));
   }
   
   .footer-info .github-icon {
@@ -2795,7 +2431,7 @@ canvas {
 }
 
 /* ========================================
-   20. MEDIA: MOBILE (max-width: 600px)
+   19. MEDIA: MOBILE (max-width: 600px)
    ======================================== */
 
 @media (max-width: 600px) {
@@ -2828,16 +2464,6 @@ canvas {
   .info-overlay .logo {
     height: 26px;
     margin-top: 2px; 
-  }
-  
-  /* Nav accordion - hide on mobile */
-  .nav-accordion {
-    display: none;
-  }
-
-  .mobile-menu-accordion .accordion-less {
-  padding-left: 0;
-  margin-left: -26px;
   }
   
   /* Hamburger button - right aligned */
@@ -3174,7 +2800,7 @@ canvas {
   
   /* Autocomplete dropdown - constrain to viewport */
   .autocomplete-dropdown {
-    max-height: 180px;
+    max-height: 190px;
   }
   
   /* Animation controls - keep horizontal layout like desktop but smaller */
@@ -3322,16 +2948,13 @@ canvas {
     color: rgba(40, 40, 40, 0.9);
   }
 
-.mobile-menu-content-wrap {
-    padding: 8px 16px;
+  .mobile-menu-content-wrap {
     display: flex;
     flex-direction: column;
     flex: 1;
-    overflow-y: auto;
+    min-height: 0;
     opacity: 0;
     transition: opacity 0.3s ease;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 24px, black calc(100% - 32px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0%, black 24px, black calc(100% - 32px), transparent 100%);
   }
 
   .mobile-menu-content-wrap.visible {
@@ -3403,7 +3026,7 @@ canvas {
 }
 
 /* ========================================
-   21. MEDIA: SMALL MOBILE (max-width: 400px)
+   20. MEDIA: SMALL MOBILE (max-width: 400px)
    ======================================== */
 
 @media (max-width: 400px) {
@@ -3473,7 +3096,7 @@ canvas {
 }
 
 /* ========================================
-   22. MEDIA: LANDSCAPE
+   21. MEDIA: LANDSCAPE
    ======================================== */
 
 @media (max-height: 600px) and (orientation: landscape) {
@@ -3513,7 +3136,7 @@ canvas {
 }
 
 /* ========================================
-   23. MEDIA: TOUCH DEVICES
+   22. MEDIA: TOUCH DEVICES
    ======================================== */
 
 @media (hover: none) and (pointer: coarse) {
@@ -3522,11 +3145,6 @@ canvas {
   .play-button {
     min-height: 44px;
     padding: 12px 24px;
-  }
-  
-  .nav-link {
-    padding: 8px 0;
-    min-height: 36px;
   }
   
   /* Prevent text selection on double-tap */

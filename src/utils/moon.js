@@ -1,15 +1,16 @@
 import * as THREE from 'three'
 import { ICE_COVER } from './ice.js'
 
-// The moon in the opening flights: where it really is, with the mountains and seas it really has
-// (NASA's maps, see scripts/build-moon.py), lit by the real sun, so its phase and the shadows in its
-// craters come out by themselves. It is drawn five times larger than life, or it would be a dot.
-// Near the edge of the globe it is seen through the air, which turns it orange and flattens it a little.
+// The moon of the flights: where it really is, with its real phase, drawn as simply as the globe. Two
+// greys for its seas and land (from NASA's map, see scripts/build-moon.py), a soft dusk and a dark side
+// that can be seen. It is five times larger than life, or it would be a dot.
+// Beside the plane, near the edge of the globe, it is seen through the air, which turns it orange and
+// flattens it a little. Everywhere else it is a true circle.
 // Its light is a reflection on the sea, here, and shows on the slopes of mountains, in relief.js. It
 // doesn't change the colours of the night.
 
 const SIZE = 1.3 * Math.PI / 180        // half its width in the sky; the real one is 0.26°
-const HALO = 4                          // how far the glow around it goes, in the same measure
+const ROOM = 1.3                        // half the square it is drawn in, in the same measure
 
 // ---------- where it is ----------
 
@@ -42,17 +43,23 @@ export function moonAt(ms, direction, north) {
 
 const DISC_VERTEX = `
   uniform vec3 uMoon; uniform vec3 uNorth;
-  varying vec3 vRay; varying vec3 vUp; varying vec3 vRight;
+  varying vec3 vRay; varying vec3 vUp; varying vec3 vRight; varying vec2 vAt;
   void main() {
     vUp = normalize(uNorth - uMoon * dot(uNorth, uMoon));
     vRight = cross(uMoon, vUp);
-    vRay = uMoon + (vRight * position.x + vUp * position.y) * ${(SIZE * HALO).toFixed(5)};
-    gl_Position = projectionMatrix * viewMatrix * vec4(cameraPosition + vRay * 100.0, 1.0);
+    vAt = position.xy * ${ROOM.toFixed(1)};
+    // A circle on the screen, not in the sky: a wide lens would stretch it near the edges of the picture
+    mat3 turn = mat3(viewMatrix);
+    vec3 moon = turn * uMoon, up = turn * vUp;
+    vec2 upwards = normalize(up.xy * moon.z - moon.xy * up.z) * -1.0;
+    vec3 ray = vec3(moon.xy / -moon.z + mat2(upwards.y, -upwards.x, upwards) * vAt * ${SIZE.toFixed(5)}, -1.0);
+    vRay = ray * turn;
+    gl_Position = moon.z < -0.05 ? projectionMatrix * vec4(ray * 100.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
   }
 `
 const DISC_FRAGMENT = `
-  uniform vec3 uMoon; uniform vec3 uSun; uniform float uShown; uniform float uFullness; uniform float uPaper; uniform sampler2D uFace;
-  varying vec3 vRay; varying vec3 vUp; varying vec3 vRight;
+  uniform vec3 uMoon; uniform vec3 uSun; uniform float uShown; uniform float uPaper; uniform float uAir; uniform sampler2D uFace;
+  varying vec3 vRay; varying vec3 vUp; varying vec3 vRight; varying vec2 vAt;
   void main() {
     // How high above the ground the line of sight passes
     vec3 o = cameraPosition, d = normalize(vRay);
@@ -60,43 +67,29 @@ const DISC_FRAGMENT = `
     vec3 closest = o - d * min(along, 0.0);
     float height = length(closest) - 2.0, edge = max(fwidth(height), 0.00005);
     float clear = smoothstep(-0.5 * edge, 0.5 * edge, height) * uShown;
-    if (clear <= 0.0) discard;
 
     // The air bends the light more the lower it passes: what is seen there is really further down
-    float air = exp(-max(height, 0.0) / 0.018) * (1.0 - uPaper);
-    vec3 seen = normalize(d - normalize(closest) * air * ${(SIZE * 0.2).toFixed(5)});
-    vec2 at = vec2(dot(seen, vRight), dot(seen, vUp)) / ${SIZE.toFixed(5)};
+    float air = exp(-max(height, 0.0) / 0.018) * uAir;
+    vec3 down = normalize(closest) * air * 0.2;
+    vec2 at = vAt - vec2(dot(down, vRight), dot(down, vUp));
     float r = length(at), soft = max(fwidth(r), 0.001);
+    float disc = (1.0 - smoothstep(1.0 - soft, 1.0 + 0.5 * soft, r)) * clear;
+    if (disc <= 0.0) discard;
 
-    float disc = 1.0 - smoothstep(1.0 - soft, 1.0 + 0.5 * soft, r);
     vec2 on = at / max(1.0, r * 1.002);
-    float front = sqrt(max(0.0, 1.0 - dot(on, on)));
-    vec3 face = texture2D(uFace, on * 0.498 + 0.5).rgb;
-    vec2 leans = face.gb * 2.0 - 1.0;
-    vec3 normal = vRight * leans.x + vUp * leans.y - uMoon * sqrt(max(0.0, 1.0 - dot(leans, leans)));
-    float sun = dot(vRight * on.x + vUp * on.y - uMoon * front, uSun), bumped = max(0.0, dot(normal, uSun));
-    // Dust shines back evenly: a full moon is nearly as bright at its edge as in the middle
-    float lit = mix(1.67 * bumped / (bumped + 0.55 * front + 0.12), 1.15 * bumped, 0.35) * smoothstep(-0.03, 0.07, sun);
-    vec3 ground = mix(vec3(0.405, 0.410, 0.425), vec3(0.675, 0.680, 0.690), clamp((face.r - 0.48) / 0.46, 0.0, 1.0));      // the greys of the globe by day
-
-    vec3 through = exp(-air * vec3(0.35, 1.15, 2.7));      // what the air lets pass: low down, only orange
-    vec3 colour = ground * lit;
-    // The dark side is the colour of the sky. Near new moon the light of the earth just shows it
-    vec3 earthshine = vec3(0.55, 0.66, 0.85) * ground * 0.06 * pow(1.0 - uFullness, 2.0) * (0.5 + 0.5 * front);
-    float opaque = disc * clear * smoothstep(0.0, 0.35, lit);
-
-    // Hardly any glow in air this clear: a little around the lit part, more when it is seen through the air
-    vec2 brightSide = vec2(dot(uSun, vRight), dot(uSun, vUp)) * (1.0 - uFullness);
-    float g = max(0.0, length(at - brightSide * 0.6) - 1.0 + 0.45 * (1.0 - uFullness));
-    float glow = (0.055 + 0.10 * air) * exp(-g * 1.7) * pow(max(0.0, 1.0 - r / ${HALO.toFixed(1)}), 2.0) * uFullness * uFullness * (1.0 - opaque);
-    float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
-
+    float sun = dot(vRight * on.x + vUp * on.y - uMoon * sqrt(max(0.0, 1.0 - dot(on, on))), uSun);
     if (uPaper > 0.5) {      // drawn in ink: the lit part white, the rest black
       float white = smoothstep(-0.5 * soft, 0.5 * soft, sun);
-      gl_FragColor = vec4(vec3(mix(0.1, 1.0, white * (1.0 - smoothstep(0.93 - soft, 0.93, r)))), 1.0) * disc * clear;
+      gl_FragColor = vec4(vec3(mix(0.1, 1.0, white * (1.0 - smoothstep(0.93 - soft, 0.93, r)))), 1.0) * disc;
       return;
     }
-    gl_FragColor = vec4(((colour + earthshine) * disc + vec3(0.86, 0.90, 1.0) * glow) * through * clear + grain * clear, opaque);
+
+    // The seas and the land, with the small shapes left out: the map is read blurred, then cut in two
+    float land = smoothstep(0.62, 0.72, texture2DLodEXT(uFace, on * 0.498 + 0.5, max(2.4, log2(soft * 128.0))).r);
+    vec3 day = mix(vec3(0.590, 0.595, 0.610), vec3(0.850, 0.855, 0.870), land);
+    vec3 night = mix(vec3(0.085, 0.088, 0.094), vec3(0.108, 0.111, 0.118), land);
+    vec3 through = exp(-air * vec3(0.35, 1.15, 2.7));      // what the air lets pass: low down, only orange
+    gl_FragColor = vec4(mix(night, day, smoothstep(-0.10, 0.36, sun)) * through, 1.0) * disc;
   }
 `
 
@@ -151,13 +144,13 @@ const SEA_FRAGMENT = `${ICE_COVER}
  */
 export function createMoon(oceanMask, loadTexture, iceUniforms) {
   const direction = new THREE.Vector3(1, 0, 0), north = new THREE.Vector3(0, 1, 0), sun = new THREE.Vector3(-1, 0, 0)
-  const face = new THREE.TextureLoader().load('/moon.webp', loadTexture)      // brightness in red, how the ground leans in green and blue
+  const face = new THREE.TextureLoader().load('/moon.webp', loadTexture)      // only the brightness, in red, is used
   face.anisotropy = 4
   const group = new THREE.Group()
   group.name = 'moon'
 
   const disc = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { uMoon: { value: direction }, uNorth: { value: north }, uSun: { value: sun }, uShown: { value: 0 }, uFullness: { value: 1 }, uPaper: { value: 0 }, uFace: { value: face } },
+    uniforms: { uMoon: { value: direction }, uNorth: { value: north }, uSun: { value: sun }, uShown: { value: 0 }, uPaper: { value: 0 }, uAir: { value: 1 }, uFace: { value: face } },
     vertexShader: DISC_VERTEX, fragmentShader: DISC_FRAGMENT,
     transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -184,7 +177,7 @@ export function createMoon(oceanMask, loadTexture, iceUniforms) {
      * @param {number} ms - the moment
      * @param {THREE.Vector3} sunDirection
      * @param {number} shown - 0 to 1
-     * @param {number} closeness - 0 when the whole globe is seen: less light then, to tell day from night at a glance
+     * @param {number} closeness - 0 when the whole globe is seen: less light then, to tell day from night at a glance, and no air in front of the moon
      * @param {boolean} isPaper - drawn in ink, and no light
      * @param {number} moves - ms since the last update for the water to move, 0 while the picture stands still
      */
@@ -197,8 +190,8 @@ export function createMoon(oceanMask, loadTexture, iceUniforms) {
       const fullness = (1 - direction.dot(sun)) / 2
       this.light = isPaper ? 0 : shown * fullness ** 0.8 * (0.35 + 0.65 * closeness)
       disc.material.uniforms.uShown.value = shown
-      disc.material.uniforms.uFullness.value = fullness
       disc.material.uniforms.uPaper.value = isPaper ? 1 : 0
+      disc.material.uniforms.uAir.value = isPaper ? 0 : closeness
       sea.material.uniforms.uLight.value = this.light
       sea.material.uniforms.uTime.value = (sea.material.uniforms.uTime.value + moves / 1000) % 1000
       sea.visible = this.light > 0

@@ -14,7 +14,7 @@ const LABELS = {
 export const typicalAurora = (ms) => ({
   kind: 'typical',
   series: null,
-  label: `Aurora: typical ${new Date(ms).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })} night, not a forecast`,
+  label: `typical ${new Date(ms).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' })} night, not a forecast`,
 })
 
 let tables = null
@@ -53,7 +53,7 @@ export async function loadAuroraActivity(startMs, endMs) {
   const kind = ['forecast', 'estimated'].find(k => during.some(row => row.kind === k)) ?? 'measured'
   const levels = during.map(row => Math.round(row.kp)), low = Math.min(...levels), high = Math.max(...levels)
   const { source } = during.find(row => row.kind === kind)
-  return { kind, series, label: `Aurora: ${LABELS[kind]}, Kp ${low === high ? low : `${low}–${high}`} (${source})` }
+  return { kind, series, label: `${LABELS[kind]}, Kp ${low === high ? low : `${low}–${high}`} (${source})` }
 }
 
 /** Kp at one moment, moving gradually from the middle of each three hours to the middle of the next. */

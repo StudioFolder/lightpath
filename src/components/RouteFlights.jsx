@@ -2,7 +2,7 @@ import { DateTime } from 'luxon'
 import './RouteFlights.css'
 
 const MESSAGES = {
-  none: 'No direct flights found in the last 14 days. You can still follow the estimated route.',
+  none: 'No direct flights found. You can still follow the estimated route.',
   error: 'Real flights aren’t available right now. You can still follow the estimated route.',
 }
 
@@ -34,17 +34,14 @@ export default function RouteFlights({ estimatedMinutes, status, flights, picked
   return (
     <div className="route-flights">
       <button type="button" className="route-option" aria-pressed={!picked} onClick={(e) => pick(e, null)}>
-        <span className="route-option-name">
-          Estimated route
-          <small>The shortest line</small>
-        </span>
-        <span className="route-option-figure">about {formatMinutes(estimatedMinutes)}</span>
+        <span className="route-option-name">Estimated route</span>
+        <span className="route-option-figure">{formatMinutes(estimatedMinutes)}</span>
       </button>
 
       {status === 'found' && (
         <>
           <div className="route-flights-heading">
-            <span>Flown in the last 14 days</span>
+            <span>Recent flights</span>
             <span>Take-off</span>
             <span>In the air</span>
           </div>
@@ -67,7 +64,7 @@ export default function RouteFlights({ estimatedMinutes, status, flights, picked
 
       {(status === 'idle' || status === 'loading') && (
         <button type="button" className={`route-flights-show ${status === 'loading' ? 'loading' : ''}`} disabled={status === 'loading'} onClick={onShow}>
-          {status === 'loading' ? 'Looking for flights' : 'Show real flights'}
+          {status === 'loading' ? 'Looking for flights' : 'Search direct flights'}
         </button>
       )}
     </div>
