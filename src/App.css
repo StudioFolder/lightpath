@@ -64,17 +64,19 @@ body:has(.bw-mode) {
   --path-twilight-cool: rgb(120, 120, 120);
   --path-night-color: rgb(0, 0, 0);
   
-  /* BW mode color palette */
-  --bw-text-primary: rgba(40, 40, 40, 0.9);
-  --bw-text-secondary: rgba(40, 40, 40, 0.7);
-  --bw-text-tertiary: rgba(40, 40, 40, 0.4);
-  --bw-text-dark: rgb(20, 20, 20);
-  --bw-bg-panel: rgba(245, 245, 245, 0.95);
+  /* Ink on paper: black on white, no transparency, blur or shadow. What has to be quiet is dotted or
+     smaller, not pale. Contrast on white: ink 19.8, second lines 12.6, what can't be used yet 5.7 */
+  --bw-text-primary: #0a0a0a;
+  --bw-text-secondary: #0a0a0a;
+  --bw-text-tertiary: #333;
+  --bw-text-off: #666;
+  --bw-text-dark: #0a0a0a;
+  --bw-bg-panel: #fff;
+  --bw-bg-hover: #ececec;
   --bw-bg-button: rgba(40, 40, 40, 0.8);
   --bw-bg-button-hover: rgba(40, 40, 40, 0.9);
   --bw-bg-input: rgba(255, 255, 255, 0.3);
-  --bw-border: rgba(50, 50, 50, 0.4);
-  --bw-border-light: rgba(40, 40, 40, 0.3);
+  --bw-border: #0a0a0a;
 }
 
 /* Text colors */
@@ -104,47 +106,44 @@ body:has(.bw-mode) {
 /* Hover states */
 
 .bw-mode .flight-input .collapse-button {
-  color: rgba(40, 40, 40, 0.6) !important;
-}
-
-.bw-mode .flight-input .collapse-button:hover {
   color: var(--bw-text-primary) !important;
 }
 
 /* Panels */
 .bw-mode .flight-input,
-.bw-mode .animation-controls {
+.bw-mode .animation-controls,
+.bw-mode .datetime-pill,
+.bw-mode .calculate-pill,
+.bw-mode .autocomplete-dropdown,
+.bw-mode .opening-note,
+.bw-mode .globe-tooltip {
+  border: 1px solid var(--bw-border);
   background: var(--bw-bg-panel);
-  border-color: var(--bw-border);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
-/* BW mode — flight input panel header */
+/* BW mode — flight input panel header. The chosen search is black */
 .bw-mode .panel-header {
-  background: rgb(255, 255, 255, 1);
-}
-
-.bw-mode .flight-input.collapsed .panel-header {
   background: transparent;
 }
 
 .bw-mode .mode-toggle {
-  border-color: rgba(0, 0, 0, 0.15);
+  border-color: var(--bw-border);
 }
 
 .bw-mode .mode-toggle-indicator {
-  border-color: rgba(0, 0, 0, 0.2);
+  border-color: var(--bw-border);
+  background: var(--bw-border);
 }
 
 .bw-mode .mode-toggle-btn {
-  color: rgba(0, 0, 0, 0.3);
-}
-
-.bw-mode .mode-toggle-btn:hover {
-  color: rgba(0, 0, 0, 0.5);
+  color: var(--bw-text-primary);
 }
 
 .bw-mode .mode-toggle-btn.active {
-  color: rgba(0, 0, 0, 0.75);
+  color: var(--bw-bg-panel);
 }
 
 /* BW mode — column labels */
@@ -162,10 +161,6 @@ body:has(.bw-mode) {
 }
 
 /* BW mode — datetime pill */
-.bw-mode .datetime-pill {
-  background: var(--bw-bg-panel);
-}
-
 .bw-mode .datetime-value {
   color: var(--bw-text-primary);
 }
@@ -175,24 +170,29 @@ body:has(.bw-mode) {
   color-scheme: light;
 }
 
-.bw-mode .datetime-icon {
-  opacity: 0.5;
+.bw-mode .datetime-icon,
+.bw-mode .slider-icon,
+.bw-mode .route-plane-icon,
+.bw-mode .panel-header-search-icon {
+  opacity: 1;
 }
 
 /* BW mode — calculate pill */
 .bw-mode .calculate-pill {
-  background: var(--bw-bg-panel);
   color: var(--bw-text-primary);
-  border-color: var(--bw-border-light);
 }
 
 .bw-mode .calculate-pill:hover {
   border-color: var(--bw-border);
 }
 
+.bw-mode .calculate-pill:not(:disabled):hover {
+  background: var(--bw-bg-hover);
+}
+
 .bw-mode .calculate-pill:disabled {
-  color: var(--bw-text-tertiary);
-  border-color: rgba(40, 40, 40, 0.15);
+  color: var(--bw-text-off);
+  border-style: dotted;
 }
 
 /* Buttons */
@@ -204,11 +204,11 @@ body:has(.bw-mode) {
 
 .bw-mode .flight-input button:hover {
   background: transparent;
-  border-color: rgba(40, 40, 40, 0.3);
+  border-color: var(--bw-border);
 }
 
 .bw-mode .flight-input button:disabled {
-  color: var(--bw-text-tertiary);
+  color: var(--bw-text-off);
   border-color: transparent;
 }
 
@@ -220,7 +220,7 @@ body:has(.bw-mode) {
 
 .bw-mode .play-button:hover {
   background: transparent;
-  border-color: rgba(40, 40, 40, 0.3);
+  border-color: var(--bw-border);
 }
 
 /* Inputs */
@@ -234,72 +234,45 @@ body:has(.bw-mode) {
   border: none;
 }
 
-.bw-mode .swap-airports-btn {
-  background: rgba(0, 0, 0, 0.06);
-  border-color: rgba(0, 0, 0, 0.15);
-  color: rgba(40, 40, 40, 0.5);
+.bw-mode .swap-airports-column .swap-airports-btn {
+  opacity: 0.95;      /* as on hover, so that it never flickers */
 }
-.bw-mode .swap-airports-btn:hover {
-  background: rgba(0, 0, 0, 0.1);
-  border-color: rgba(0, 0, 0, 0.25);
-  color: rgba(40, 40, 40, 0.85);
+
+.bw-mode .footer-info .github-icon,
+.bw-mode .mobile-menu-footer .github-icon {
+  opacity: 1;
 }
 
 .bw-mode .footer-info,
-.bw-mode .footer-info a {
-  color: rgba(40, 40, 40, 0.3);
+.bw-mode .footer-info a,
+.bw-mode .mobile-menu-footer,
+.bw-mode .mobile-menu-footer a {
+  color: var(--bw-text-primary);
 }
 
-.bw-mode .footer-info a:hover {
-  color: rgba(40, 40, 40, 0.5);
+.bw-mode .footer-info a:hover,
+.bw-mode .mobile-menu-footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.bw-mode .flight-stat-label {
-  color: rgba(0, 0, 0, 0.4);
-}
-
+.bw-mode .flight-stat-label,
 .bw-mode .flight-stat-value {
-  color: rgba(0, 0, 0, 0.6);
+  color: var(--bw-text-primary);
 }
 
 .bw-mode .flight-stats {
-  border-bottom-color: rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .flight-input {
-  border: 1px solid var(--bw-border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .datetime-pill {
-  border: 1px solid var(--bw-border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .calculate-pill {
-  border: 1px solid var(--bw-border-light);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  border-bottom: 1px dotted var(--bw-border);
 }
 
 .bw-mode .autocomplete-dropdown {
-  --hi: rgba(20, 20, 20, 0.94);
-  --mid: rgba(40, 40, 40, 0.68);
-  --hover: rgba(0, 0, 0, 0.07);
-  background: rgba(250, 250, 250, 0.97);
-  border: 1px solid var(--bw-border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .animation-controls {
-  border: 1px solid var(--bw-border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  --hi: var(--bw-text-primary);
+  --mid: var(--bw-text-tertiary);
+  --hover: var(--bw-bg-hover);
 }
 
 .bw-mode .input-clear-btn {
-  color: rgba(40, 40, 40, 0.35);
-}
-.bw-mode .input-clear-btn:hover {
-  color: rgba(40, 40, 40, 0.8);
+  color: var(--bw-text-primary);
 }
 
 /* ========================================
@@ -465,10 +438,6 @@ canvas {
 }
 
 .bw-mode .info-overlay .logo {
-  opacity: 0.8;
-}
-
-.bw-mode .info-overlay .logo:hover {
   opacity: 1;
 }
 
@@ -553,7 +522,7 @@ canvas {
 }
 
 .bw-mode .input-group input::placeholder {
-  color: rgba(40, 40, 40, 0.3);
+  color: var(--bw-text-off);
 }
 
 .flight-input button:not(.swap-airports-btn) {
@@ -642,11 +611,7 @@ canvas {
 }
 
 .bw-mode .callsign-enter-btn {
-  opacity: 0.4;
-}
-
-.bw-mode .callsign-enter-btn:hover {
-  opacity: 0.8;
+  opacity: 1;
 }
 
 .collapse-lens {
@@ -840,7 +805,7 @@ canvas {
 }
 
 .bw-mode .stats-hint-line {
-  background: rgba(40, 40, 40, 0.35);
+  background: var(--bw-border);
 }
 
 .animation-header {
@@ -1262,7 +1227,7 @@ canvas {
 }
 
 .bw-mode .panel-subtitle {
-  color: var(--bw-text-tertiary);
+  color: var(--bw-text-primary);
 }
 
 .flight-input.collapsed .panel-subtitle {
@@ -1446,7 +1411,7 @@ canvas {
 }
 
 .bw-mode .input-search-icon {
-  color: rgba(40, 40, 40, 0.3);
+  color: var(--bw-text-off);
 }
 
 .airport-columns.route-mode .input-search-icon {
@@ -1499,7 +1464,7 @@ canvas {
 }
 
 .bw-mode .carousel-word {
-  color: rgba(40, 40, 40, 0.3);
+  color: var(--bw-text-off);
 }
 
 .callsign-input-column .carousel-words {
@@ -1655,12 +1620,13 @@ canvas {
 }
 
 .bw-mode .callsign-result-clear {
-  background: rgba(40, 40, 40, 0.2) !important;
-  color: rgba(40, 40, 40, 0.85) !important;
+  background: var(--bw-bg-hover) !important;
+  color: var(--bw-text-primary) !important;
 }
 
 .bw-mode .callsign-result-clear:hover {
-  background: rgba(40, 40, 40, 0.4) !important;
+  background: var(--bw-border) !important;
+  color: var(--bw-bg-panel) !important;
 }
 
 .bw-mode .callsign-result-label {
@@ -1947,11 +1913,13 @@ canvas {
 .share-link.copied .share-link-label { opacity: 0; }
 .share-link.copied .share-link-answer { opacity: 1; }
 
-.bw-mode .share-link { color: rgba(40, 40, 40, 0.3); }
+.bw-mode .share-link,
 .bw-mode .side-menu.open ~ .footer-share .share-link,
-.bw-mode .share-link.landed,
-.bw-mode .share-link:hover { color: rgba(40, 40, 40, 0.5); }
-.bw-mode .share-link-answer { color: rgba(20, 20, 20, 0.92); }
+.bw-mode .share-link-answer { color: var(--bw-text-primary); }
+.bw-mode .share-link:hover .share-link-label {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 .footer-info .github-icon {
   width: 12px;
@@ -1984,8 +1952,6 @@ canvas {
 }
 
 .bw-mode .globe-tooltip {
-  background: var(--bw-bg-panel);
-  box-shadow: 0 3px 16px rgba(0, 0, 0, 0.08);
   color: var(--bw-text-dark);
 }
 
@@ -2039,9 +2005,6 @@ canvas {
 }
 
 .bw-mode .opening-note {
-  border: 1px solid var(--bw-border);
-  background: var(--bw-bg-panel);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
   color: var(--bw-text-primary);
 }
 
@@ -2090,25 +2053,12 @@ canvas {
 }
 
 /* BW mode torch colors */
-.bw-mode .tagline-daylight {
-  background: radial-gradient(circle 80px at var(--torch-x) var(--torch-y), var(--path-day-color) 0%, var(--bw-text-secondary) 60%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.bw-mode .tagline-twilight {
-  background: radial-gradient(circle 80px at var(--torch-x) var(--torch-y), var(--path-twilight-warm) 0%, var(--bw-text-secondary) 60%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
+/* No light in paper mode: it would be white on white */
+.bw-mode .tagline-daylight,
+.bw-mode .tagline-twilight,
 .bw-mode .tagline-darkness {
-  background: radial-gradient(circle 80px at var(--torch-x) var(--torch-y), var(--path-night-color) 0%, var(--bw-text-secondary) 60%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  background: none;
+  -webkit-text-fill-color: currentColor;
   filter: none;
 }
 
@@ -2147,11 +2097,7 @@ canvas {
 }
 
 .bw-mode .hamburger-button {
-  color: rgba(40, 40, 40, 0.9);
-}
-
-.bw-mode .hamburger-button:hover {
-  color: rgba(40, 40, 40, 1);
+  color: var(--bw-text-primary);
 }
 
 /* Mobile menu overlay */
@@ -2307,11 +2253,6 @@ canvas {
   transition: opacity 0.3s ease;
 }
 
-.bw-mode .mobile-menu-footer {
-  color: rgba(40, 40, 40, 0.5);
-  border-top-color: rgba(40, 40, 40, 0.2);
-}
-
 .mobile-menu-footer .github-icon {
   width: 12px;
   height: 12px;
@@ -2325,16 +2266,8 @@ canvas {
   transition: color 0.2s;
 }
 
-.bw-mode .mobile-menu-footer a {
-  color: rgba(40, 40, 40, 0.3);
-}
-
 .mobile-menu-footer a:hover {
   color: rgba(255, 255, 255, 0.5);
-}
-
-.bw-mode .mobile-menu-footer a:hover {
-  color: rgba(40, 40, 40, 0.5);
 }
 
 .mobile-menu-footer .separator {
@@ -2758,14 +2691,12 @@ canvas {
     }
   }
 
-  .bw-mode .subtitle-daylight {
-    background-image: linear-gradient(90deg, var(--bw-text-secondary) 0%, var(--bw-text-secondary) 40%, var(--path-day-color) 50%, rgb(220, 220, 220) 55%, var(--bw-text-secondary) 65%, var(--bw-text-secondary) 100%);
-    filter: brightness(0.9);
-  }
-
+  .bw-mode .subtitle-daylight,
+  .bw-mode .subtitle-twilight,
   .bw-mode .subtitle-darkness {
-    background-image: linear-gradient(90deg, var(--bw-text-secondary) 0%, var(--bw-text-secondary) 40%, rgb(80, 80, 80) 48%, var(--path-night-color) 55%, var(--bw-text-secondary) 65%, var(--bw-text-secondary) 100%);
-    filter: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
   }
 
   /* Header elements - visually centered */  
@@ -2945,7 +2876,7 @@ canvas {
   }
 
   .bw-mode .mobile-menu-offcanvas {
-    color: rgba(40, 40, 40, 0.9);
+    color: var(--bw-text-primary);
   }
 
   .mobile-menu-content-wrap {

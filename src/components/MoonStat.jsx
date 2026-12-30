@@ -35,9 +35,10 @@ export default function MoonStat({ data, isBWMode }) {
        A ${terminatorSemiAxis},${radius} 0 0 ${isWaxing ? 1 : 0} ${centerX},${centerY - radius}
        Z`
 
-  // Colours
+  // Colours. In paper mode a black disc, white where it is lit
   const litFill = isBWMode ? '#ffffff' : '#d9dde4'
-  const unlitStroke = isBWMode ? '#ffffff' : 'silver'
+  const unlitFill = isBWMode ? '#0a0a0a' : 'transparent'
+  const outline = isBWMode ? '#0a0a0a' : 'silver'
 
   return (
     <div className="flight-stat moon-stat-column">
@@ -48,9 +49,9 @@ export default function MoonStat({ data, isBWMode }) {
           cx={centerX}
           cy={centerY}
           r={radius}
-          fill="transparent"
-          stroke={unlitStroke}
-          strokeWidth="0.5"
+          fill={unlitFill}
+          stroke={outline}
+          strokeWidth={isBWMode ? 1 : 0.5}
         />
         {/* Lit portion */}
         <path

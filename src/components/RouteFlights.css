@@ -26,14 +26,20 @@
 .bw-mode .flight-input-wrapper .route-flights {
   --name: var(--bw-text-primary);
   --figure: var(--bw-text-secondary);
-  --quiet: rgba(40, 40, 40, 0.55);
-  --picked: rgba(0, 0, 0, 0.08);
-  --hover: rgba(0, 0, 0, 0.04);
-  --bright: #000;
-  --outline: rgba(0, 0, 0, 0.5);
+  --quiet: var(--bw-text-tertiary);
+  --picked: transparent;
+  --hover: var(--bw-bg-hover);
+  --bright: var(--bw-text-primary);
+  --outline: var(--bw-border);
   border: 1px solid var(--bw-border);
   background: var(--bw-bg-panel);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.bw-mode .flight-input-wrapper .route-flights .route-option[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--bw-border);
 }
 
 .flight-input-wrapper .route-flights .route-option {

@@ -19,15 +19,22 @@
 }
 
 .bw-mode .side-menu {
-  --hi: rgba(20, 20, 20, 0.94);
-  --mid: rgba(40, 40, 40, 0.74);
-  --low: rgba(40, 40, 40, 0.6);
-  --off: rgba(40, 40, 40, 0.24);
-  --knob: #fff;
-  --line: rgba(0, 0, 0, 0.1);
-  --side: rgba(252, 252, 252, 0.96);
-  --glass: rgba(245, 245, 245, 0.95);
+  --hi: var(--bw-text-primary);
+  --mid: var(--bw-text-tertiary);
+  --low: var(--bw-text-tertiary);
+  --off: var(--bw-bg-panel);
+  --knob: var(--bw-bg-panel);
+  --line: var(--bw-border);
+  --side: var(--bw-bg-panel);
+  --glass: var(--bw-bg-panel);
   --edge: var(--bw-border);
+}
+
+.bw-mode .side-panel,
+.bw-mode .layers-glass .side-page {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
 /* The words stay where they are when the slider moves in behind them, and so does Share (.footer-share) */
@@ -77,6 +84,14 @@
 .side-menu.open .side-word,
 .bw-mode .side-word {
   text-shadow: none;
+}
+
+.bw-mode .side-word {
+  opacity: 1;
+}
+
+.bw-mode .side-menu.open .side-word[aria-expanded='false']:not(:hover) {
+  opacity: 0.6;
 }
 
 .side-menu button:focus-visible,
@@ -216,6 +231,10 @@
   color: var(--hi);
 }
 
+.bw-mode .side-page a {
+  text-decoration-color: currentColor;
+}
+
 .side-data ul {
   margin: 0;
   padding: 0;
@@ -321,6 +340,20 @@
 [aria-checked='true'] > .layer-switch::after {
   background: var(--knob);
   transform: translateX(calc(var(--size) - 4px));
+}
+
+/* In paper mode a switch is an outline when off, black when on */
+.bw-mode .layer-letter {
+  opacity: 1;
+}
+
+.bw-mode .layer-switch {
+  box-shadow: inset 0 0 0 1px var(--hi);
+}
+
+.bw-mode .layer-row[aria-checked='false'] > .layer-switch::after {
+  background: var(--hi);
+  transform: scale(0.67);
 }
 
 @media (hover: none) and (pointer: coarse) {
