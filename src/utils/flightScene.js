@@ -221,20 +221,34 @@ const LINE_FRAGMENT = `
     vec3 core = mix(light, mix(hue, vec3(1.0), 0.25), 0.7 * behind * (1.0 - uPaper));      // the night is dark blue: lighter near the plane, to be seen
     float a = max(thin, thick);
     vec3 colour = thinColour * thin * (1.0 - thick) + core * thick + glow * (1.0 - thick);
+    // A grain finer than the screen's steps of colour, so that the long way from violet to the dark of the night has no bands
+    colour += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * min(1.0, 8.0 * (thick + fall * fall * fall)) * (1.0 - uPaper);
     gl_FragColor = vec4(colour, a) * uShown * vSeen;
   }
 `
 
-function createLine({ pointAt, headingAt, sunAngleAt, script }) {
+function createLine({ pointAt, headingAt, sunAngleAt, shareAt, lasts, script }) {
   const count = 700
   const position = [], heading = [], side = [], along = [], light = [], paper = [], index = []
   const p = new THREE.Vector3(), h = new THREE.Vector3()
+  const angles = Array.from({ length: count + 1 }, (_, i) => sunAngleAt(i / count))
+
+  // Evening or morning: how fast the sun goes down, in degrees an hour, over a stretch long enough
+  // to even out the turns of a path that was flown. Where it hardly moves the colours are between
+  // those of the two, so the path has no jump from one to the other
+  const STRETCH = 10
+  const eveningAt = (i) => {
+    const from = Math.max(0, i - STRETCH), to = Math.min(count, i + STRETCH)
+    const hours = (shareAt(to / count) - shareAt(from / count)) * lasts / 3_600_000
+    return ease(0.5 + 0.5 * (angles[to] - angles[from]) / Math.max(hours, 1e-6))
+  }
+
   for (let i = 0; i <= count; i++) {
     const u = i / count
     pointAt(u, p).multiplyScalar(RADIUS)
     headingAt(u, h)
-    const angle = sunAngleAt(u), isSunset = sunAngleAt(Math.min(1, u + 0.002)) > angle
-    const c = lightColour(angle, isSunset), bw = paperColour(angle)
+    const angle = angles[i]
+    const c = lightColour(angle, eveningAt(i)), bw = paperColour(angle)
     for (const s of [-1, 1]) {
       position.push(p.x, p.y, p.z); heading.push(h.x, h.y, h.z); side.push(s); along.push(u)
       light.push(c.r, c.g, c.b); paper.push(bw.r, bw.g, bw.b)
