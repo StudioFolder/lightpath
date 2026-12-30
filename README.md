@@ -99,6 +99,7 @@ scripts/
 ├── build-aurora-tables.py # OVATION Prime + Kp record → aurora-tables.json
 ├── build-sea-ice.py     # NOAA/NSIDC satellite record → sea-ice/
 ├── build-land-ice.py    # Outlines of ice sheets, ice shelves and glaciers → land-ice.webp
+├── build-relief.py      # NOAA's ETOPO 2022 → earth-relief.avif and .jpg, in two sizes
 └── build-airlines.js    # iata-utils CSV → airlines.json
 
 api/
@@ -127,7 +128,7 @@ public/
 ├── city-names.json      # Names of cities in other languages
 ├── aurora-tables.json   # Strength of the aurora, by season and activity
 ├── earth-texture.webp   # Custom Earth texture (lossless)
-├── earth-bump.jpg       # Heights, with a smaller one for phones
+├── earth-relief.avif    # Heights, with a smaller one for phones and a JPEG of each for older browsers
 ├── ocean-mask.webp      # Where the sea is (lossless)
 ├── moon.webp            # Near side of the moon: brightness and slopes
 ├── sea-ice/             # Average sea ice, one file every 5 days
@@ -172,7 +173,7 @@ node tests/ice-test.mjs
 Airport data: [OurAirports](https://ourairports.com/data/)
 City names: [GeoNames](https://www.geonames.org/) (CC BY 4.0)
 Astronomical calculations: [solar-calculator](https://www.npmjs.com/package/solar-calculator) (NOAA) and [suncalc](https://github.com/mourner/suncalc) (Jean Meeus)
-Topography: [NASA](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/topography-bathymetry-maps/)
+Topography: [ETOPO 2022](https://doi.org/10.25921/fd45-gt74), NOAA National Centers for Environmental Information
 Moon: [NASA's Scientific Visualization Studio](https://svs.gsfc.nasa.gov/4720), from Lunar Reconnaissance Orbiter data
 Aurora: [OVATION Prime](https://github.com/lkilcommons/OvationPyme), activity from [GFZ Potsdam](https://kp.gfz.de/en/) (CC BY 4.0) and [NOAA](https://www.swpc.noaa.gov/products/planetary-k-index)
 Sea ice: [NOAA/NSIDC](https://nsidc.org/data/g02202), average of 2016–2025

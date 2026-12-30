@@ -19,7 +19,7 @@ import { createSceneWatcher } from './utils/sceneWatcher'
 import { medianKp } from './utils/auroraUtils'
 import { createAuroraOval } from './utils/auroraOval'
 import { createAir } from './utils/air'
-import { addRelief } from './utils/relief'
+import { addRelief, HEIGHT_OF } from './utils/relief'
 import { createMoon } from './utils/moon'
 import { createIce } from './utils/ice'
 import { createOpeningFlight } from './utils/openingFlight'
@@ -617,10 +617,19 @@ function App() {
     }))
     oceanMaskTextureRef.current = oceanMaskTexture      // now: the switch of Paper Mode may need it before it has loaded
 
-    const bumpTexture = asGreyscale(new THREE.TextureLoader().load(isMobile ? '/earth-bump-mobile.jpg' : '/earth-bump.jpg', () => {
+    // The heights (scripts/build-relief.py): an AVIF, which is the cleanest for its weight, or a JPEG where the browser can't read one
+    const reliefFile = isMobile ? '/earth-relief-mobile' : '/earth-relief'
+    const reliefLoaded = () => {
       bumpTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
       renderer.initTexture(bumpTexture)
       loadingRef.current.delete('relief')
+    }
+    const bumpTexture = asGreyscale(new THREE.TextureLoader().load(`${reliefFile}.avif`, reliefLoaded, undefined, () => {
+      new THREE.ImageLoader().load(`${reliefFile}.jpg`, (image) => {
+        bumpTexture.image = image
+        bumpTexture.needsUpdate = true
+        reliefLoaded()
+      }, undefined, (error) => console.error('Error loading relief:', error))
     }))
 
     const ice = createIce({ oceanMask: oceanMaskTexture, anisotropy: renderer.capabilities.getMaxAnisotropy(), pixelRatio: renderer.getPixelRatio() })
@@ -648,11 +657,17 @@ uniform sampler2D elevationMap;
 void main() {`
       )
 
+      // The height map isn't the height itself: three.js reads it through heightOf as well, for the relief seen from afar
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <bumpmap_pars_fragment>',
+        HEIGHT_OF + THREE.ShaderChunk.bumpmap_pars_fragment.replace(/texture2D\( bumpMap, ([^)]+) \)\.x/g, 'heightOf( texture2D( bumpMap, $1 ).x )')
+      )
+
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <map_fragment>',
-        `diffuseColor.rgb *= texture2D(map, vMapUv).rrr;
-float oceanFactor = texture2D(oceanMask, vMapUv).r;
-float elevation = texture2D(elevationMap, vMapUv).r;
+        `float oceanFactor = texture2D(oceanMask, vMapUv).r;
+diffuseColor.rgb *= mix(texture2D(map, vMapUv).r, 1.0, oceanFactor);      // the map has lakes in a grey of their own: they take the colour of the sea
+float elevation = min(1.0, heightOf(texture2D(elevationMap, vMapUv).r));
 
 // Ocean tint
 vec3 tinted = diffuseColor.rgb;
