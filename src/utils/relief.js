@@ -3,15 +3,33 @@
 // Heights are exaggerated, or they would hardly show. At night the moon takes over from the sun. It takes the place of the simpler relief of
 // the globe seen from afar as uRelief goes from 0 to 1.
 
-const EXAGGERATION = 7
-const HIGHEST = 8.85 / 6371 * 2 * EXAGGERATION      // white on the height map, in the units of the scene (the globe's radius is 2)
+// The height map (scripts/build-relief.py) holds the square root of the height, up to TOP metres:
+// low ground has the finest steps there, which is what lets it be drawn steeper than it is. Plains
+// and low hills are LOWLANDS times steeper than the mountains; that fades out with height, and by
+// about three times FADES metres the ground is drawn as before. Mountains keep their slopes; they
+// only stand a little higher over the plains, by their feet.
+const TOP = 8000
+const LOWLANDS = 2.5, FADES = 500
+const WHITE_BEFORE = 6380      // metres: what white stood for on the map before this one. Everything else here is still in that measure
+
+/** For the globe's shader: heightOf(what the map holds) is the height as it is drawn, where 1 is 6,380 m on a mountain. */
+export const HEIGHT_OF = `
+float heightOf(float held) {
+  float metres = held * held * ${TOP}.0;
+  return (metres + ${((LOWLANDS - 1) * FADES).toFixed(1)} * (1.0 - exp(-metres / ${FADES}.0))) / ${WHITE_BEFORE}.0;
+}
+`
+const TALLEST = (TOP + (LOWLANDS - 1) * FADES) / WHITE_BEFORE
+
+const EXAGGERATION = 9.71
+const HIGHEST = WHITE_BEFORE / 1000 / 6371 * 2 * EXAGGERATION      // heightOf() of 1, in the units of the scene (the globe's radius is 2)
 
 const reliefFunctions = (steps) => `
 uniform float uRelief; uniform vec3 uReliefSun; uniform vec3 uReliefMoon; uniform float uMoonlight;
 varying vec3 vPlace;
 float reliefShade = 1.0, moonShade = 1.0;
 
-float heightAt(vec2 uv, float lod) { return textureLod(elevationMap, uv, lod).r * ${HIGHEST.toFixed(5)}; }
+float heightAt(vec2 uv, float lod) { return heightOf(textureLod(elevationMap, uv, lod).r) * ${HIGHEST.toFixed(5)}; }
 
 // The way the ground faces; also works out the two shades, from 0 to 1 in full sun and full moonlight
 vec3 reliefNormal(vec2 uv) {
@@ -32,7 +50,7 @@ vec3 reliefNormal(vec2 uv) {
   float up = dot(n, source), rise = up / max(sqrt(1.0 - up * up), 0.001);
   vec3 along = normalize(source - n * up);
   vec2 towardsSun = vec2(dot(along, east), dot(along, north)) * toUv;
-  float ground = heightAt(uv, lod) + 0.0002, reach = min(${HIGHEST.toFixed(5)} / max(rise, 0.04), 0.12);
+  float ground = heightAt(uv, lod) + 0.0002, reach = min(${(HIGHEST * TALLEST).toFixed(5)} / max(rise, 0.04), 0.12);
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float blocked = 0.0;
   for (int i = 0; i < ${steps}; i++) {
@@ -50,7 +68,7 @@ vec3 reliefNormal(vec2 uv) {
 
 /**
  * Adds the relief to the globe's material. Call it from onBeforeCompile, after the shader has been
- * given its elevationMap.
+ * given its elevationMap and HEIGHT_OF.
  * @param {object} shader
  * @param {{ uRelief: { value: number }, uReliefSun: { value: THREE.Vector3 }, uReliefMoon: { value: THREE.Vector3 }, uMoonlight: { value: number } }} uniforms
  * @param {number} steps - how carefully to look for mountains towards the light

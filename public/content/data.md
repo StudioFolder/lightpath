@@ -10,7 +10,7 @@
 - Graticule: [Natural Earth](https://www.naturalearthdata.com/)
 - Timezones: [tz-lookup](https://github.com/darkskyapp/tz-lookup-oss)
 - Coastline: [GSHHG/NOAA](https://www.ngdc.noaa.gov/mgg/shorelines/shorelines.html)
-- Topography: [NASA](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/topography-bathymetry-maps/)
+- Topography: [ETOPO 2022](https://doi.org/10.25921/fd45-gt74), NOAA National Centers for Environmental Information
 
 ## Flights
 - Past flights: [Flightradar24](https://fr24api.flightradar24.com/)
