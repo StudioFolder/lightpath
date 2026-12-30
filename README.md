@@ -57,7 +57,8 @@ src/
 │   ├── AnimationControls.jsx
 │   ├── LayersPanel.jsx  # Switches for all layers
 │   ├── MoonStat.jsx
-│   └── ShareButton.jsx
+│   ├── ShareLink.jsx    # Share: the link of what is on the globe
+│   └── ShareButton.jsx  # Share card, hidden for now
 ├── services/
 │   ├── fr24.js          # FlightRadar24 API client
 │   ├── aurora.js        # Aurora activity for a flight

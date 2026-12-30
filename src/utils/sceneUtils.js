@@ -76,7 +76,7 @@ const VERTEX = `
     aside = vec2(aside.x + inwards, mix(aside.y, below, clamp(abs(inwards) / 12.0, 0.0, 1.0)));
 
     vAt = position.xy * (uHalf + ${SHADOW}.0);
-    vSeen = max(uAlwaysSeen, smoothstep(0.0, 0.12, dot(normalize(cameraPosition - place), normalize(place))));      // goes with its point behind the globe
+    vSeen = max(uAlwaysSeen, smoothstep(0.0, 0.05, dot(normalize(cameraPosition - place), normalize(place))));      // goes with its point behind the globe
     gl_Position = a.w > 0.0 ? vec4((point + aside + vAt) / screen, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
   }
 `
@@ -179,12 +179,16 @@ async function createLabel({ text, icon, at, away }) {
   label.renderOrder = 100
   label.frustumCulled = false
   label.userData.isLabel = true
-  label.onBeforeRender = (renderer) => {
+  const toEye = new THREE.Vector3(), onScreen = new THREE.Vector3()
+  label.onBeforeRender = (renderer, scene, camera) => {
     renderer.getDrawingBufferSize(uniforms.uScreen.value)
     uniforms.uUnit.value = card ?? renderer.getPixelRatio()
     uniforms.uAlwaysSeen.value = card ? 1 : 0
     uniforms.uOpacity.value = material.opacity
-    lookBehind(renderer, uniforms.uScreen.value)
+    // The copy costs time, so not for a label behind the globe or off the screen
+    const isHidden = toEye.copy(camera.position).sub(label.position).dot(label.position) < 0
+    const { x, y } = onScreen.copy(label.position).project(camera)
+    if (card || !isHidden && Math.abs(x) < 1.5 && Math.abs(y) < 1.5) lookBehind(renderer, uniforms.uScreen.value)
   }
   return label
 }

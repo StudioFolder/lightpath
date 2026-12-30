@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { PACE, TAKE_OFF, DRAW, createFlight, createStage, travelled, secondsAt, closeAt, during, ease, mix } from './flightScene.js'
-import { getFlightScale } from './geoUtils.js'
-import { overviewOf, southOf } from './globeCamera.js'
+import { PACE, createFlight, createStage, travelled, secondsAt, closeAt, during, ease, mix } from './flightScene.js'
+import { getFlightScale, slopeOf } from './geoUtils.js'
+import { USUAL_FOV, viewOfRoute } from './globeCamera.js'
 
 // The flight that was searched. It plays like the opening flights, on the same stage: the camera
 // goes from the whole globe down to the plane, and comes back out when it lands, to show the moon
@@ -11,6 +11,8 @@ import { overviewOf, southOf } from './globeCamera.js'
 
 const MAX_STEP_MS = 100          // after a hiccup, carry on instead of jumping
 const FADE_MS = 450              // from one flight to another
+const DRAW = [0.1, 1.5]          // seconds: a route that wasn't on the globe draws itself
+const TOO_FAR = 100              // degrees: when the departure is farther from what is in view, the globe turns there first
 const REWIND_MS = 1400           // the colours go back before a flight plays again
 const RISE = 0.4, SETTLE = 0.55  // how quickly the camera leaves the plane, and goes back to it: about six times this, in seconds
 
@@ -62,13 +64,12 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
   let progress = 0                 // the share of the time, as last told
   let isUp = false                 // the slider has been used, and the flight hasn't gone on since
   let hasTurnedToPath = false
+  let lastScreen = null
   let closeness = 0, presence = 0, isMoving = false, isRunning = false
   const lastPose = new Float64Array(9)
 
-  const above = { quaternion: camera.quaternion, away: 1, fov: camera.fov }
   const moment = () => seconds + lag.value
   const landing = () => shown.flight.route.script.flying[1]
-  const closest = () => getFlightScale(shown.flight.route.km).cameraRadius
 
   const takeAway = () => {
     if (!shown) return
@@ -80,12 +81,15 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
     shown = null
   }
 
-  const enter = (route, { isRoute, moon, viewportScale }) => {
+  const isFar = (route) => camera.position.angleTo(route.pointAt(0, new THREE.Vector3())) * 180 / Math.PI > TOO_FAR
+
+  const enter = (route, { isRoute, moon, view, viewportScale }) => {
     takeAway()
-    const before = closeness === 0 ? leaving.at(-1) : undefined
+    const before = left ?? leaving.at(-1)
+    const { scaleFactor, cameraRadius } = getFlightScale(route.km)
     const flight = createFlight(route, {
       isPaper, warmUp, moon,
-      scale: getFlightScale(route.km).scaleFactor * viewportScale,
+      scale: scaleFactor * viewportScale * (view.distance - 2) * slopeOf(view.fov) / (cameraRadius - 2) / slopeOf(USUAL_FOV),      // as thick on every screen
       after: before?.flight,
     })
     group.add(flight.group)
@@ -107,14 +111,14 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
   const searched = {
     group,
     pose: stage.pose,
-    strength: 1,
     /** Whether the globe is seen as the visitor turned it. */
     get isOver() { return closeness === 0 },
     get closeness() { return closeness },
     /** 0 to 1: how dark the sky is, while the plane is in the air. */
     get darkness() {
       if (!searched.flight || left) return 0
-      return stage.night * during(moment(), [TAKE_OFF - 1, TAKE_OFF + 2]) * (1 - during(moment(), shown.flight.route.script.pullOut))
+      const { flying: [takeOff], pullOut } = shown.flight.route.script
+      return stage.night * during(moment(), [takeOff - 1, takeOff + 2]) * (1 - during(moment(), pullOut))
     },
     /** 0 to 1: how much there is of what belongs to this flight only, like its moon. */
     get presence() { return presence },
@@ -133,15 +137,20 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
     },
     get timeOf() { return `${shown.flight.route.leaves} ${take}` },
 
-    /** The estimated route, before Start. */
-    look(route, viewportScale) { enter(route, { isRoute: true, viewportScale }) },
+    /** The estimated route, before Start. The options are those of begin(). */
+    look(route, options) { enter(route, { isRoute: true, ...options }) },
 
     /**
      * A flight, from its beginning.
      * @param {object} route - from layOut
-     * @param {{ moon: Array, viewportScale: number }} options - see createFlight
+     * @param {object} options - moon, see createFlight, viewportScale, and:
+     * @param {object} options.view - of the whole route, from viewOfRoute
+     * @param {boolean} options.isFollowing - down to the plane at once, from wherever the globe is seen; otherwise first to that view
      */
-    begin(route, options) { enter(route, { isRoute: false, ...options }) },
+    begin(route, { isFollowing, ...options }) {
+      if (!isFollowing || isFar(route)) globeCamera.goTo(options.view)
+      enter(route, { isRoute: false, ...options })
+    },
 
     clear: takeAway,
 
@@ -154,8 +163,8 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
     leavePlane() {
       if (!searched.flight || left || follow.value === 0 || moment() >= landing()) return false
       if (closeness > 0.9999) {
-        const { route } = shown.flight, place = route.pointAt(route.placeAt(travelled(moment(), route.script.flying)), new THREE.Vector3())
-        globeCamera.goTo(southOf(place, 10).multiplyScalar(closest()), 0)
+        const { route } = shown.flight
+        globeCamera.goTo(viewOfRoute(route, lastScreen, route.placeAt(travelled(moment(), route.script.flying))), 0)
       }
       return true
     },
@@ -175,18 +184,16 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
      * @param {boolean} now.isWaiting - holds the flight, while the rest of the globe loads
      * @param {boolean} now.isFollowing - Follow Plane is on
      * @param {boolean} now.isScrubbing - the slider is being held
-     * @param {{ width: number, height: number, top: number, bottom: number, bottomAtEnd: number }} now.screen - in pixels; top and bottom
-     *   are where the panels leave room, during the flight and once it has landed
+     * @param {{ width: number, height: number, top: number, bottom: number }} now.screen - in pixels; top and bottom are where the
+     *   panels leave room
      * @param {{ moon: number, aurora: number, plane: number }} now.layers - 0 when switched off, 1 when on
      * @returns {number} the share of the flight's time that has gone
      */
     update(ms, { progress: wanted, isPlaying, isWaiting, isFollowing, isScrubbing, screen, layers }) {
       ms = Math.min(ms, MAX_STEP_MS)
-      screen = { ...screen, rest: 0.5 }
+      screen = lastScreen = { ...screen, rest: 0.5 }
       isMoving = leaving.length > 0 || left !== null
-      above.away = camera.position.length()
-      above.fov = camera.fov
-      const fromAbove = { eye: camera, pixel: 2 * Math.tan(camera.fov / 2 * Math.PI / 180) / screen.height, close: 0 }
+      const fromAbove = { eye: camera, pixel: 2 * slopeOf(camera.fov) / screen.height, close: 0 }
       let view = fromAbove
 
       // Up from the plane of the flight that was taken away
@@ -194,8 +201,8 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
         left.opacity = Math.max(0, left.opacity - ms / FADE_MS)
         follow.to(0, RISE, ms)
         if (left.isRunning) left.seconds += ms / 1000 * PACE      // it flies on, or the camera would stop at once
-        closeness = stage.show(left.flight, left.seconds, { ...left.looks, above, screen, layers, ms, follow: follow.value, shown: left.opacity })
-        view = { eye: stage.pose, pixel: 2 * Math.tan(stage.pose.fov / 2 * Math.PI / 180) / screen.height, close: closeness }
+        closeness = stage.show(left.flight, left.seconds, { ...left.looks, above: camera, screen, layers, ms, follow: follow.value, shown: left.opacity })
+        view = { eye: stage.pose, pixel: 2 * slopeOf(stage.pose.fov) / screen.height, close: closeness }
         if (follow.value === 0) {
           closeness = 0
           left.flight.dispose()
@@ -240,16 +247,16 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
       // The clock
       const turnToPath = (lasts) => {
         hasTurnedToPath = true
-        globeCamera.goTo(overviewOf(route, closest(), camera.fov, { ...screen, bottom: screen.bottomAtEnd }), closeness > 0.9999 ? 0 : lasts)
+        globeCamera.goTo(viewOfRoute(route, screen), closeness > 0.9999 ? 0 : lasts)
       }
       if (wanted !== progress) {
         const before = moment()
-        if (wanted === 0 && seconds >= landed) {      // again, from the beginning
+        if (wanted === 0 && progress === 1) {      // again, from the beginning
           seconds = 0
           take++
           lag.set(0)
           rewound = 0
-          if (isFollowing) turnToPath(1500)
+          if (isFollowing && isFar(route)) turnToPath(1500)
           hasTurnedToPath = false
         } else {
           seconds = wanted === 0 ? 0 : wanted === 1 ? Math.max(landed, seconds) : secondsAt(wanted, script.flying)
@@ -259,7 +266,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
       if (isScrubbing) isUp = true
       else if (isPlaying) isUp = false
       if (seconds === 0 && globeCamera.isMoving) isWaiting = true      // first the globe gets to where the flight starts from
-      isRunning = !isWaiting && !isScrubbing && (isPlaying || seconds >= landed) && seconds < script.still
+      isRunning = !isWaiting && !isScrubbing && (isPlaying || progress === 1) && seconds < script.still      // after the landing it goes on by itself
       if (isRunning) seconds = Math.min(script.still, seconds + ms / 1000 * PACE)
       progress = travelled(seconds, script.flying)
       lag.to(0, 0.08 + 0.2 * closeness, ms)
@@ -281,7 +288,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
       // Seen from above, the path tells as the plane goes; seen from beside it, all at once at the end
       const told = Math.max(again, mix(u, during(now, script.tell), follow.value))
       closeness = stage.show(flight, now, {
-        drawn, arrived, entering: shown.entering, above, layers, ms, told,
+        drawn, arrived, entering: shown.entering, above: camera, layers, ms, told,
         screen,
         follow: follow.value,
         hasPlane: layers.plane > 0,

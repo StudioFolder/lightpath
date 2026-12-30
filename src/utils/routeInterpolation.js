@@ -112,30 +112,46 @@ export function createFlownPath(controlPoints, tension) {
     places.push(lengths[i * parts] / length)
   })
 
+  const steps = 500
   // On the ground: between far points the curve itself passes under it
-  const ground = curve.getSpacedPoints(500).map(point => point.normalize())
-  const km = ground.slice(1).reduce((sum, point, i) => sum + point.angleTo(ground[i]), 0) * 6371, reach = Math.min(TURN_KM / km, 0.3)
-  const before = new THREE.Vector3(), after = new THREE.Vector3(), here = new THREE.Vector3()
+  const ground = curve.getSpacedPoints(steps).map(point => point.normalize())
+  const km = ground.slice(1).reduce((sum, point, i) => sum + point.angleTo(ground[i]), 0) * 6371
+
+  // The camera's course, an average of a wide stretch around the plane, less and less with the distance. Before the start and
+  // after the end the path goes on in a mirror, or the camera would feel the ends
+  const reach = Math.round(Math.min(TURN_KM / km, 0.3) * steps)
+  const beyond = (i) => {
+    if (i >= 0 && i <= steps) return ground[i]
+    const end = i < 0 ? 0 : steps
+    return ground[end].clone().multiplyScalar(2).sub(ground[2 * end - i])
+  }
+  const courses = ground.map((_, i) => {
+    const course = new THREE.Vector3()
+    for (let k = 1; k <= reach; k++) {
+      const weight = Math.sin(Math.PI * k / (reach + 1))
+      course.addScaledVector(beyond(i + k), weight).addScaledVector(beyond(i - k), -weight)
+    }
+    return course.normalize()
+  })
+
+  const here = new THREE.Vector3(), before = new THREE.Vector3()
   const along = (u) => Math.min(1, Math.max(0, u))
-  // Before the start and after the end the path goes on in a mirror, or the camera would feel the ends
-  const beyond = (u, out) => {
-    if (u >= 0 && u <= 1) return curve.getPointAt(u, out)
-    const end = u < 0 ? 0 : 1
-    curve.getPointAt(2 * end - u, out)
-    return out.negate().addScaledVector(curve.getPointAt(end, here), 2)
-  }
-  const courseOver = (reaches, u, out) => {
-    out.set(0, 0, 0)
-    for (const reach of reaches) out.add(beyond(u + reach, after)).sub(beyond(u - reach, before))
-    curve.getPointAt(along(u), here).normalize()
-    return out.addScaledVector(here, -out.dot(here)).normalize()      // along the ground
-  }
-  const near = [0.0005], wide = [1, 2, 3, 4, 5, 6].map(i => i / 6 * reach)
+  const pointAt = (u, out) => curve.getPointAt(along(u), out).normalize()
+  const onGround = (direction, u) => direction.addScaledVector(pointAt(u, here), -direction.dot(here)).normalize()
   return {
-    km,
-    pointAt: (u, out) => curve.getPointAt(along(u), out).normalize(),
-    headingAt: (u, out) => courseOver(near, u, out),
-    courseAt: (u, out) => courseOver(wide, u, out),
+    km, pointAt,
+    headingAt: (u, out) => {
+      pointAt(u - 0.0005, before)
+      return onGround(pointAt(u + 0.0005, out).sub(before), u)
+    },
+    courseAt: (u, out) => {
+      // Between three of them, so that the turn itself changes gradually too
+      const at = along(u) * steps, i = Math.round(at), f = at - i
+      out.copy(courses[i]).multiplyScalar(0.75 - f * f)
+      out.addScaledVector(courses[i === 0 ? 1 : i - 1], (0.5 - f) ** 2 / 2)
+      out.addScaledVector(courses[i === steps ? steps - 1 : i + 1], (0.5 + f) ** 2 / 2)
+      return onGround(out, u)
+    },
     placeAt: createEvenCurve(shares, places),
     shareAt: createEvenCurve(places, shares),
   }

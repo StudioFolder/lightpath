@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { computeMoonSummary } from './solarUtils.js'
-import { PACE, DRAW, layOut, placesAlong, pathOf, createFlight, createStage, travelled, closeAt, during, ease } from './flightScene.js'
+import { distanceFor, halfOnScreen } from './geoUtils.js'
+import { viewFrom, viewOfCity } from './globeCamera.js'
+import { PACE, layOut, placesAlong, pathOf, createFlight, createStage, travelled, closeAt, during, ease } from './flightScene.js'
 
 // The flights that play when the site opens, before anything is searched: one after the other,
 // in a different order each time. The globe is seen whole, the camera goes down to the plane,
@@ -38,6 +40,9 @@ export const FLIGHTS = [
 ]
 
 const TURN = 7                   // seconds from one flight to the next
+const DRAW = [0.2, 2.6]          // the route draws itself on the whole globe
+const END_MS = 3000              // from the opening up to the app's own view
+const TO_CITY_MS = 4500          // meanwhile the globe turns to the city, and goes on a little longer
 const AFAR_FOV = 34              // the whole globe, seen from far away
 const SAMPLES = 480              // places along the route where the moon and the aurora are looked for
 
@@ -47,9 +52,6 @@ const endingOf = ({ flying: [, landing] }) => ({
   turn: [landing + 9.5, landing + 9.5 + TURN],  // the colours fade, and the globe and the sun turn to the next flight
   length: landing + 9.5 + TURN,
 })
-
-/** Half the width of the whole globe on screen, in pixels, when it is seen from afar. */
-const halfOnScreen = (width, height) => Math.min(0.45 * height, 0.46 * width)
 
 /**
  * From afar the globe is seen from almost above the middle of the route, with north up, but rolled
@@ -69,7 +71,7 @@ function viewFromAfar({ pointAt, headingAt, side }) {
 
 /** One of FLIGHTS, ready to play. */
 export function prepare(plan) {
-  const route = layOut(plan)
+  const route = layOut({ ...plan, isCalm: true })
   return {
     route,
     script: { ...route.script, ...endingOf(route.script) },
@@ -104,12 +106,15 @@ export function createDeck(count, random = Math.random) {
  * @param {THREE.Texture} options.planeTexture
  * @param {THREE.Texture} options.planePaperTexture
  * @param {THREE.Texture} options.glowTexture - for the lights on the wings
+ * @param {THREE.PerspectiveCamera} options.camera - the one that the visitor turns
+ * @param {object} options.globeCamera - moves it, see globeCamera.js
+ * @param {number} options.home - its usual distance from the centre of the globe
  * @param {(thing: THREE.Texture | THREE.Object3D) => void} [options.warmUp] - see createFlight
  * @param {(path: { points: number[][], times: number[] }) => Promise<Array>} [options.seeAurora] - see auroraAlong.js
  * @param {boolean} [options.isStill] - no motion: a finished flight, seen whole
  * @param {() => number} [options.draw] - picks the next of FLIGHTS
  */
-export function createOpeningFlight({ planeTexture, planePaperTexture, glowTexture, warmUp = () => {}, seeAurora, isStill = false, draw = createDeck(FLIGHTS.length) }) {
+export function createOpeningFlight({ planeTexture, planePaperTexture, glowTexture, camera, globeCamera, home, warmUp = () => {}, seeAurora, isStill = false, draw = createDeck(FLIGHTS.length) }) {
   const stage = createStage({ planeTexture, planePaperTexture, glowTexture })
   const { group } = stage
   group.name = 'opening-flight'
@@ -148,7 +153,8 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
   const isTurning = () => next !== null && seconds >= shown.script.turn[0]
   const isNextNamed = () => isTurning() && seconds > shown.script.turn[0] + 2.2
 
-  const above = { quaternion: new THREE.Quaternion(), away: 6, fov: AFAR_FOV }
+  let away = 7      // from afar, on this screen
+  const above = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: AFAR_FOV }
   const drift = new THREE.Quaternion(), upwards = new THREE.Vector3(0, 1, 0)
 
   const opening = {
@@ -175,17 +181,31 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
     get time() { return isTurning() ? next.route.leaves : shown.route.leaves + travelled(seconds, shown.script.flying) * shown.route.lasts },
     get caption() { return (isNextNamed() ? next : shown).caption },
 
-    begin(ms = 0) {
+    /** @param {boolean} [isAtOnce] - otherwise the globe turns to the first flight, from wherever it is */
+    begin(isAtOnce = false) {
       if (strength === 0 && seconds > 0) {
         goOn()
         seconds = isStill ? shown.script.still : 0
       }
+      const { fromAfar: quaternion } = shown, up = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion)
+      const ms = isAtOnce ? 0 : Math.max(1800, globeCamera.goTo({ quaternion, up, distance: away, fov: AFAR_FOV }))
       from = ms ? strength : 1; to = 1; sinceChange = 0; changeMs = ms || 1
       strength = from
       group.visible = true
     },
-    end(ms = 1700) {
-      from = strength; to = 0; sinceChange = 0; changeMs = ms
+    /**
+     * Hands the globe over to the app's own view. The camera goes up from where it is, and the globe
+     * turns to the city meanwhile: straight from one to the other it would fly past the globe.
+     * @param {{ lat: number, lon: number }} [city] - without one it stays there
+     */
+    end(city) {
+      const { position, quaternion } = stage.pose
+      if (strength === 1) {
+        const ahead = new THREE.Vector3(0, 1, -1).applyQuaternion(quaternion)      // what is at the top of the picture stays there
+        globeCamera.goTo(viewFrom(position, { up: city ? ahead : undefined, distance: home }), 0)
+      }
+      if (city) globeCamera.goTo(viewOfCity(city, home), TO_CITY_MS)
+      from = strength; to = 0; sinceChange = 0; changeMs = END_MS
     },
 
     /**
@@ -193,13 +213,15 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
      * @param {boolean} isWaiting - holds the flight at its start, while the rest of the globe loads
      * @param {{ width: number, height: number, top: number }} screen - in pixels; top is where the search panel ends
      * @param {{ moon: number, aurora: number }} [layers] - 0 when switched off, 1 when on
+     * @param {object} [under] - what is seen without it: the usual camera, or the pose of a flight that was searched
      */
-    update(ms, isWaiting, { width, height, top }, layers = { moon: 1, aurora: 1 }) {
+    update(ms, isWaiting, { width, height, top }, layers = { moon: 1, aurora: 1 }, under = camera) {
       sinceChange += ms
       strength = from + (to - from) * ease(sinceChange / changeMs)
+      away = distanceFor(halfOnScreen(width, height) / (height / 2), AFAR_FOV)
       if (opening.isOver) { group.visible = false; return }
 
-      if (!isStill && !isWaiting) seconds += Math.min(ms, 50) / 1000 * PACE      // after a hiccup, carry on instead of jumping
+      if (!isStill && !isWaiting && (to === 0 || strength > 0.95)) seconds += Math.min(ms, 50) / 1000 * PACE      // after a hiccup, carry on instead of jumping
       if (!isStill && seconds >= shown.script.getNext && !next) {
         previous?.flight.dispose()
         previous = null
@@ -213,16 +235,16 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       presence = isStill ? 1 : during(seconds, [0, 2]) * fadesOut
 
       // From afar: the whole globe in the middle of the screen, drifting a little
-      above.away = 2 / Math.sin(Math.atan(halfOnScreen(width, height) / (height / 2) * Math.tan(AFAR_FOV / 2 * Math.PI / 180)))
       above.quaternion.copy(fromAfar)
       if (isTurning()) above.quaternion.slerp(next.fromAfar, during(seconds, script.turn))
       if (!isStill) above.quaternion.multiply(drift.setFromAxisAngle(upwards, -4 * Math.cos(seconds / script.length * 2 * Math.PI) * Math.PI / 180))
+      above.position.set(0, 0, away).applyQuaternion(above.quaternion)
 
       stage.show(shown.flight, seconds, {
-        follow: isStill ? 0 : 1, above, layers, ms,
+        follow: isStill ? 0 : 1, above, under, strength, layers, ms,
         screen: { width, height, top, bottom: height, rest: width < height ? 0.36 : 0.38 },
         hasPlane: !isStill,
-        shown: strength * (isStill ? 1 : fadesOut),
+        shown: isStill ? 1 : fadesOut,
         // The first airport comes in at once, the second when the line gets there
         drawn: isStill ? 1 : during(seconds, DRAW),
         arrived: isStill ? [1, 1] : [during(seconds, [0, 0.8]), during(seconds, [DRAW[1] - 0.3, DRAW[1] + 0.5])],

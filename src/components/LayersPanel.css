@@ -1,4 +1,4 @@
-/* Layers: one list of switches. In a panel at the bottom right, or in the menu on phones */
+/* Layers: one list of switches. In a panel at the top right, or in the menu on phones */
 
 .layers-panel,
 .layer-list {
@@ -18,8 +18,8 @@
 .layers-panel {
   --width: 224px;
   position: absolute;
+  top: 20px;
   right: 20px;
-  bottom: 20px;
   z-index: 5;
   width: var(--width);
   border-radius: 24px;
@@ -28,7 +28,7 @@
   backdrop-filter: blur(15px);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
   overflow: hidden;
-  transition: width 0.4s var(--ease), bottom 0.4s var(--ease), background 0.4s ease;
+  transition: width 0.4s var(--ease), background 0.4s ease;
 }
 
 .layers-panel.collapsed {
@@ -103,8 +103,8 @@
 
 .layers-scroll {
   min-height: 0;
-  max-height: calc(100vh - 88px);   /* the header, and 20px above and below */
-  max-height: calc(100dvh - 88px);
+  max-height: calc(100vh - 116px);   /* the header, 20px above, and the footer below */
+  max-height: calc(100dvh - 116px);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -238,21 +238,25 @@
   background: rgba(245, 245, 245, 0.95);
 }
 
-/* Narrow windows: the list stays below the search panel */
+/* Narrow windows: the open list goes over the search panel, and the closed one leaves it more room */
 
 @media (max-width: 960px) {
-  .layers-scroll {
-    max-height: calc(100vh - 380px);
-    max-height: calc(100dvh - 380px);
-  }
+  .layers-panel:not(.collapsed) { z-index: 11; background: rgba(30, 32, 35, 0.86); }
+  .bw-mode .layers-panel:not(.collapsed) { background: rgba(245, 245, 245, 0.95); }
+}
+
+@media (max-width: 780px) {
+  .layers-panel.collapsed { width: 48px; }
+  .collapsed .layers-header { padding-inline: 14px; }
+  .collapsed .layers-title { opacity: 0; }
 }
 
 /* Phones held sideways: the open list takes the whole height */
 
 @media (min-width: 601px) and (max-height: 560px) {
-  .layers-panel:not(.collapsed) { bottom: 12px; z-index: 401; background: rgba(30, 32, 35, 0.86); }
+  .layers-panel:not(.collapsed) { z-index: 401; background: rgba(30, 32, 35, 0.86); }
   .bw-mode .layers-panel:not(.collapsed) { background: rgba(245, 245, 245, 0.95); }
-  .layers-scroll { max-height: calc(100dvh - 72px); }
+  .layers-scroll { max-height: calc(100dvh - 80px); }
 }
 
 /* Phones: no panel. The list is in the menu, under Data */

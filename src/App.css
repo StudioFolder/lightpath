@@ -1154,124 +1154,6 @@ canvas {
   }
 }
 
-.copy-url-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  padding: 8px;
-  background: none;
-  cursor: pointer;
-  transition: opacity 0.2s ease;
-}
-
-.copy-url-icon-wrapper {
-  position: relative;
-  width: 20px;
-  height: 20px;
-}
-
-.copy-url-button .copy-url-icon {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 20px;
-  height: 20px;
-}
-
-/* Copy icon: default state */
-.copy-url-button .copy-url-icon--copy {
-  opacity: 0.5;
-  transition: opacity 0.15s ease;
-}
-
-@media (hover: hover) {
-  .copy-url-button:hover .copy-url-icon--copy {
-    opacity: 0.9;
-  }
-}
-
-/* Tick icon: hidden by default, stroke-dash for draw effect */
-.copy-url-button .copy-url-icon--tick {
-  opacity: 0;
-}
-
-.copy-url-button .copy-url-icon--tick path {
-  stroke-dasharray: 28;
-  stroke-dashoffset: 28;
-}
-
-/* Keyframe animation for copy → tick → copy sequence */
-@keyframes copyTickCopy {
-  0%   { opacity: 0.5; }
-  10%  { opacity: 0; }
-  88%  { opacity: 0; }
-  100% { opacity: 0.5; }
-}
-
-@keyframes copyTickCopyBW {
-  0%   { opacity: 0.6; }
-  10%  { opacity: 0; }
-  88%  { opacity: 0; }
-  100% { opacity: 0.6; }
-}
-
-@keyframes copyTickTick {
-  0%   { opacity: 0; }
-  12%  { opacity: 1; }
-  75%  { opacity: 1; }
-  88%  { opacity: 0; }
-  100% { opacity: 0; }
-}
-
-@keyframes copyTickDraw {
-  0%   { stroke-dashoffset: 28; }
-  12%  { stroke-dashoffset: 28; }
-  35%  { stroke-dashoffset: 0; }
-  100% { stroke-dashoffset: 0; }
-}
-
-.copy-url-button.animating .copy-url-icon--copy {
-  animation: copyTickCopy 1.55s ease forwards;
-  transition: none;
-}
-
-@media (hover: hover) {
-  .copy-url-button.animating:hover .copy-url-icon--copy {
-    opacity: 0;
-  }
-}
-
-.copy-url-button.animating .copy-url-icon--tick {
-  animation: copyTickTick 1.55s ease forwards;
-}
-
-.copy-url-button.animating .copy-url-icon--tick path {
-  animation: copyTickDraw 1.55s ease forwards;
-}
-
-/* BW mode */
-.bw-mode .copy-url-button .copy-url-icon--copy {
-  opacity: 0.6;
-}
-
-@media (hover: hover) {
-  .bw-mode .copy-url-button:hover .copy-url-icon--copy {
-    opacity: 1;
-  }
-}
-
-.bw-mode .copy-url-button.animating .copy-url-icon--copy {
-  animation: copyTickCopyBW 1.55s ease forwards;
-  transition: none;
-}
-
-@media (hover: hover) {
-  .bw-mode .copy-url-button.animating:hover .copy-url-icon--copy {
-    opacity: 0;
-  }
-}
-
 /* ========================================
    10. FLIGHT INPUT PANEL — PANEL HEADER
    ======================================== */
@@ -2042,6 +1924,61 @@ canvas {
   color: rgba(255, 255, 255, 0.5);
 }
 
+.footer-info.footer-share {
+  left: auto;
+  right: 32px;
+}
+
+/* Shares the link. The answer takes the place of the words, from the right */
+.share-link {
+  position: relative;
+  padding: 0;
+  border: none;
+  background: none;
+  color: rgba(255, 255, 255, 0.3);
+  font: inherit;
+  text-align: right;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.4s ease;
+}
+
+.footer-share .share-link::before {      /* easier to hit */
+  content: '';
+  position: absolute;
+  inset: -12px -16px;
+}
+
+.share-link.landed,
+.share-link:hover {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.share-link:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.share-link span {
+  transition: opacity 0.2s ease;
+}
+
+.share-link-answer {
+  position: absolute;
+  right: 0;
+  color: rgba(255, 255, 255, 0.8);
+  opacity: 0;
+}
+
+.share-link.copied .share-link-label { opacity: 0; }
+.share-link.copied .share-link-answer { opacity: 1; }
+
+.bw-mode .share-link { color: rgba(40, 40, 40, 0.3); }
+.bw-mode .share-link.landed,
+.bw-mode .share-link:hover { color: rgba(40, 40, 40, 0.5); }
+.bw-mode .share-link-answer { color: rgba(20, 20, 20, 0.92); }
+
 .footer-info .github-icon {
   width: 12px;
   height: 12px;
@@ -2761,6 +2698,11 @@ canvas {
   margin: 0 6px;
 }
 
+.mobile-menu-footer .share-link {
+  margin: -12px 0 -12px auto;
+  padding: 12px 0 12px 12px;
+}
+
 /* ========================================
    19. MEDIA: TABLET (max-width: 768px)
    ======================================== */
@@ -2786,7 +2728,6 @@ canvas {
   /* Flight input panel - narrower */
   .flight-input {
     width: 340px;
-    top: 16px;
     padding: 18px;
   }
 
@@ -2794,10 +2735,6 @@ canvas {
     margin: -18px -18px 16px -18px;
     padding: 16px 18px;
     border-radius: 24px 24px 0 0;
-  }
-
-  .flight-input.collapsed .panel-header {
-    margin: -8px -18px -6px -18px;
   }
 
   .flight-input.fading {
@@ -2811,10 +2748,13 @@ canvas {
   }
   
   .flight-input.collapsed {
-    width: auto;
-    min-width: 200px;
-    padding: 8px 18px;  /* Mobile-only tight padding */
-    border-radius: 28px;
+    width: 132px;
+    padding: 14px 24px;
+  }
+
+  .flight-input.collapsed .panel-header {
+    margin: 0;
+    padding: 0;
   }
 
   /* Animation controls - narrower */
@@ -2833,6 +2773,10 @@ canvas {
     font-size: 10px;
     bottom: 16px;
     left: 16px;
+  }
+
+  .footer-info.footer-share {
+    right: 16px;
   }
   
   .footer-info .github-icon {
@@ -2919,7 +2863,7 @@ canvas {
   .flight-input-wrapper.collapsed {
     top: 22px;
     left: auto;
-    right: 108px;
+    right: 64px;
     transform: none;
   }
 
@@ -2945,22 +2889,7 @@ canvas {
     backdrop-filter: none;
   }
 
-  .share-actions .copy-url-button {
-    width: 44px;
-    height: 44px;
-  }
-
   .share-actions .share-button .share-icon {
-    width: 20px;
-    height: 20px;
-  }
-
-  .share-actions .copy-url-icon-wrapper {
-    width: 20px;
-    height: 20px;
-  }
-
-  .share-actions .copy-url-button .copy-url-icon {
     width: 20px;
     height: 20px;
   }
@@ -3549,7 +3478,6 @@ canvas {
 
 @media (max-height: 600px) and (orientation: landscape) {
   .flight-input {
-    top: 12px;
     max-width: 320px;
   }
   

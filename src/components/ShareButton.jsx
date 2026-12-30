@@ -4,6 +4,7 @@ import { captureFlightImage, preloadLogo } from '../utils/captureUtils'
 import { generateShareCard } from '../utils/cardGenerator'
 import { shareImage } from '../utils/shareUtils'
 
+/** The flight as a picture. Hidden for now (.share-button in App.css); the link is shared by ShareLink.jsx */
 export default function ShareButton({
   rendererRef,
   sceneRef,
@@ -20,8 +21,6 @@ export default function ShareButton({
   getAirportTimezone,
 }) {
   const [isCapturing, setIsCapturing] = useState(false)
-  const [isCopied, setIsCopied] = useState(false)
-  const [isAnimating, setIsAnimating] = useState(false)
 
   useEffect(() => {
     preloadLogo(true)
@@ -101,22 +100,6 @@ export default function ShareButton({
     }
   }
 
-  const handleCopyUrl = async () => {
-    if (isCopied) return
-    try {
-      await navigator.clipboard.writeText(window.location.href)
-    } catch {
-      const textArea = document.createElement('textarea')
-      textArea.value = window.location.href
-      document.body.appendChild(textArea)
-      textArea.select()
-      document.execCommand('copy')
-      document.body.removeChild(textArea)
-    }
-    setIsCopied(true)
-    setIsAnimating(true)
-  }
-
   return (
     <div
       className="share-actions"
@@ -133,41 +116,6 @@ export default function ShareButton({
           alt="Share"
           className="share-icon"
         />
-      </button>
-      <button
-        className={`copy-url-button${isCopied ? ' copied' : ''}${isAnimating ? ' animating' : ''}`}
-        onClick={handleCopyUrl}
-        onAnimationEnd={(e) => {
-          if (e.animationName === 'copyTickCopy' || e.animationName === 'copyTickCopyBW') {
-            setIsAnimating(false)
-            setIsCopied(false)
-          }
-        }}
-        aria-label="Copy flight URL"
-      >
-        <span className="copy-url-icon-wrapper">
-          <img
-            src={isBWMode ? '/copy-icon-bw.svg' : '/copy-icon.svg'}
-            alt="Copy URL"
-            className="copy-url-icon copy-url-icon--copy"
-          />
-          <svg
-            className="copy-url-icon copy-url-icon--tick"
-            width="21"
-            height="21"
-            viewBox="0 0 21 21"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M2 11L8 17L19 4"
-              stroke={isBWMode ? 'black' : 'white'}
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
       </button>
     </div>
   )

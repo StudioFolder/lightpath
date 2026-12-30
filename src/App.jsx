@@ -11,7 +11,7 @@ import { Line2 } from 'three/examples/jsm/lines/Line2.js'
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js'
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
 import { useNavigate, useParams } from 'react-router-dom'
-import { latLonToVector3, getViewportScale } from './utils/geoUtils'
+import { latLonToVector3, getViewportScale, slopeOf } from './utils/geoUtils'
 import { indexAirports, searchAirports as searchAirportIndex } from './utils/airportSearch'
 import { getSubsolarPoint, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
 import { setLabelsPaper } from './utils/sceneUtils'
@@ -25,7 +25,7 @@ import { createMoon } from './utils/moon'
 import { createIce } from './utils/ice'
 import { createOpeningFlight } from './utils/openingFlight'
 import { createSearchedFlight } from './utils/searchedFlight'
-import { createGlobeCamera, routeViewOf } from './utils/globeCamera'
+import { createGlobeCamera, viewFrom, viewOfRoute, USUAL_FOV } from './utils/globeCamera'
 import { layOut, placesAlong, pathOf } from './utils/flightScene'
 import { createCameraView } from './utils/cameraView'
 import { createSkyClock } from './utils/skyClock'
@@ -37,6 +37,7 @@ import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
 import LayersPanel, { LayerList } from './components/LayersPanel'
 import ShareButton from './components/ShareButton'
+import ShareLink from './components/ShareLink'
 import AnimationControls from './components/AnimationControls'
 import { Analytics } from '@vercel/analytics/react'
 
@@ -62,6 +63,8 @@ const AURORA_SAMPLES = 480          // points along the path where the chance of
 const LIGHT_SAMPLES = 2000          // the same for daylight and the moon
 const PANEL_UPDATE_MS = 30        // how often the slider and times follow the plane during playback
 const LOADING_WAIT_MS = 5000      // a flight waits this long at most for the rest of the globe to load
+
+const screenSize = () => ({ width: window.innerWidth, height: window.innerHeight })
 
 const isMotionReduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -215,7 +218,7 @@ function App() {
   const lookingAtTimeRef = useRef(null)    // take-off of what has been chosen in the panel, before Start (ms)
   const globeCameraRef = useRef(null)      // moves the camera, see globeCamera.js
   const panelBottomRef = useRef(0)  // how far down the search panel reaches; the flights stay clear of it
-  const playbackTopRef = useRef({ now: Infinity, withStats: Infinity })  // and where the playback panel begins
+  const playbackTopRef = useRef(Infinity)  // and where the playback panel begins
   const auroraFadeRef = useRef({ opacity: 0, share: 1 })  // share: 0 once a flight has landed
 
   // Every fade of the aurora's oval goes through here, so none can bring it back while its layer is off
@@ -550,7 +553,7 @@ function App() {
 
     // 2. Create the camera
     const camera = new THREE.PerspectiveCamera(
-      75,  // field of view
+      USUAL_FOV,
       window.innerWidth / window.innerHeight,  // aspect ratio
       0.01,  // near clipping plane
       1000  // far clipping plane
@@ -1073,13 +1076,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       glowTexture: navGlowTexture,
       warmUp: (thing) => thing.isTexture ? renderer.initTexture(thing) : renderer.compile(thing, camera, scene),
     }
-    const opening = createOpeningFlight({ ...forFlights, seeAurora: seeAuroraAlong, isStill: isMotionReduced() })
+    const opening = createOpeningFlight({ ...forFlights, camera, globeCamera, home: HOME_DISTANCE, seeAurora: seeAuroraAlong, isStill: isMotionReduced() })
     const searched = createSearchedFlight({ ...forFlights, camera, globeCamera })
     scene.add(opening.group, searched.group)
     for (const group of [opening.group, moon.group]) renderer.compile(group, camera, scene)      // now, not when the plane or the moon first appears
     openingRef.current = opening
     searchedRef.current = searched
-    if (isOpening) opening.begin()
+    if (isOpening) opening.begin(true)
 
     // Touching the globe ends the opening flights. Turning it leaves the plane, while the flight goes on
     let touchedAt = null
@@ -1100,7 +1103,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
     let loadedAt = null
     let openingDeparture = null
-    const room = { top: null, bottom: null, bottomAtEnd: null }      // between the search and the playback panels
+    const room = { top: null, bottom: null }      // between the search and the playback panels
     let lastNoteUpdate = 0
     let night = 0            // how dark the sky is
 
@@ -1130,8 +1133,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       const isReady = loadedAt !== null && (loadingRef.current.size === 0 || currentTime - loadedAt > LOADING_WAIT_MS)
 
       // Where the panels leave room. They change size at once, and the camera takes its time
-      const { now: bottom, withStats } = playbackTopRef.current
-      for (const [side, wanted] of [['top', panelBottomRef.current], ['bottom', Math.min(height, bottom)], ['bottomAtEnd', Math.min(height, withStats)]]) {
+      for (const [side, wanted] of [['top', panelBottomRef.current], ['bottom', Math.min(height, playbackTopRef.current)]]) {
         room[side] = room[side] === null ? wanted : room[side] + (wanted - room[side]) * (1 - Math.exp(-elapsed / 350))
       }
       const screen = { width, height, ...room }
@@ -1188,7 +1190,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       // The opening flight moves only once everything heavy is in place
       if (!opening.isOver) {
-        opening.update(elapsed, !isReady, screen, layers)
+        opening.update(elapsed, !isReady, screen, layers, searched.isOver ? camera : searched.pose)
         if (openingNoteRef.current && currentTime - lastNoteUpdate > 100) {
           lastNoteUpdate = currentTime
           const { title, line } = opening.caption
@@ -1213,10 +1215,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       scene.background.copy(skyColorRef.current).lerp(nightColor, night * air.material.uniforms.uOpacity.value)
 
       // Keep location dot constant size, accounting for viewport width
-      const currentDistance = camera.position.length()
-      const baseDistance = 5  // Initial camera distance
-      const dotScale = (currentDistance / baseDistance) * viewportScaleRef.current
-      dot.scale.setScalar(dotScale)
+      dot.scale.setScalar(0.6 * (camera.position.length() - 2) * slopeOf(camera.fov) * viewportScaleRef.current)
       
       controls.autoRotate = autoRotateRef.current
       controls.update()
@@ -1230,7 +1229,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (!shouldDraw) return
 
       if (auroraOvalRef.current?.mesh.visible) auroraOvalRef.current.prepare()
-      cameraView.draw(() => renderer.render(scene, camera), width, height, [searched, opening])
+      cameraView.draw(() => renderer.render(scene, camera), width, height, opening.isOver ? searched : opening)
       needsDraw = false
       lastDrawTime = currentTime
       lastDrawId = renderer.info.render.frame
@@ -1316,9 +1315,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       moveOutToHome()
     }
 
-    // Short flights are seen from closer by: back to where the whole globe is in view
+    // Back to where the whole globe is in view, with north up
     const moveOutToHome = () => {
-      if (cameraRef.current) globeCameraRef.current?.goTo(cameraRef.current.position.clone().setLength(HOME_DISTANCE), 1000)
+      if (cameraRef.current) globeCameraRef.current?.goTo(viewFrom(cameraRef.current.position, { distance: HOME_DISTANCE }), 1000)
     }
 
     // A flight is for its two airports and its moment: when one of them is edited it goes, and the
@@ -1360,17 +1359,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       const opening = openingRef.current
       if (!opening) return
       if (isOpening) {
-        if (opening.isEnding) opening.begin(1800)
+        if (opening.isEnding) opening.begin()
         return
       }
-      if (opening.isEnding) return
-      // Hand over above the city just chosen, or else where the flight is, so the globe moves out and doesn't spin round
-      if (opening.strength > 0.9 && cameraRef.current) {
-        const city = departureAirport ?? arrivalAirport
-        cameraRef.current.position.copy(city ? latLonToVector3(city.lat - 10, city.lon, 1) : opening.pose.position).setLength(HOME_DISTANCE)
-        cameraRef.current.lookAt(0, 0, 0)
-      }
-      opening.end()
+      if (!opening.isEnding) opening.end(departureAirport ?? arrivalAirport)      // above the city just chosen, or else where the flight is
     }, [isOpening])
 
     // The estimated route goes on the globe as soon as both airports are in: it costs nothing.
@@ -1378,14 +1370,23 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     const canPreview = searchMode === 'route' && !!departureAirport && !!arrivalAirport && departureCode !== arrivalCode
       && !flightPath && !pendingUrlFlight && !pendingCallsignStart
     const estimateRoute = () => layOut({ from: { ...departureAirport, code: departureCode }, to: { ...arrivalAirport, code: arrivalCode }, departure: departureTime })
+
+    // What the Share link is for: the flight on the globe, the route that has been entered, or else the site.
+    // The address of the page isn't enough: before Start it still belongs to what was there before
+    const hasRoute = !!flightPath || canPreview
+    const shared = {
+      path: flightPath ? undefined : canPreview ? buildRoutePath(departureCode, arrivalCode, departureTime) : '/',
+      title: hasRoute ? `${departureAirport?.city ?? departureCode} to ${arrivalAirport?.city ?? arrivalCode} · Lightpath` : 'Lightpath',
+    }
     useEffect(() => {
       if (!canPreview || !searchedRef.current) return
-      searchedRef.current.look(estimateRoute(), viewportScaleRef.current)
+      const route = estimateRoute()
+      searchedRef.current.look(route, { view: viewOfRoute(route, screenSize()), viewportScale: viewportScaleRef.current })
       return () => { if (!searchedRef.current?.flight) searchedRef.current?.clear() }
     }, [canPreview, departureAirport, arrivalAirport, departureCode, arrivalCode, departureTime])
     useEffect(() => {
       if (!canPreview) return
-      globeCameraRef.current?.goTo(routeViewOf(estimateRoute(), isMobile))
+      globeCameraRef.current?.goTo(viewOfRoute(estimateRoute(), screenSize()))
       setAutoRotate(false)
     }, [canPreview, departureAirport, arrivalAirport, departureCode, arrivalCode])
 
@@ -1421,21 +1422,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
     }, [panelKey])
 
-    // The playback panel opens upwards for the details of the flight, which come back when it lands
     useEffect(() => {
-      const panel = document.querySelector('.animation-controls'), stats = panel.querySelector('.flight-stats')
-      if (!flightResults || !stats) {
-        playbackTopRef.current = { now: Infinity, withStats: Infinity }
-        return
-      }
-      const measure = () => {
-        const now = panel.offsetTop, content = Math.max(...[...stats.children].map(stat => stat.offsetHeight))
-        const taken = stats.offsetHeight + parseFloat(getComputedStyle(stats).marginBottom)
-        playbackTopRef.current = { now, withStats: now + taken - content - 25 }      // 25: its padding, line and margin
-      }
+      const panel = document.querySelector('.animation-controls')
+      const measure = () => { playbackTopRef.current = flightResults ? panel.offsetTop : Infinity }
       const observer = new ResizeObserver(measure)
       observer.observe(panel)
       window.addEventListener('resize', measure)
+      measure()
       return () => {
         observer.disconnect()
         window.removeEventListener('resize', measure)
@@ -2487,13 +2480,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       setAnimationProgress(0)
       animationProgressRef.current = 0
 
-      searchedRef.current.begin(route, { moon: moonData?.perPoint, viewportScale: viewportScaleRef.current })
-      globeCameraRef.current.goTo(routeViewOf(route, isMobile))
+      const takesOff = !isMotionReduced()
+      searchedRef.current.begin(route, {
+        moon: moonData?.perPoint,
+        viewportScale: viewportScaleRef.current,
+        view: viewOfRoute(route, screenSize()),
+        isFollowing: takesOff,
+      })
       setAutoRotate(false)
       autoRotateRef.current = false
 
       // Off it goes, unless motion is switched off: then it is seen from above, and waits for Play
-      const takesOff = !isMotionReduced()
       setFollowPlaneMode(takesOff)
       setIsPlaying(takesOff)
       setShowFlightStats(!takesOff)
@@ -3016,6 +3013,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
                 <a href="https://studiofolder.it" target="_blank" rel="noopener noreferrer">Studio Folder</a>
                 <span className="separator">·</span>
                 <a href="mailto:lightpath@studiofolder.it">Get in touch</a>
+                <ShareLink {...shared} label="Share" />
               </div>
             </div>
           </div>
@@ -3073,6 +3071,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           <a href="https://studiofolder.it" target="_blank" rel="noopener noreferrer">Studio Folder</a>
           <span className="separator">·</span>
           <a href="mailto:lightpath@studiofolder.it">Get in touch</a>
+        </div>
+        <div className="footer-info footer-share">
+          <ShareLink {...shared} label={hasRoute ? 'Share this flight' : 'Share'} className={flightPath && animationProgress >= 1 ? 'landed' : ''} />
         </div>
 
         <LayersPanel
