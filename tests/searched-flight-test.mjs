@@ -59,7 +59,7 @@ function createApp(screen) {
   const FPS = 60
   const app = {
     camera, globeCamera, searched, plane,
-    progress: 0, isPlaying: false, isFollowing: true, isScrubbing: false,
+    progress: 0, isPlaying: false, isFollowing: true, isTurning: false, isScrubbing: false,
     moves: [], hidden: [], suns: [],
     begin(route) {
       searched.begin(route, { moon: computeMoonSummary(placesAlong(route, 400), route.leaves, route.lasts)?.perPoint, viewportScale: 1, view: viewOfRoute(route, screen), isFollowing: true })
@@ -160,10 +160,55 @@ for (const [name, route] of Object.entries(FLIGHTS)) {
         if (route.km < 12000 && (Math.abs(northwards) > 0.25 || Math.abs(northwards) < 0.08)) assert.equal(to.y < from.y, Math.abs(northwards) > 0.15 ? northwards > 0 : true, 'the wrong end is on top')
       }
       const size = sizeOnScreen(camera.position.length(), camera.fov), usual = sizeOnScreen(getFlightScale(route.km).cameraRadius, USUAL_FOV)
-      assert.ok(size > (width > height ? usual : halfOnScreen(width, height) / height * 2) * 0.985, `the globe is ${(size / usual).toFixed(2)} times its size`)
+      // Half-way round the world, on an upright screen, it is a little smaller, or the names of the airports would be cut
+      assert.ok(size > (width > height ? usual : halfOnScreen(width, height) / height * 2 * (route.km < 13500 ? 1 : 0.75)) * 0.985, `the globe is ${(size / usual).toFixed(2)} times its size`)
     })
   }
 }
+
+/** How fast the camera turns to the sides while it follows the plane, in degrees a second, and which way it goes on after each turn. */
+function turnsBeside(route) {
+  const app = createApp(LAPTOP), turns = []
+  app.begin(route)
+  let before = null
+  while (!app.searched.isTold) {
+    app.step()
+    const { position, quaternion } = app.searched.pose
+    if (app.searched.closeness < 1) { before = null; continue }
+    const up = position.clone().normalize(), ahead = new THREE.Vector3(0, 0, -1).applyQuaternion(quaternion).projectOnPlane(up).normalize()
+    if (before) {
+      before.ahead.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(before.up, up))
+      turns.push(Math.atan2(before.ahead.clone().cross(ahead).dot(up), before.ahead.dot(ahead)) * 180 / Math.PI * 60)
+    }
+    before = { up, ahead }
+  }
+  return { fastest: Math.max(...turns.map(Math.abs)), inAll: turns.reduce((sum, turn) => sum + Math.abs(turn), 0) / 60 }
+}
+check('the camera follows a real flight without taking its turns', () => {
+  // Every 500 km the plane turns to the other side, by some 40°
+  const straight = estimated('JFK', 'LHR'), at = new THREE.Vector3(), heading = new THREE.Vector3(), count = 24
+  const points = Array.from({ length: count + 1 }, (_, i) => {
+    straight.pointAt(i / count, at); straight.headingAt(i / count, heading)
+    at.addScaledVector(heading.cross(at), i % count ? 0.014 * Math.sin(i * Math.PI / 2.2) : 0).normalize()
+    return { lat: Math.asin(at.y) * 180 / Math.PI, lon: Math.atan2(at.z, -at.x) * 180 / Math.PI - 180, timestamp: new Date(straight.leaves + i / count * straight.lasts).toISOString() }
+  })
+  const real = layOut({ from: place('JFK'), to: place('LHR'), departure: straight.leaves, lasts: straight.lasts, path: createFlownPath(points, 1) })
+  const calm = turnsBeside(straight), winding = turnsBeside(real)
+  console.log(`        ${winding.inAll.toFixed(0)}° in all and ${winding.fastest.toFixed(0)}° a second at most, ${calm.inAll.toFixed(0)}° and ${calm.fastest.toFixed(0)}° on the shortest line`)
+  assert.ok(winding.inAll < calm.inAll + 12 && winding.fastest < calm.fastest + 5)
+})
+
+check('the camera goes down to the plane without a jump, also where it turns half-way round', () => {
+  Object.assign(AT, { HEL: [60.32, 24.96], DXB: [25.25, 55.36], LAX: [33.94, -118.41], ANC: [61.17, -150], HNL: [21.32, -157.92] })
+  for (const [from, to] of [['HEL', 'MXP'], ['ANC', 'HNL'], ['DXB', 'LAX']]) {
+    for (const screen of [LAPTOP, PHONE]) {
+      const app = createApp(screen)
+      app.begin(estimated(from, to))
+      app.finish()
+      isSmooth(app)
+    }
+  }
+})
 
 check('it takes off soon after Start, and the names stay while the times come back at the end', () => {
   const app = createApp(LAPTOP), route = FLIGHTS['London to Tokyo'], { script } = route
@@ -191,14 +236,83 @@ check('turning the globe leaves the plane, and Follow Plane goes back to it', ()
   assert.ok(app.searched.closeness > 0.99)
   app.globeCamera.letGo()
   assert.equal(app.searched.leavePlane(), true)
-  app.isFollowing = false
+  Object.assign(app, { isFollowing: false, isTurning: true })
   app.run(6, () => { app.camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.002); app.camera.lookAt(0, 0, 0) })
   assert.equal(app.searched.closeness, 0)
   assert.ok(app.isPlaying && app.progress > 0.2, 'the flight goes on')
-  app.isFollowing = true
+  Object.assign(app, { isFollowing: true, isTurning: false })
   app.run(5)
   assert.ok(app.searched.closeness > 0.99)
   isSmooth(app, { fastest: 130, turn: 8, climb: 0.2 })
+})
+
+/** Where the plane is on the screen, seen from above, and how large the globe is. */
+const fromAbove = ({ camera, plane }, { width, height }) => {
+  camera.updateMatrixWorld()
+  const at = plane.position.clone().project(camera)
+  return { x: (at.x + 1) / 2 * width, y: (1 - at.y) / 2 * height, size: sizeOnScreen(camera.position.length(), camera.fov) }
+}
+for (const [name, route] of Object.entries({ 'London to Tokyo': FLIGHTS['London to Tokyo'], 'a real flight, Singapore to Milan': FLIGHTS['a real flight, Singapore to Milan'], 'London to Paris': FLIGHTS['London to Paris'] })) {
+  for (const [where, screen] of Object.entries({ 'a laptop': LAPTOP, 'a phone': PHONE })) {
+    check(`without Follow Plane the globe turns along with the plane, and shows the whole route at the end: ${name} on ${where}`, () => {
+      const app = createApp(screen), seen = [], turned = [], before = new THREE.Vector3(), size = sizeOnScreen(viewOfRoute(route, screen).distance, viewOfRoute(route, screen).fov)
+      app.begin(route)
+      while (app.progress < 0.2) app.step()
+      app.isFollowing = false
+      app.run(3)
+      while (app.progress < 0.7) { before.copy(app.camera.position); app.step(); seen.push(fromAbove(app, screen)); turned.push(before.angleTo(app.camera.position)) }
+      if (route.km > 1000) {
+        const { width, height } = screen
+        for (const at of seen) assert.ok(Math.abs(at.x - width / 2) < 0.12 * width && Math.abs(at.y - 0.37 * height) < 0.12 * height && Math.abs(at.size / size - 1) < 0.01, `the plane at ${at.x.toFixed(0)}, ${at.y.toFixed(0)}, the globe ${(at.size / size).toFixed(2)} times its size`)
+        assert.ok(turned.every(turn => turn > 0), 'the globe stands still')
+      }
+      app.finish()
+      const { quaternion, distance } = viewOfRoute(route, screen)
+      assert.ok(app.searched.closeness === 0 && app.camera.quaternion.angleTo(quaternion) < 0.001 && Math.abs(app.camera.position.length() - distance) < 0.001, 'not the whole route')
+      isSmooth(app, { fastest: 130, turn: 6, climb: 0.2 })
+    })
+  }
+}
+
+check('from above: Pause, the slider, turning the globe, and back to the plane', () => {
+  const app = createApp(LAPTOP), isAtPlane = () => { const { x, y } = fromAbove(app, LAPTOP); return Math.abs(x - 720) < 170 && Math.abs(y - 303) < 100 }
+  app.begin(FLIGHTS['London to Tokyo'])
+  app.run(12)
+  app.isFollowing = false
+  app.run(4)
+  app.isPlaying = false
+  app.run(3)
+  const paused = app.camera.position.clone()
+  app.run(1)
+  assert.ok(paused.distanceTo(app.camera.position) < 1e-6 && isAtPlane(), 'the globe goes on turning')
+  app.isScrubbing = true
+  app.run(2, seconds => { app.progress = 0.4 + 0.2 * seconds })
+  app.isScrubbing = false; app.isPlaying = false
+  app.run(3)
+  assert.ok(isAtPlane(), 'the plane is out of the middle after the slider has moved')
+  app.isPlaying = true
+  app.run(0.5)
+  app.globeCamera.letGo()
+  assert.equal(app.searched.leavePlane(), false)
+  isSmooth(app, { fastest: 160, turn: 9, climb: 0.2 })
+  app.isTurning = true
+  app.run(1, () => { app.camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.015); app.camera.lookAt(0, 0, 0) })
+  app.isTurning = false
+  const left = app.camera.position.clone()
+  app.moves = []
+  app.run(2)
+  assert.ok(left.distanceTo(app.camera.position) < 1e-6 && !isAtPlane(), "the globe doesn't stay where it was turned to")
+  app.isPlaying = true
+  app.run(3)
+  assert.ok(isAtPlane() || app.progress > 0.85, "the globe doesn't go back to the plane")
+  app.finish()
+  app.progress = 0; app.isPlaying = true
+  app.run(5)
+  assert.ok(app.progress > 0 && isAtPlane(), 'played again, it is not with the plane')
+  app.isFollowing = true
+  app.run(8)
+  assert.ok(app.searched.closeness === 1 && !app.globeCamera.isRiding)
+  isSmooth(app, { fastest: 160, turn: 9, climb: 0.2 })
 })
 
 check('the slider lifts the camera, and Play goes back down', () => {

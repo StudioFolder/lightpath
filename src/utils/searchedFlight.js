@@ -1,20 +1,22 @@
 import * as THREE from 'three'
 import { PACE, createFlight, createStage, travelled, secondsAt, closeAt, during, ease, mix } from './flightScene.js'
-import { getFlightScale, slopeOf } from './geoUtils.js'
+import { getFlightScale, sizeOnScreen, slopeOf } from './geoUtils.js'
 import { USUAL_FOV, viewOfRoute } from './globeCamera.js'
 
 // The flight that was searched. It plays like the opening flights, on the same stage: the camera
 // goes from the whole globe down to the plane, and comes back out when it lands, to show the moon
-// and the aurora along the path. The visitor can also stay above, with Follow Plane or by turning
-// the globe, move the slider, and play it again. Before Start, the estimated route is a flight that
-// hasn't begun.
+// and the aurora along the path. With Follow Plane off the camera stays above, and the globe turns
+// along with the plane. The visitor can also turn the globe, move the slider, and play it again.
+// Before Start, the estimated route is a flight that hasn't begun.
 
 const MAX_STEP_MS = 100          // after a hiccup, carry on instead of jumping
 const FADE_MS = 450              // from one flight to another
 const DRAW = [0.1, 1.5]          // seconds: a route that wasn't on the globe draws itself
 const TOO_FAR = 100              // degrees: when the departure is farther from what is in view, the globe turns there first
 const REWIND_MS = 1400           // the colours go back before a flight plays again
+const HANDS_OFF_MS = 2500        // after the visitor has turned the globe it stays so long, then it goes back to the plane
 const RISE = 0.4, SETTLE = 0.55  // how quickly the camera leaves the plane, and goes back to it: about six times this, in seconds
+const ALONG = 0.4                // the same, for how the globe turns along with the plane
 
 /** A value that moves to another one with no jolt, wherever it is and however fast it is moving. */
 function createGlide(value = 0) {
@@ -45,8 +47,9 @@ function createGlide(value = 0) {
  * @param {(thing: THREE.Texture | THREE.Object3D) => void} [options.warmUp] - see createFlight
  * @param {THREE.PerspectiveCamera} options.camera - the one that the visitor turns
  * @param {object} options.globeCamera - moves it, see globeCamera.js
+ * @param {boolean} [options.isStill] - no motion: from above, the globe doesn't turn along with the plane
  */
-export function createSearchedFlight({ planeTexture, planePaperTexture, glowTexture, warmUp, camera, globeCamera }) {
+export function createSearchedFlight({ planeTexture, planePaperTexture, glowTexture, warmUp, camera, globeCamera, isStill = false }) {
   const stage = createStage({ planeTexture, planePaperTexture, glowTexture })
   const { group } = stage
   group.name = 'searched-flight'
@@ -64,6 +67,8 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
   let progress = 0                 // the share of the time, as last told
   let isUp = false                 // the slider has been used, and the flight hasn't gone on since
   let hasTurnedToPath = false
+  const along = createGlide()      // the share of the path that the globe is turned to, from above
+  let handsOff = Infinity          // ms since the visitor has turned the globe
   let lastScreen = null
   let closeness = 0, presence = 0, isMoving = false, isRunning = false
   const lastPose = new Float64Array(9)
@@ -71,7 +76,19 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
   const moment = () => seconds + lag.value
   const landing = () => shown.flight.route.script.flying[1]
 
+  /** From above: the whole route, or as large and from as far, where the plane is. */
+  const viewOfWhole = () => {
+    const { route } = shown.flight, screen = `${lastScreen.width} ${lastScreen.height}`
+    if (shown.wholeOn !== screen) Object.assign(shown, { wholeOn: screen, whole: viewOfRoute(route, lastScreen) })
+    return shown.whole
+  }
+  const viewOfPlane = (u) => {
+    const { distance, fov } = viewOfWhole()
+    return viewOfRoute(shown.flight.route, lastScreen, { at: u, fov, largest: sizeOnScreen(distance, fov) })
+  }
+
   const takeAway = () => {
+    if (globeCamera.isRiding) globeCamera.letGo()
     if (!shown) return
     const old = { ...shown, opacity: shown.entering }
     if (closeness > 0 && !shown.isRoute) {
@@ -148,6 +165,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
      * @param {boolean} options.isFollowing - down to the plane at once, from wherever the globe is seen; otherwise first to that view
      */
     begin(route, { isFollowing, ...options }) {
+      if (globeCamera.isRiding) globeCamera.letGo()
       if (!isFollowing || isFar(route)) globeCamera.goTo(options.view)
       enter(route, { isRoute: false, ...options })
     },
@@ -162,10 +180,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
      */
     leavePlane() {
       if (!searched.flight || left || follow.value === 0 || moment() >= landing()) return false
-      if (closeness > 0.9999) {
-        const { route } = shown.flight
-        globeCamera.goTo(viewOfRoute(route, lastScreen, route.placeAt(travelled(moment(), route.script.flying))), 0)
-      }
+      if (closeness > 0.9999) globeCamera.goTo(viewOfPlane(shown.flight.route.placeAt(travelled(moment(), shown.flight.route.script.flying))), 0)
       return true
     },
 
@@ -182,14 +197,15 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
      * @param {number} now.progress - where the flight should be, as a share of its time. If it isn't what the last update gave back, the slider has moved
      * @param {boolean} now.isPlaying
      * @param {boolean} now.isWaiting - holds the flight, while the rest of the globe loads
-     * @param {boolean} now.isFollowing - Follow Plane is on
+     * @param {boolean} now.isFollowing - Follow Plane is on: from behind it, otherwise from above
+     * @param {boolean} [now.isTurning] - the visitor is turning the globe
      * @param {boolean} now.isScrubbing - the slider is being held
      * @param {{ width: number, height: number, top: number, bottom: number }} now.screen - in pixels; top and bottom are where the
      *   panels leave room
      * @param {{ moon: number, aurora: number, plane: number }} now.layers - 0 when switched off, 1 when on
      * @returns {number} the share of the flight's time that has gone
      */
-    update(ms, { progress: wanted, isPlaying, isWaiting, isFollowing, isScrubbing, screen, layers }) {
+    update(ms, { progress: wanted, isPlaying, isWaiting, isFollowing, isTurning = false, isScrubbing, screen, layers }) {
       ms = Math.min(ms, MAX_STEP_MS)
       screen = lastScreen = { ...screen, rest: 0.5 }
       isMoving = leaving.length > 0 || left !== null
@@ -247,7 +263,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
       // The clock
       const turnToPath = (lasts) => {
         hasTurnedToPath = true
-        globeCamera.goTo(viewOfRoute(route, screen), closeness > 0.9999 ? 0 : lasts)
+        globeCamera.goTo(viewOfWhole(), closeness > 0.9999 ? 0 : lasts)
       }
       if (wanted !== progress) {
         const before = moment()
@@ -278,13 +294,25 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
       if (closeAt(now, script) < 0.0001 && !lag.isMoving) follow.set(wantsPlane)
       else follow.to(wantsPlane, wantsPlane ? SETTLE : RISE, ms)
 
-      // On the way out, the globe turns to where the whole path is in view
-      if (now < script.pullOut[0] && !isUp) hasTurnedToPath = false
-      if (!hasTurnedToPath && (isUp ? closeness > 0.05 : now >= script.pullOut[0] && follow.value > 0.5)) {
+      // Seen from above, the globe turns along with the plane, unless the visitor has just turned it or the flight is paused
+      const u = route.placeAt(travelled(now, script.flying))
+      handsOff = isTurning ? 0 : handsOff + ms
+      const isAlong = !isFollowing && !isStill && handsOff > HANDS_OFF_MS && (isRunning || isScrubbing)
+
+      // On the way out, it turns to where the whole path is in view. From beside the plane also when the slider is used
+      if (now < script.pullOut[0] && !(isUp && isFollowing)) hasTurnedToPath = false
+      if (!hasTurnedToPath && (isUp && isFollowing ? closeness > 0.05 : now >= script.pullOut[0] && (follow.value > 0.5 || isAlong))) {
         turnToPath(isUp ? 1200 : Math.max(1200, (script.pullOut[1] - now) / PACE * 1000))
       }
 
-      const u = route.placeAt(travelled(now, script.flying)), again = 1 - ease(rewound / REWIND_MS)
+      if (globeCamera.isRiding && closeness === 1 && wantsPlane) globeCamera.letGo()      // out of sight
+      if (globeCamera.isRiding || isAlong && !hasTurnedToPath) {
+        if (globeCamera.isRiding) along.to(u, ALONG, ms)
+        else along.set(u)
+        globeCamera.ride(viewOfPlane(along.value), closeness > 0.9999 ? 0 : 1500)
+      }
+
+      const again = 1 - ease(rewound / REWIND_MS)
       // Seen from above, the path tells as the plane goes; seen from beside it, all at once at the end
       const told = Math.max(again, mix(u, during(now, script.tell), follow.value))
       closeness = stage.show(flight, now, {
@@ -298,7 +326,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
       shown.looks = { drawn, arrived, told, u: Math.max(u, again) }
 
       setPose()
-      if (isRunning || lag.isMoving || follow.isMoving || again > 0) isMoving = true
+      if (isRunning || lag.isMoving || follow.isMoving || along.isMoving || again > 0) isMoving = true
       return progress
     },
 

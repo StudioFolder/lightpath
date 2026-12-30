@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { computeMoonSummary } from './solarUtils.js'
-import { distanceFor, halfOnScreen } from './geoUtils.js'
-import { viewFrom, viewOfCity } from './globeCamera.js'
+import { distanceFor, halfOnScreen, sizeOnScreen } from './geoUtils.js'
+import { between, viewFrom, viewOfCity, viewOfRoute } from './globeCamera.js'
 import { PACE, layOut, placesAlong, pathOf, createFlight, createStage, travelled, closeAt, during, ease } from './flightScene.js'
 
 // The flights that play when the site opens, before anything is searched: one after the other,
@@ -44,6 +44,9 @@ const DRAW = [0.2, 2.6]          // the route draws itself on the whole globe
 const END_MS = 3000              // from the opening up to the app's own view
 const TO_CITY_MS = 4500          // meanwhile the globe turns to the city, and goes on a little longer
 const AFAR_FOV = 34              // the whole globe, seen from far away
+const DRIFT = { wide: 4, upright: 1 }      // degrees to each side, that the globe turns while it is seen from afar
+const LABEL_ROOM = 34            // pixels from an airport to a panel above or below it, with its label between them
+const NOTE_ROOM = 76             // pixels that the flight's name takes at the bottom of the screen
 const SAMPLES = 480              // places along the route where the moon and the aurora are looked for
 
 /** When things happen after the landing, on top of the flight's own script. */
@@ -56,8 +59,20 @@ const endingOf = ({ flying: [, landing] }) => ({
 /**
  * From afar the globe is seen from almost above the middle of the route, with north up, but rolled
  * towards a level route so that the panel doesn't cover one of its ends.
+ *
+ * An upright screen has little room for that: there the route leans, as after a flight that was searched,
+ * between the search panel and the flight's name. The route has to fit, the globe is larger than the screen.
+ *
+ * @param {object} route - from layOut
+ * @param {{ width: number, height: number, top: number }} screen - in pixels; top is where the search panel ends
  */
-function viewFromAfar({ pointAt, headingAt, side }) {
+export function viewFromAfar(route, { width, height, top }) {
+  if (width < height) {
+    const bottom = height - NOTE_ROOM - LABEL_ROOM
+    const room = { top: Math.min(top + LABEL_ROOM, bottom - 80) / height, bottom: bottom / height }
+    return viewOfRoute(route, { width, height }, { room, centreY: (room.top + room.bottom) / 2, leaning: 1, fov: AFAR_FOV, largest: 1.3 })
+  }
+  const { pointAt, headingAt, side } = route
   const middle = pointAt(0.5, new THREE.Vector3())
   const level = new THREE.Vector3().crossVectors(middle, headingAt(0.5, new THREE.Vector3())).multiplyScalar(side)
   const north = new THREE.Vector3(0, 1, 0).addScaledVector(middle, -middle.y).normalize()
@@ -66,7 +81,7 @@ function viewFromAfar({ pointAt, headingAt, side }) {
   const most = (35 + 3 * Math.max(0, latitude - 60)) * Math.PI / 180      // near a pole north says little
   const up = north.applyAxisAngle(middle, Math.min(most, Math.max(-most, roll)))
   const eye = middle.clone().multiplyScalar(Math.cos(0.1)).addScaledVector(up, Math.sin(0.1))      // the route a little below the middle of the screen
-  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eye, new THREE.Vector3(), up))
+  return viewFrom(eye, { up, distance: distanceFor(halfOnScreen(width, height) / (height / 2), AFAR_FOV), fov: AFAR_FOV })
 }
 
 /** One of FLIGHTS, ready to play. */
@@ -75,7 +90,6 @@ export function prepare(plan) {
   return {
     route,
     script: { ...route.script, ...endingOf(route.script) },
-    fromAfar: viewFromAfar(route),
     caption: {
       title: `${plan.from.city} to ${plan.to.city}`,
       line: new Date(route.leaves).toLocaleString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }),
@@ -121,11 +135,17 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
   group.visible = false
 
   let isPaper = false
+  let screen = { width: globalThis.innerWidth ?? 1440, height: globalThis.innerHeight ?? 900, top: 0 }
+  const look = (prepared) => {
+    const at = `${screen.width} ${screen.height} ${Math.round(screen.top)}`
+    if (prepared.seenAt !== at) Object.assign(prepared, { seenAt: at, fromAfar: viewFromAfar(prepared.route, screen) })
+    return prepared
+  }
   const getFlight = () => {
-    const prepared = prepare(FLIGHTS[draw()]), { route } = prepared
+    const prepared = look(prepare(FLIGHTS[draw()])), { route, fromAfar } = prepared
     // The globe is smaller from afar than when a flight is searched, so the moon's line and the
     // aurora's strokes are drawn larger
-    const half = halfOnScreen(globalThis.innerWidth ?? 1440, globalThis.innerHeight ?? 900)
+    const half = sizeOnScreen(fromAfar.distance, fromAfar.fov) * screen.height / 2
     const flight = createFlight(route, {
       isPaper, warmUp,
       scale: (6 + half / 120) / (0.0175 * half),
@@ -153,8 +173,7 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
   const isTurning = () => next !== null && seconds >= shown.script.turn[0]
   const isNextNamed = () => isTurning() && seconds > shown.script.turn[0] + 2.2
 
-  let away = 7      // from afar, on this screen
-  const above = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: AFAR_FOV }
+  const above = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: AFAR_FOV, centreY: 0.5 }
   const drift = new THREE.Quaternion(), upwards = new THREE.Vector3(0, 1, 0)
 
   const opening = {
@@ -181,14 +200,17 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
     get time() { return isTurning() ? next.route.leaves : shown.route.leaves + travelled(seconds, shown.script.flying) * shown.route.lasts },
     get caption() { return (isNextNamed() ? next : shown).caption },
 
-    /** @param {boolean} [isAtOnce] - otherwise the globe turns to the first flight, from wherever it is */
-    begin(isAtOnce = false) {
+    /**
+     * @param {boolean} [isAtOnce] - otherwise the globe turns to the first flight, from wherever it is
+     * @param {{ width: number, height: number, top: number }} [on] - the screen as it is now, see update
+     */
+    begin(isAtOnce = false, on = screen) {
+      screen = on
       if (strength === 0 && seconds > 0) {
         goOn()
         seconds = isStill ? shown.script.still : 0
       }
-      const { fromAfar: quaternion } = shown, up = new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion)
-      const ms = isAtOnce ? 0 : Math.max(1800, globeCamera.goTo({ quaternion, up, distance: away, fov: AFAR_FOV }))
+      const ms = isAtOnce ? 0 : Math.max(1800, globeCamera.goTo(look(shown).fromAfar))
       from = ms ? strength : 1; to = 1; sinceChange = 0; changeMs = ms || 1
       strength = from
       group.visible = true
@@ -218,7 +240,8 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
     update(ms, isWaiting, { width, height, top }, layers = { moon: 1, aurora: 1 }, under = camera) {
       sinceChange += ms
       strength = from + (to - from) * ease(sinceChange / changeMs)
-      away = distanceFor(halfOnScreen(width, height) / (height / 2), AFAR_FOV)
+      const isResized = width !== screen.width || height !== screen.height
+      screen = { width, height, top }
       if (opening.isOver) { group.visible = false; return }
 
       if (!isStill && !isWaiting && (to === 0 || strength > 0.95)) seconds += Math.min(ms, 50) / 1000 * PACE      // after a hiccup, carry on instead of jumping
@@ -229,16 +252,22 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
       }
       if (seconds >= shown.script.length) { seconds -= shown.script.length; goOn() }
 
-      const { script, fromAfar } = shown
+      // The search panel may open or close: the view from afar follows only while nobody sees it
+      if (isResized || isWaiting || closeness === 1) look(shown)
+      if (isResized && next) look(next)
+
+      const { script } = shown
       const fadesOut = 1 - during(seconds, [script.turn[0], script.turn[0] + 2.2])
       closeness = isStill ? 0 : closeAt(seconds, script)
       presence = isStill ? 1 : during(seconds, [0, 2]) * fadesOut
 
-      // From afar: the whole globe in the middle of the screen, drifting a little
-      above.quaternion.copy(fromAfar)
-      if (isTurning()) above.quaternion.slerp(next.fromAfar, during(seconds, script.turn))
-      if (!isStill) above.quaternion.multiply(drift.setFromAxisAngle(upwards, -4 * Math.cos(seconds / script.length * 2 * Math.PI) * Math.PI / 180))
-      above.position.set(0, 0, away).applyQuaternion(above.quaternion)
+      // From afar the globe drifts a little
+      const view = isTurning() ? between(shown.fromAfar, next.fromAfar, during(seconds, script.turn)) : shown.fromAfar
+      above.quaternion.copy(view.quaternion)
+      if (!isStill) above.quaternion.multiply(drift.setFromAxisAngle(upwards, -DRIFT[width < height ? 'upright' : 'wide'] * Math.cos(seconds / script.length * 2 * Math.PI) * Math.PI / 180))
+      above.position.set(0, 0, view.distance).applyQuaternion(above.quaternion)
+      above.fov = view.fov
+      above.centreY = view.centreY ?? 0.5
 
       stage.show(shown.flight, seconds, {
         follow: isStill ? 0 : 1, above, under, strength, layers, ms,

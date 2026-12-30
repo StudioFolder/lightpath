@@ -63,6 +63,11 @@ const PANEL_UPDATE_MS = 30        // how often the slider and times follow the p
 const LOADING_WAIT_MS = 5000      // a flight waits this long at most for the rest of the globe to load
 
 const screenSize = () => ({ width: window.innerWidth, height: window.innerHeight })
+/** How far down the search panel reaches. */
+const searchPanelBottom = () => {
+  const parts = [...document.querySelector('.flight-input-wrapper').children].filter(part => !part.matches('.flight-action-row:not(.visible)'))
+  return Math.max(...parts.map(part => part.getBoundingClientRect().bottom))
+}
 
 const isMotionReduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -1045,7 +1050,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       warmUp: (thing) => thing.isTexture ? renderer.initTexture(thing) : renderer.compile(thing, camera, scene),
     }
     const opening = createOpeningFlight({ ...forFlights, camera, globeCamera, home: HOME_DISTANCE, seeAurora: seeAuroraAlong, isStill: isMotionReduced() })
-    const searched = createSearchedFlight({ ...forFlights, camera, globeCamera })
+    const searched = createSearchedFlight({ ...forFlights, camera, globeCamera, isStill: isMotionReduced() })
     scene.add(opening.group, searched.group)
     for (const group of [opening.group, moon.group]) renderer.compile(group, camera, scene)      // now, not when the plane or the moon first appears
     openingRef.current = opening
@@ -1053,7 +1058,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     if (isOpening) opening.begin(true)
 
     // Touching the globe ends the opening flights. Turning it leaves the plane, while the flight goes on
-    let touchedAt = null
+    let touchedAt = null, isTurningGlobe = false
     const onPointerDown = ({ clientX, clientY, pointerType }) => {
       setIsOpening(false)
       touchedAt = { clientX, clientY, far: pointerType === 'mouse' ? 4 : 8 }
@@ -1061,10 +1066,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     const onPointerMove = ({ clientX, clientY }) => {
       if (!touchedAt || Math.hypot(clientX - touchedAt.clientX, clientY - touchedAt.clientY) < touchedAt.far) return
       touchedAt = null
+      isTurningGlobe = true
       globeCamera.letGo()
       if (searched.leavePlane()) setFollowPlaneMode(false)
     }
-    const onPointerUp = () => { touchedAt = null }
+    const onPointerUp = () => { touchedAt = null; isTurningGlobe = false }
     renderer.domElement.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('pointermove', onPointerMove)
     for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, onPointerUp)
@@ -1113,6 +1119,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         isPlaying: isPlayingRef.current,
         isWaiting: !isReady || !opening.isOver,
         isFollowing: followPlaneModeRef.current,
+        isTurning: isTurningGlobe,
         isScrubbing: isScrubbingRef.current,
         screen, layers,
       })
@@ -1316,7 +1323,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       const opening = openingRef.current
       if (!opening) return
       if (isOpening) {
-        if (opening.isEnding) opening.begin()
+        if (opening.isEnding) opening.begin(false, { ...screenSize(), top: searchPanelBottom() })
         return
       }
       if (!opening.isEnding) opening.end(departureAirport ?? arrivalAirport)      // above the city just chosen, or else where the flight is
@@ -1365,10 +1372,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
     useEffect(() => {
       const wrapper = document.querySelector('.flight-input-wrapper')
-      const measure = () => {
-        const parts = [...wrapper.children].filter(part => !part.matches('.flight-action-row:not(.visible)'))
-        panelBottomRef.current = Math.max(...parts.map(part => part.getBoundingClientRect().bottom))
-      }
+      const measure = () => { panelBottomRef.current = searchPanelBottom() }
       const observer = new ResizeObserver(measure)
       observer.observe(wrapper)
       window.addEventListener('resize', measure)

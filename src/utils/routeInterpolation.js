@@ -87,12 +87,14 @@ function createEvenCurve(xs, ys) {
   }
 }
 
-const TURN_KM = 250      // the camera's course is that of the stretches up to this long on each side of the plane
+// The camera has a path of its own: an average of what was flown up to so many km before and after
+// the plane, or up to this share of a shorter flight
+const CALM_KM = 2000, CALM_SHARE = 0.45
 
 /**
  * The path a real flight took, for layOut in flightScene.js: where the plane is, which way it
- * flies, which way the camera looks, and how the share of the time and the share of the path go
- * together. Speeds change gradually from one track point to the next, so nothing jerks.
+ * flies, the calmer path that the camera follows, and how the share of the time and the share of
+ * the path go together. Speeds change gradually from one track point to the next, so nothing jerks.
  *
  * @param {Array} controlPoints - Array of { lat, lon, timestamp }, from take-off to landing
  * @param {number} tension      - as given to RouteCurve
@@ -117,21 +119,24 @@ export function createFlownPath(controlPoints, tension) {
   const ground = curve.getSpacedPoints(steps).map(point => point.normalize())
   const km = ground.slice(1).reduce((sum, point, i) => sum + point.angleTo(ground[i]), 0) * 6371
 
-  // The camera's course, an average of a wide stretch around the plane, less and less with the distance. Before the start and
-  // after the end the path goes on in a mirror, or the camera would feel the ends
-  const reach = Math.round(Math.min(TURN_KM / km, 0.3) * steps)
+  // The camera's own path: every place is an average of a wide stretch around it, less and less with the
+  // distance, so the turns of the plane even out. Beyond its two ends the path goes on turned around them:
+  // so the camera's starts and ends where the plane's does, and has no turns where that has none
+  const reach = Math.round(Math.min(CALM_KM / km, CALM_SHARE) * steps)
   const beyond = (i) => {
     if (i >= 0 && i <= steps) return ground[i]
-    const end = i < 0 ? 0 : steps
-    return ground[end].clone().multiplyScalar(2).sub(ground[2 * end - i])
+    const end = ground[i < 0 ? 0 : steps], point = ground[i < 0 ? -i : 2 * steps - i]
+    return end.clone().multiplyScalar(2 * end.dot(point)).sub(point)
   }
-  const courses = ground.map((_, i) => {
-    const course = new THREE.Vector3()
+  const wide = Array.from({ length: steps + 2 * reach + 1 }, (_, i) => beyond(i - reach))
+  const calm = ground.map((point, i) => {
+    const place = point.clone(), course = new THREE.Vector3()
     for (let k = 1; k <= reach; k++) {
-      const weight = Math.sin(Math.PI * k / (reach + 1))
-      course.addScaledVector(beyond(i + k), weight).addScaledVector(beyond(i - k), -weight)
+      const before = wide[i + reach - k], after = wide[i + reach + k], angle = Math.PI * k / (reach + 1)
+      place.addScaledVector(before, 0.5 + 0.5 * Math.cos(angle)).addScaledVector(after, 0.5 + 0.5 * Math.cos(angle))
+      course.addScaledVector(before, -Math.sin(angle)).addScaledVector(after, Math.sin(angle))
     }
-    return course.normalize()
+    return { place: place.normalize(), course: course.normalize() }
   })
 
   const here = new THREE.Vector3(), before = new THREE.Vector3()
@@ -144,13 +149,14 @@ export function createFlownPath(controlPoints, tension) {
       pointAt(u - 0.0005, before)
       return onGround(pointAt(u + 0.0005, out).sub(before), u)
     },
-    courseAt: (u, out) => {
+    guideAt: (u, place, course) => {
       // Between three of them, so that the turn itself changes gradually too
       const at = along(u) * steps, i = Math.round(at), f = at - i
-      out.copy(courses[i]).multiplyScalar(0.75 - f * f)
-      out.addScaledVector(courses[i === 0 ? 1 : i - 1], (0.5 - f) ** 2 / 2)
-      out.addScaledVector(courses[i === steps ? steps - 1 : i + 1], (0.5 + f) ** 2 / 2)
-      return onGround(out, u)
+      const parts = [[calm[Math.max(0, i - 1)], (0.5 - f) ** 2 / 2], [calm[i], 0.75 - f * f], [calm[Math.min(steps, i + 1)], (0.5 + f) ** 2 / 2]]
+      place.set(0, 0, 0); course.set(0, 0, 0)
+      for (const [part, weight] of parts) { place.addScaledVector(part.place, weight); course.addScaledVector(part.course, weight) }
+      place.normalize()
+      course.addScaledVector(place, -course.dot(place)).normalize()
     },
     placeAt: createEvenCurve(shares, places),
     shareAt: createEvenCurve(places, shares),
