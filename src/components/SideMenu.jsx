@@ -61,7 +61,7 @@ const Choice = ({ name, options, chosen, onChoose, isDisabled }) => (
   </div>
 )
 
-/** On phones: a tick, or a dot in the group where only one can be on */
+/** A tick, or a dot in the group where only one can be on */
 const Mark = ({ isDot }) => (
   <svg className={`layer-mark ${isDot ? 'dot' : 'tick'}`} viewBox="0 0 20 20" aria-hidden="true">
     <circle cx="10" cy="10" r="9.375" />
@@ -69,8 +69,8 @@ const Mark = ({ isDot }) => (
   </svg>
 )
 
-/** How the globe is seen, then what it shows, as one list of switches */
-function Layers({ choices, groups, isInMenu }) {
+/** How the globe is seen, then what it shows, as one list */
+function Layers({ choices, groups }) {
   const list = groups.map(({ name, layers, isOneAtATime }) => (
     <div key={name} role="group" aria-label={name}>
       <h3>{name}</h3>
@@ -88,10 +88,9 @@ function Layers({ choices, groups, isInMenu }) {
             letGo(e)
           }}
         >
-          {isInMenu && <Mark isDot={isOneAtATime} />}
+          <Mark isDot={isOneAtATime} />
           <span className="layer-name">{name}</span>
-          {!isInMenu && letter && <kbd className="layer-letter" aria-hidden="true">{String.fromCodePoint(letter.codePointAt(0) - 65 + 0x24B6)}</kbd>}
-          {!isInMenu && <span className="layer-switch" />}
+          {letter && <kbd className="layer-letter" aria-hidden="true">{String.fromCodePoint(letter.codePointAt(0) - 65 + 0x24B6)}</kbd>}
         </button>
       ))}
     </div>
@@ -156,7 +155,7 @@ export default function SideMenu({ page, onPage, texts, choices, groups, auroraN
   const contents = {
     about: <About text={texts.about} />,
     data: <Data text={texts.data} auroraNote={auroraNote} />,
-    layers: <Layers choices={choices} groups={groups} isInMenu={isInMenu} />,
+    layers: <Layers choices={choices} groups={groups} />,
   }
 
   const word = (id, isOpen, controls) => (

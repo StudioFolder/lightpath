@@ -112,6 +112,47 @@ function shortestPath(from, to) {
 }
 
 /**
+ * The middle of a path, seen with this side up: as far from its farthest places on the left as on the
+ * right, and from the highest as from the lowest.
+ *
+ * @param {THREE.Vector3[]} places - along the path
+ * @param {THREE.Vector3} centre - near the middle. It is moved there
+ * @param {(centre: THREE.Vector3) => THREE.Vector3} upAt - at a right angle to the centre
+ */
+export function moveToMiddle(places, centre, upAt) {
+  const middleOf = (angles) => (Math.min(...angles) + Math.max(...angles)) / 2
+  const right = new THREE.Vector3()
+  for (let i = 0; i < 6; i++) {
+    const up = upAt(centre)
+    right.crossVectors(up, centre)
+    const aside = middleOf(places.map(place => Math.atan2(place.dot(right), place.dot(centre))))
+    const higher = middleOf(places.map(place => Math.asin(Math.min(1, Math.max(-1, place.dot(up))))))
+    centre.multiplyScalar(Math.cos(aside)).addScaledVector(right, Math.sin(aside))
+    centre.multiplyScalar(Math.cos(higher)).addScaledVector(up, Math.sin(higher)).normalize()
+  }
+}
+
+/**
+ * How to look at a whole route from above (see viewOfRoute): at the middle of the path itself, which can be
+ * far from the shortest line between its ends (over the pole, instead of over Siberia), and with both ends
+ * level. Up is north, or where it can't be, on routes between north and south or over a pole, the side that
+ * has the departure on the left.
+ *
+ * @param {(u: number, out: THREE.Vector3) => THREE.Vector3} pointAt
+ * @returns {{ centre: THREE.Vector3, level: THREE.Vector3 }} the place to look at, and up
+ */
+function frame(pointAt) {
+  const places = Array.from({ length: 33 }, (_, i) => pointAt(i / 32, new THREE.Vector3()))
+  const across = places.at(-1).clone().sub(places[0]), level = new THREE.Vector3()
+  const centre = places.reduce((sum, place) => sum.add(place), new THREE.Vector3()).normalize()
+  const levelAt = (centre) => level.crossVectors(centre, across).normalize()
+  if (across.length() < 1e-6) return { centre, level: level.set(0, 1, 0) }
+  moveToMiddle(places, centre, levelAt)
+  if (levelAt(centre).y < -0.34) level.negate()
+  return { centre, level }
+}
+
+/**
  * @param {object} flight
  * @param {{ lat: number, lon: number, code: string }} flight.from
  * @param {{ lat: number, lon: number, code: string }} flight.to
@@ -130,11 +171,7 @@ export function layOut({ from, to, departure, lasts = estimateFlightHours(distan
     return getSunAngle(lat, lon, new Date(leaves + shareAt(u) * lasts))
   }
 
-  // Seen from above, the route is level (see viewOfRoute), and this is up. North, or on routes between
-  // north and south, where it can't be, the side that has the departure on the left
-  const level = new THREE.Vector3().crossVectors(pointAt(0, new THREE.Vector3()), pointAt(1, new THREE.Vector3())).normalize()
-  if (level.lengthSq() < 0.5) level.set(0, 1, 0)
-  if (level.y < -0.34) level.negate()
+  const { centre, level } = frame(pointAt)
 
   // Sunsets and sunrises, found in hundredths of the way. Each time goes above the line, or below it
   // if it would cover the time before it
@@ -159,7 +196,7 @@ export function layOut({ from, to, departure, lasts = estimateFlightHours(distan
   const side = point.cross(heading).y >= 0 ? 1 : -1
   const isAuroraInView = pointAt(darkest, new THREE.Vector3()).y > 0
 
-  return { from, to, km, leaves, lasts, isFlown, pointAt, headingAt, guideAt, placeAt, shareAt, sunAngleAt, changes, side, level, script: writeScript(km, side, isAuroraInView, isCalm ? CALM : QUICK) }
+  return { from, to, km, leaves, lasts, isFlown, pointAt, headingAt, guideAt, placeAt, shareAt, sunAngleAt, changes, side, centre, level, script: writeScript(km, side, isAuroraInView, isCalm ? CALM : QUICK) }
 }
 
 /** Places along a route, for the moon and the daylight: when the plane is there, and how long it takes to fly past each. */
