@@ -1,12 +1,13 @@
 import * as THREE from 'three'
 import { getFlightScale, latLonToVector3, sizeOnScreen, distanceFor, fovFor, slopeOf, halfOnScreen } from './geoUtils.js'
-import { ease, mix } from './flightScene.js'
+import { ease, mix, moveToMiddle } from './flightScene.js'
 import { LABEL } from './sceneUtils.js'
 
 export const USUAL_FOV = 75
 const ROOM = 0.2                 // how much the controls may change the distance once it is set
 const FASTEST = 60               // degrees a second
 const NORTH = new THREE.Vector3(0, 1, 0)
+const BAR = 100, PANEL = 360     // pixels at the top and at the bottom of a wide screen where a level route shouldn't be: the search pill, and the panel of the flight
 
 // A view of the globe is { quaternion, up, distance, fov }. The camera looks at the centre; up is the
 // axis that the globe turns around when it is dragged sideways: north, or level with a route.
@@ -42,7 +43,8 @@ export function between(from, to, share) {
  * narrow for the route the globe gets smaller, but not smaller than the whole globe of the opening
  * flights, unless the labels of the airports would be cut.
  *
- * On a screen that is wider than tall the route is level. On an upright one it leans, towards the
+ * On a screen that is wider than tall the route is level, and goes up if a bend in it would be behind
+ * the panel at the bottom. On an upright one it leans, towards the
  * corners of the room between the top of the screen and the panel at the bottom: there is more of
  * it that way, and the globe can stay larger than the screen is wide. The end that is further north
  * goes up, or the arrival on a route from east to west.
@@ -57,27 +59,36 @@ export function between(from, to, share) {
  * @param {number} [options.fov] - how wide the camera sees at most: less, from farther away, shows a larger globe for the same length of route
  * @param {number} [options.largest] - of the globe, see sizeOnScreen
  */
-export function viewOfRoute({ km, pointAt, guideAt, level }, { width, height }, {
+export function viewOfRoute({ km, pointAt, guideAt, centre, level }, { width, height }, {
   at, room = { top: 0.12, bottom: 0.62 }, centreY = 0.5, leaning = Math.min(1, Math.max(0, (1 - width / height) / 0.5)),
   fov: widest = USUAL_FOV, largest = sizeOnScreen(getFlightScale(km).cameraRadius, USUAL_FOV),
 } = {}) {
   const HIGH = centreY - (room.top + room.bottom) / 2                  // of the height: how far the route is above the middle of the globe
   const MARGIN = Math.min(80, width * 0.14), EDGE = 6, RIM = 8         // pixels to the sides of the screen, from the route and from its labels; degrees from the edge of the globe
   const places = Array.from({ length: 17 }, (_, i) => pointAt(i / 16, new THREE.Vector3()))
-  const middle = places[0].clone().add(places.at(-1))
-  if (at !== undefined || middle.lengthSq() < 0.1) guideAt(at ?? 0.5, middle, new THREE.Vector3())
-  middle.normalize()
 
-  const along = new THREE.Vector3().crossVectors(level, pointAt(0.5, new THREE.Vector3())).normalize()      // to the right, when the route is level
+  const along = new THREE.Vector3().crossVectors(level, centre).normalize()      // to the right, when the route is level
   const isRightUp = Math.abs(along.y) > 0.15 ? along.y > 0 : places.at(-1).dot(along) > places[0].dot(along)
 
   const smallest = Math.min(largest, halfOnScreen(width, height) / (height / 2))
   const corners = Math.atan2((room.bottom - room.top) / 2 * height, width / 2 - MARGIN)
-  const up = new THREE.Vector3(), eye = new THREE.Vector3(), right = new THREE.Vector3(), upright = new THREE.Vector3()
+  const eye = new THREE.Vector3(), right = new THREE.Vector3(), upright = new THREE.Vector3()
+
+  // The middle of the picture and up, for a route that leans so much. A path with a bend has another middle at every angle
+  const frames = new Map()
+  const frameFor = (lean) => {
+    if (!frames.has(lean)) {
+      const up = level.clone().multiplyScalar(Math.cos(lean)).addScaledVector(along, (isRightUp ? 1 : -1) * Math.sin(lean)).normalize(), middle = centre.clone()
+      if (at !== undefined) guideAt(at, middle, new THREE.Vector3())
+      else if (lean) moveToMiddle(places, middle, (middle) => up.addScaledVector(middle, -up.dot(middle)).normalize())
+      frames.set(lean, { middle, up })
+    }
+    return frames.get(lean)
+  }
 
   /** The route leaning so much, and so far above the middle of a globe of this size: the view, and whether it fits. */
   const look = (lean, high, size) => {
-    up.copy(level).multiplyScalar(Math.cos(lean)).addScaledVector(along, (isRightUp ? 1 : -1) * Math.sin(lean)).normalize()
+    const { middle, up } = frameFor(lean)
     let distance = distanceFor(size, widest), fov = widest, low = 0, farthest = 0
     for (let i = 0; i < 6; i++) {
       low = Math.asin(Math.min(0.9, 2 * high * slopeOf(fov) * (distance - 2 * Math.cos(low)) / 2))
@@ -99,11 +110,22 @@ export function viewOfRoute({ km, pointAt, guideAt, level }, { width, height }, 
       return Math.abs(across[end] + x / Math.hypot(x, y) * (LABEL.width / 2 + LABEL.gap)) + LABEL.width / 2 < width / 2 - EDGE
     })
     const fits = isInTheRoom && areLabelsIn && (size <= smallest || Math.max(...across.map(Math.abs)) < width / 2 - MARGIN)
-    return { view: { ...viewFrom(eye, { up, distance, fov }), centreY }, fits }
+    return { view: { ...viewFrom(eye, { up, distance, fov }), centreY }, fits, highest: Math.max(...heights), lowest: Math.min(...heights) }
+  }
+  /** How far a level route is above the middle of the globe: more if it would be behind the panel, as long as there is room above it. */
+  const highFor = (size) => {
+    let high = HIGH
+    for (let i = 0; i < 8 && width > height && at === undefined; i++) {
+      const { highest, lowest } = look(0, high, size)
+      const up = Math.min(PANEL - height * (1 - centreY) - lowest, height * centreY - BAR - highest)
+      if (up < 1) break
+      high += up / height
+    }
+    return high
   }
   const largestThatFits = (lean) => {
     for (let size = largest; ; size = Math.max(smallest, size - 0.02)) {
-      const { view, fits } = look(lean, HIGH, size)
+      const { view, fits } = look(lean, lean ? HIGH : highFor(size), size)
       if (fits || at !== undefined || size === smallest) return { view, fits }
     }
   }

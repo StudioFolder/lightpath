@@ -23,7 +23,7 @@ const check = (name, test) => {
   try { test(); console.log(`  ok    ${name}`) } catch (error) { failures++; console.error(`  FAIL  ${name}: ${error.message}`) }
 }
 
-const AT = { LHR: [51.47, -0.46], CDG: [49.01, 2.55], HND: [35.55, 139.78], JFK: [40.64, -73.78], MXP: [45.63, 8.73], FCO: [41.8, 12.24], LIN: [45.45, 9.28], SYD: [-33.95, 151.18], EZE: [-34.82, -58.54], AMS: [52.31, 4.76], SCL: [-33.39, -70.79], SIN: [1.35, 103.99], ZRH: [47.46, 8.55], CPT: [-33.96, 18.6] }
+const AT = { LHR: [51.47, -0.46], CDG: [49.01, 2.55], HND: [35.55, 139.78], JFK: [40.64, -73.78], MXP: [45.63, 8.73], FCO: [41.8, 12.24], LIN: [45.45, 9.28], SYD: [-33.95, 151.18], EZE: [-34.82, -58.54], AMS: [52.31, 4.76], SCL: [-33.39, -70.79], SIN: [1.35, 103.99], ZRH: [47.46, 8.55], CPT: [-33.96, 18.6], HEL: [60.32, 24.96] }
 const place = (code) => ({ lat: AT[code][0], lon: AT[code][1], code })
 const estimated = (from, to, departure = '2027-01-15T11:00Z') => layOut({ from: place(from), to: place(to), departure })
 
@@ -41,6 +41,13 @@ function flown(from, to, hours, departure = '2027-01-15T11:00Z') {
   }
   points.push({ ...place(to), timestamp: new Date(leaves + hours * 3_600_000).toISOString() })
   return layOut({ from: place(from), to: place(to), departure, lasts: hours * 3_600_000, path: createFlownPath(points, 1) })
+}
+
+/** Tokyo to Helsinki over the Bering Strait and the pole, as AY62 flew it on 30 December 2026: far from the shortest line, over Siberia. */
+function overThePole(departure = '2027-01-15T11:00Z') {
+  const track = [[0, AT.HND], [1.6, [44.64, 151.48]], [3.1, [54.54, 164.66]], [5, [64.44, -169.76]], [6.4, [75.67, -167.31]], [7.8, [87, -179.12]], [8.6, [86.3, 27.69]], [10, [74.97, 23.55]], [11.1, [66.83, 24.99]], [12.08, AT.HEL]]
+  const points = track.map(([hours, [lat, lon]]) => ({ lat, lon, timestamp: new Date(Date.parse(departure) + hours * 3_600_000).toISOString() }))
+  return layOut({ from: place('HND'), to: place('HEL'), departure, lasts: 12.08 * 3_600_000, path: createFlownPath(points, 1) })
 }
 
 const LAPTOP = { width: 1440, height: 820, top: 78, bottom: 600 }
@@ -126,6 +133,7 @@ const FLIGHTS = {
   'New York to Singapore': estimated('JFK', 'SIN'), 'London to Sydney': estimated('LHR', 'SYD'), 'Milan to Cape Town': estimated('MXP', 'CPT'),
   'London to Paris': estimated('LHR', 'CDG'), 'Milan to Rome': estimated('LIN', 'FCO', '2027-03-10T17:00Z'), 'Milan to Zurich': estimated('MXP', 'ZRH'),
   'a real flight, London to Tokyo': flown('LHR', 'HND', 13.6), 'a real flight, Amsterdam to London': flown('AMS', 'LHR', 0.9), 'a real flight, Singapore to Milan': flown('SIN', 'MXP', 13),
+  'a real flight, Tokyo to Helsinki over the pole': overThePole(),
 }
 for (const [name, route] of Object.entries(FLIGHTS)) {
   for (const [where, screen] of Object.entries({ 'a laptop': LAPTOP, 'a low window': LOW, 'a phone': PHONE })) {
@@ -134,7 +142,8 @@ for (const [name, route] of Object.entries(FLIGHTS)) {
     let seconds = 0
     check(`${name} on ${where}`, () => {
       seconds = app.finish()
-      const { fastest, turn } = isSmooth(app)
+      // Over the pole the camera has to turn a lot on its way to the plane: about 87° a second, for a moment
+      const { fastest, turn } = isSmooth(app, name.includes('over the pole') ? { fastest: 90 } : {})
       assert.deepEqual(app.hidden, [], `the plane out of sight: ${app.hidden.slice(0, 4).join('; ')}`)
       if (where === 'a laptop') console.log(`        ${Math.round(route.km)} km in ${seconds.toFixed(0)} s, ${fastest.toFixed(0)}° a second at most, ${turn.toFixed(2)} from one frame to the next`)
     })
@@ -272,6 +281,30 @@ for (const [name, route] of Object.entries({ 'London to Tokyo': FLIGHTS['London 
       isSmooth(app, { fastest: 130, turn: 6, climb: 0.2 })
     })
   }
+}
+
+/** Where the whole route is on the screen, in shares of its width and height. */
+const placesOf = (route, screen) => {
+  const { quaternion, distance, fov } = viewOfRoute(route, screen), camera = new THREE.PerspectiveCamera(fov, screen.width / screen.height, 0.01, 1000)
+  camera.quaternion.copy(quaternion)
+  camera.position.set(0, 0, distance).applyQuaternion(quaternion)
+  camera.updateMatrixWorld()
+  return Array.from({ length: 61 }, (_, i) => {
+    const at = route.pointAt(i / 60, new THREE.Vector3()), isSeen = at.angleTo(camera.position) < Math.acos(2 / distance)
+    at.multiplyScalar(2.01).project(camera)
+    return { x: (at.x + 1) / 2, y: (1 - at.y) / 2, isSeen }
+  })
+}
+for (const [where, screen] of Object.entries({ 'a laptop': LAPTOP, 'a small laptop': { width: 1190, height: 690 }, 'a phone': PHONE })) {
+  check(`a path over the pole is in the middle of the picture, the departure on the left, clear of the panel: on ${where}`, () => {
+    const places = placesOf(overThePole(), screen), xs = places.map(({ x }) => x), ys = places.map(({ y }) => y)
+    const top = Math.min(...ys), bottom = Math.max(...ys), panel = screen === PHONE ? 0.62 : 1 - 330 / screen.height
+    assert.ok(places.every(({ isSeen }) => isSeen), 'some of it is behind the globe')
+    assert.ok(xs[0] < 0.35 && xs.at(-1) > 0.65, `from ${xs[0].toFixed(2)} to ${xs.at(-1).toFixed(2)}`)
+    assert.ok(Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - 0.5) < 0.03, 'not in the middle, from left to right')
+    assert.ok(top > 0.15 && bottom < panel, `between ${top.toFixed(2)} and ${bottom.toFixed(2)} of the height`)
+    if (screen !== PHONE) assert.ok(Math.abs(ys[0] - ys.at(-1)) < 0.01, 'its ends are not level')
+  })
 }
 
 check('from above: Pause, the slider, turning the globe, and back to the plane', () => {
