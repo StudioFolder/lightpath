@@ -1930,8 +1930,8 @@ canvas {
   /* transform: translateY(1px); */
 }
 
-.footer-info .separator {
-  margin: 0 6px;
+.footer-info .apart {
+  margin-left: 19px;
 }
 
 /* The name of the time zone or airspace under the mouse: the glass of the panels, like the labels on the globe */
@@ -2270,8 +2270,8 @@ canvas {
   color: rgba(255, 255, 255, 0.5);
 }
 
-.mobile-menu-footer .separator {
-  margin: 0 6px;
+.mobile-menu-footer .apart {
+  margin-left: 19px;
 }
 
 .mobile-menu-footer .share-link {
@@ -2858,21 +2858,18 @@ canvas {
     display: none;
   }
 
-  /* === OFF-CANVAS MOBILE MENU === */
+  /* === MOBILE MENU: over the globe, which can still be turned around it === */
   .mobile-menu-offcanvas {
     position: fixed;
-    top: 70px;
+    top: 70px;      /* like the search panel */
     right: 0;
+    bottom: 0;
     left: 0;
-    width: 100%;
-    height: calc(100% - 70px);
     z-index: 200;
     display: flex;
     flex-direction: column;
     color: white;
-    padding-top: 8px;
-    background: transparent;
-    pointer-events: auto;
+    pointer-events: none;
   }
 
   .bw-mode .mobile-menu-offcanvas {
@@ -2884,17 +2881,36 @@ canvas {
     flex-direction: column;
     flex: 1;
     min-height: 0;
+    margin-bottom: 12px;
+  }
+
+  .mobile-menu-content-wrap > *,
+  .mobile-menu-bottom > * {
+    pointer-events: auto;
+  }
+
+  .mobile-menu-bottom {
+    position: relative;
+    transition: opacity 0.25s ease;
+    animation: footer-in 0.3s ease;
+  }
+
+  .mobile-menu-footer {
+    padding: 4px 22px 16px;
+  }
+
+  .mobile-menu-offcanvas.closing .mobile-menu-bottom {
     opacity: 0;
-    transition: opacity 0.3s ease;
   }
 
-  .mobile-menu-content-wrap.visible {
-    opacity: 1;
-    transition: opacity 0.3s ease;
-  }
+  @keyframes footer-in { from { opacity: 0; } }
 
-  .mobile-menu-spacer {
-    margin-top: auto;
+  .mobile-menu-bottom::before {      /* the globe behind the footer can be bright */
+    content: '';
+    position: absolute;
+    inset: -80px 0 0;
+    z-index: -1;
+    background: linear-gradient(transparent, var(--bg-color) 80%);
   }
 
   /* No canvas movement - just fade overlays */
@@ -2928,32 +2944,6 @@ canvas {
     transform: translateY(-3.5px) rotate(-45deg);
   }
 
-  .mobile-menu-overlay-bg {
-    position: fixed;
-    top: -100px;
-    bottom: -100px;
-    left: 0;
-    right: 0;
-    background: linear-gradient(to bottom, var(--bg-color) 10%, transparent 180%);
-    z-index: 90;
-    opacity: 0;
-    transition: opacity 0.3s ease;
-  }
-
-  .mobile-menu-overlay-bg.open {
-    opacity: 1;
-    transition: opacity 0.3s ease;
-  }
-
-  .mobile-menu-overlay-bg.closing {
-    opacity: 0;
-    transition: opacity 0.3s ease;
-  }
-
-  .mobile-menu-overlay-bg.bw {
-    background: linear-gradient(to bottom, rgba(245, 245, 245, 0.97) 10%, rgba(245, 245, 245, 0.5) 120%);
-  }
-  
 }
 
 /* ========================================

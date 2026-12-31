@@ -117,10 +117,10 @@ function App() {
 
   // UI State
   const [showAirports, setShowAirports] = useState(true)
-  const [showGraticule, setShowGraticule] = useState(true)
+  const [globeLines, setGlobeLines] = useState('graticule')  // 'graticule', 'timezones', 'airspace', or null: one at a time
   const [, setShowPlaneIcon] = useState(true)
-  const [showTimezones, setShowTimezones] = useState(false)
-  const [showFirRegions, setShowFirRegions] = useState(false)
+  const showGraticule = globeLines === 'graticule', showTimezones = globeLines === 'timezones', showFirRegions = globeLines === 'airspace'
+  const toggleGlobeLines = (id) => setGlobeLines(current => current === id ? null : id)
   const [showMoonPath, setShowMoonPath] = useState(true)
   const [showAurora, setShowAurora] = useState(true)
   const [showSeaIce, setShowSeaIce] = useState(true)
@@ -2035,8 +2035,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
 
       const handleMouseMove = (e) => {
-        // With both layers on, the airspace is the one named
-        if (!showTimezones || showFirRegions || !tooltipRef.current || !cameraRef.current || !sceneRef.current || searchedRef.current?.closeness > 0) {
+        if (!showTimezones || !tooltipRef.current || !cameraRef.current || !sceneRef.current || searchedRef.current?.closeness > 0) {
           if (tooltipRef.current && !showFirRegions) tooltipRef.current.style.display = 'none'
           if (highlightedTimezoneRef.current !== null) resetHighlight()
           return
@@ -2371,19 +2370,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           })
         }
 
-        // T for timezones toggle
+        // T, G and F for timezones, graticule and airspace: each takes the place of the others
         if (e.key === 't' || e.key === 'T') {
-          setShowTimezones(prev => !prev)
+          toggleGlobeLines('timezones')
         }
 
-        // G for graticule toggle
         if (e.key === 'g' || e.key === 'G') {
-          setShowGraticule(prev => !prev)
+          toggleGlobeLines('graticule')
         }
 
-        // F for FIR regions toggle
         if (e.key === 'f' || e.key === 'F') {
-          setShowFirRegions(prev => !prev)
+          toggleGlobeLines('airspace')
         }
 
         // N for the aurora (northern lights)
@@ -2841,20 +2838,35 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       { name: 'Globe', layers: [
         { id: 'sea-ice', name: 'Sea Ice', letter: 'I', isOn: showSeaIce, onToggle: () => setShowSeaIce(!showSeaIce) },
         { id: 'airports', name: 'Airports', letter: 'A', isOn: showAirports, onToggle: () => setShowAirports(!showAirports) },
-        { id: 'graticule', name: 'Graticule', letter: 'G', isOn: showGraticule, onToggle: () => setShowGraticule(!showGraticule) },
-        { id: 'timezones', name: 'Timezones', letter: 'T', isOn: showTimezones, onToggle: () => setShowTimezones(!showTimezones) },
-        { id: 'airspace', name: 'Airspace', letter: 'F', isOn: showFirRegions, onToggle: () => setShowFirRegions(!showFirRegions) },
       ] },
-      { name: 'View', layers: [
-        { id: 'follow', name: 'Follow Plane', isOn: followPlaneMode, onToggle: () => setFollowPlaneMode(!followPlaneMode), isDisabled: !flightResults },
-        { id: 'paper', name: 'Paper Mode', isOn: isBWMode, onToggle: () => setIsBWMode(!isBWMode) },
+      { name: 'Lines', isOneAtATime: true, layers: [
+        { id: 'graticule', name: 'Graticule', letter: 'G', isOn: showGraticule, onToggle: () => toggleGlobeLines('graticule') },
+        { id: 'timezones', name: 'Timezones', letter: 'T', isOn: showTimezones, onToggle: () => toggleGlobeLines('timezones') },
+        { id: 'airspace', name: 'Airspace', letter: 'F', isOn: showFirRegions, onToggle: () => toggleGlobeLines('airspace') },
       ] },
+    ]
+
+    // Not layers but ways of seeing: Follow Plane on or off, and Paper Mode off or on
+    const viewChoices = [
+      { name: 'View', options: ['Plane', 'Globe'], chosen: followPlaneMode ? 'Plane' : 'Globe', onChoose: (option) => setFollowPlaneMode(option === 'Plane'), isDisabled: !flightResults },
+      { name: 'Mode', options: ['Screen', 'Paper'], chosen: isBWMode ? 'Paper' : 'Screen', onChoose: (option) => setIsBWMode(option === 'Paper') },
     ]
 
     // Where the aurora's strength comes from. None while it is worked out for another flight, or when the layer is off
     const isNoteCurrent = showAurora && auroraNote?.flightResults === flightResults && auroraNote.isOpening === isOpening
     const auroraSource = isNoteCurrent ? `On ${flightResults || isOpening ? 'this flight' : 'the globe'}: ${auroraNote.label}` : null
-    const menu = { page: menuPage, onPage: setMenuPage, texts: menuTexts, groups: layerGroups, auroraNote: auroraSource }
+    const menu = { page: menuPage, onPage: setMenuPage, texts: menuTexts, choices: viewChoices, groups: layerGroups, auroraNote: auroraSource }
+
+    // At the bottom left, and in the menu on phones
+    const credits = (
+      <>
+        <img src={isBWMode ? '/github-icon-bw.svg' : '/github-icon.svg'} alt="GitHub" className="github-icon" />
+        <a href="https://github.com/StudioFolder/lightpath" target="_blank" rel="noopener noreferrer">{packageJson.version}</a>
+        <span className="apart">Made by</span>
+        <a href="https://studiofolder.it" target="_blank" rel="noopener noreferrer">Studio Folder</a>
+        <a href="mailto:lightpath@studiofolder.it" className="apart">Contact</a>
+      </>
+    )
 
     return (
       <div className={`app ${isLoading ? 'loading' : 'loaded'} ${isBWMode ? 'bw-mode' : ''} ${flightResults ? 'has-flight' : ''} ${showFlightStats ? 'stats-visible' : ''} ${isPlaying ? 'playing' : ''} ${showMobileMenu ? 'menu-open' : ''} ${isMobileMenuClosing ? 'menu-closing' : ''}`}>
@@ -2883,14 +2895,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
                 setIsMobileMenuAnimating(true)
                 setIsHamburgerOpen(false)
                 setIsMobileMenuClosing(true)
-                setMenuPage(null)
-                setTimeout(() => {
+                setTimeout(() => {      // once it has faded out
                   setShowMobileMenu(false)
-                  setTimeout(() => {
-                    setIsMobileMenuClosing(false)
-                    setIsMobileMenuAnimating(false)
-                  }, 300)
-                }, 50)
+                  setMenuPage(null)
+                  setIsMobileMenuClosing(false)
+                  setIsMobileMenuAnimating(false)
+                }, 250)
               }
             }}
             aria-label="Menu"
@@ -2900,34 +2910,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           </button>
         )}
 
-        {/* Dark overlay behind mobile menu */}
+        {/* Mobile menu: a glass panel over the globe, and the footer */}
         {showMobileMenu && (
-          <div className={`mobile-menu-overlay-bg ${isMobileMenuClosing ? 'closing' : 'open'} ${isBWMode ? 'bw' : ''}`} />       
-        )}
-        
-        {/* Mobile menu - sits behind canvas */}
-        {showMobileMenu && (
-          <div className="mobile-menu-offcanvas">
-            <div className={`mobile-menu-content-wrap ${isMobileMenuClosing ? '' : 'visible'}`}>
-
+          <div className={`mobile-menu-offcanvas ${isMobileMenuClosing ? 'closing' : ''}`}>
+            <div className="mobile-menu-content-wrap">
               <SideMenu {...menu} isInMenu />
-              </div>
-              <div className="mobile-menu-bottom">
-
+            </div>
+            <div className="mobile-menu-bottom">
               <div className="mobile-menu-footer">
-                <img 
-                  src={isBWMode ? "/github-icon-bw.svg" : "/github-icon.svg"}
-                  alt="GitHub"
-                  className="github-icon"
-                />
-                <a href="https://github.com/StudioFolder/lightpath" target="_blank" rel="noopener noreferrer">
-                  {packageJson.version}
-                </a>
-                <span className="separator">·</span>
-                <span>Made by</span>
-                <a href="https://studiofolder.it" target="_blank" rel="noopener noreferrer">Studio Folder</a>
-                <span className="separator">·</span>
-                <a href="mailto:lightpath@studiofolder.it">Get in touch</a>
+                {credits}
                 <ShareLink {...shared} label="Share" />
               </div>
             </div>
@@ -2937,19 +2928,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         <SideMenu {...menu} />
 
         <div className="footer-info">
-          <img 
-            src={isBWMode ? "/github-icon-bw.svg" : "/github-icon.svg"}
-            alt="GitHub"
-            className="github-icon"
-          />
-          <a href="https://github.com/StudioFolder/lightpath" target="_blank" rel="noopener noreferrer">
-            {packageJson.version}
-          </a>
-          <span className="separator">·</span>
-          <span>Made by</span>
-          <a href="https://studiofolder.it" target="_blank" rel="noopener noreferrer">Studio Folder</a>
-          <span className="separator">·</span>
-          <a href="mailto:lightpath@studiofolder.it">Get in touch</a>
+          {credits}
         </div>
         <div className="footer-info footer-share">
           <ShareLink {...shared} label={hasRoute ? 'Share this flight' : 'Share'} className={flightPath && animationProgress >= 1 ? 'landed' : ''} />

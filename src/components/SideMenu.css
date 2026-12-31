@@ -1,5 +1,5 @@
 /* About, Data and Layers: three words at the top right. About and Data open a slider from the right
-   edge, Layers a glass panel below. On phones the same words and pages are inside the menu */
+   edge, Layers a glass panel below. On phones they are the tabs of a glass panel in the menu */
 
 .side-menu {
   --hi: rgba(255, 255, 255, 0.92);
@@ -7,6 +7,7 @@
   --low: rgba(255, 255, 255, 0.5);
   --off: rgba(255, 255, 255, 0.22);
   --knob: #1c1e20;
+  --mark: #ececec;      /* solid, or it would be brighter where two shapes overlap */
   --line: rgba(255, 255, 255, 0.08);
   --side: rgba(21, 22, 25, 0.9);
   --glass: rgba(30, 31, 33, 0.55);
@@ -24,6 +25,7 @@
   --low: var(--bw-text-tertiary);
   --off: var(--bw-bg-panel);
   --knob: var(--bw-bg-panel);
+  --mark: var(--bw-text-primary);
   --line: var(--bw-border);
   --side: var(--bw-bg-panel);
   --glass: var(--bw-bg-panel);
@@ -264,6 +266,65 @@
   font-style: normal;
 }
 
+/* Above the layers: two choices, each between two */
+
+.choices {
+  display: grid;
+  grid-template-columns: 6fr 7fr;      /* Screen is the longest word */
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.choices h3 { margin: 0 0 6px; }
+
+.choice {
+  --height: 28px;
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: var(--height);
+  border-radius: var(--height);
+  background: var(--line);
+}
+
+.choice::before {      /* lies under the chosen one */
+  content: '';
+  position: absolute;
+  inset: 2px 50% 2px 2px;
+  border-radius: var(--height);
+  background: var(--mark);
+  transition: transform 0.25s var(--ease);
+}
+
+.choice.second::before { transform: translateX(100%); }
+.choice.disabled { opacity: 0.4; }
+
+.choice button {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mid);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 0.2s;
+}
+
+.choice button:not(:disabled):hover { color: var(--hi); }
+.choice button[aria-checked='true'] { color: var(--knob) !important; }
+.choice button:disabled { cursor: default; }
+
+.bw-mode .choice {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--hi);
+}
+
+.bw-mode .choice::before { inset: 0 50% 0 0; }
+
 .layer-row {
   display: flex;
   align-items: center;
@@ -357,7 +418,7 @@
 }
 
 @media (hover: none) and (pointer: coarse) {
-  .side-menu { --row: 38px; }
+  .side-menu:not(.in-menu) { --row: 38px; }
   .layer-letter { display: none; }
 }
 
@@ -382,34 +443,83 @@
   .side-menu:not(.in-menu) .side-words { top: 20px; }
 }
 
-/* Phones: no slider, all of it is in the menu */
+/* Phones: no slider. The words are the tabs of a glass panel in the menu, with the place, the size and
+   the header of the search panel. Layers gives it its height, and longer pages scroll */
 
 @media (max-width: 600px) {
   .side-menu:not(.in-menu) { display: none; }
 
   .in-menu {
-    --margin: 22px;
-    --row: 35px;
-    position: relative;
+    --row: 40px;
+    --space: 12px;
     display: flex;
-    flex: 1;
+    flex: 0 1 auto;
     flex-direction: column;
+    box-sizing: border-box;
+    width: calc(100vw - 32px);
+    max-width: 356px;
     min-height: 0;
-    font-size: 15px;
+    margin: 0 auto;
+    overflow: hidden;
+    border-radius: 24px;
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(15px);
+    backdrop-filter: blur(15px);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+    font-size: 14px;
+    transition: opacity 0.25s ease, transform 0.25s var(--ease);
+    animation: menu-in 0.3s var(--ease);
   }
 
-  .in-menu .side-words {
-    position: static;
+  .bw-mode .in-menu {
+    border: 1px solid var(--edge);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+
+  .closing .in-menu {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+
+  @keyframes menu-in { from { opacity: 0; transform: translateY(-12px); } }
+
+  .menu-tabs {
+    position: relative;
+    display: flex;
     flex: none;
-    justify-content: space-between;
-    height: 60px;
-    padding: 0 var(--margin);
-    font-size: 17px;
+    align-items: center;
+    height: 56px;
+    background: rgba(20, 20, 20, 0.5);
+  }
+
+  .bw-mode .menu-tabs { background: none; }
+
+  .menu-tabs .mode-toggle-indicator { width: calc((100% + 2px) / 3); }
+
+  .menu-tabs .mode-toggle-btn {
+    width: 86px;
+    margin: 0;
+    padding: 8px 0;
+    border: 0;
+    background: none;
+    line-height: 14px;
+  }
+
+  .menu-tabs .mode-toggle-btn:not(.active) { color: var(--low); }
+
+  .menu-tabs .mode-toggle-btn::before {      /* easier to hit */
+    content: '';
+    position: absolute;
+    inset: -11px 0;
   }
 
   .in-menu .side-panel {
     position: relative;
-    flex: 1;
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
     width: auto;
     min-height: 0;
     border: 0;
@@ -419,17 +529,72 @@
   }
 
   .in-menu .side-page {
-    padding: 12px var(--margin) 28px;
-    -webkit-mask-image: linear-gradient(transparent, #000 12px, #000 calc(100% - 28px), transparent);
-    mask-image: linear-gradient(transparent, #000 12px, #000 calc(100% - 28px), transparent);
+    --fade: 12px;
+    padding: 14px 20px 20px;
+    -webkit-mask-image: linear-gradient(transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+    mask-image: linear-gradient(transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+  }
+
+  .in-menu .side-layers {
+    position: relative;
+    flex: 0 1 auto;
+    min-height: 0;
+    padding-bottom: 12px;
   }
 
   .in-menu h3 { font-size: 12px; line-height: 18px; }
-  .in-menu p { line-height: 23px; }
-  .in-menu .layer-switch { --size: 20px; }
-  .in-menu li { grid-template-columns: 90px minmax(0, 1fr); font-size: 14px; line-height: 20px; }
+  .in-menu p { line-height: 21px; }
+  .in-menu li { grid-template-columns: 84px minmax(0, 1fr); line-height: 19px; }
+
+  .in-menu .side-layers h3 { margin: var(--space) 0 2px; }
+  .in-menu .choices { grid-template-columns: 1fr 1fr; gap: 16px; padding-bottom: 8px; }
+  .in-menu .choices h3 { margin: 0 0 6px; }
+  .in-menu .choice { --height: 36px; }
+  .in-menu .choice button { font-size: 14px; }
+
+  .in-menu .choice button::before {      /* easier to hit */
+    content: '';
+    position: absolute;
+    inset: -6px 0;
+  }
+
+  .in-menu .layer-row {
+    gap: 12px;
+    font-size: 16px;
+  }
+
+  .layer-mark {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke-width: 1.25;
+  }
+
+  .layer-mark > * { transition: opacity 0.2s, fill 0.2s, stroke 0.2s; }
+  .layer-mark > :first-child { stroke: var(--low); }
+  .layer-mark > :last-child { opacity: 0; }
+  .layer-mark.dot > :last-child { fill: var(--mark); }
+
+  .layer-mark.tick > :last-child {
+    stroke: var(--knob);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  [aria-checked='true'] > .layer-mark > :first-child { stroke: var(--mark); }
+  [aria-checked='true'] > .layer-mark.tick > :first-child { fill: var(--mark); }
+  [aria-checked='true'] > .layer-mark > :last-child { opacity: 1; }
+}
+
+@media (max-width: 600px) and (max-height: 720px) {
+  .in-menu {
+    --row: 36px;
+    --space: 8px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .side-menu, .side-menu * { transition: none !important; }
+  .side-menu, .side-menu * { transition: none !important; animation: none !important; }
 }
