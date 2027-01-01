@@ -66,6 +66,14 @@ check('the airports of the opening flights have scheduled flights', () => {
   none(FLIGHTS.flatMap(({ from, to }) => [from, to]).filter(({ code }) => !byCode.get(code)?.scheduled), ({ code }) => code)
 })
 
+check('the major airports are in the list, the busiest first', () => {
+  const major = JSON.parse(fs.readFileSync(new URL('../public/major-airports.json', import.meta.url)))
+  assert.equal(new Set(major).size, major.length)
+  none(major.filter(code => !byCode.get(code)?.scheduled), code => code)
+  none(Object.keys(BUSIEST).filter(code => !major.slice(0, 70).includes(code)), code => code)
+  assert.ok(major.length > 400 && major.length < 520, `${major.length} major airports`)
+})
+
 check('about as many as before', () => {
   const scheduled = airports.filter(airport => airport.scheduled).length
   assert.ok(airports.length > 8300 && airports.length < 8900, `${airports.length} airports`)

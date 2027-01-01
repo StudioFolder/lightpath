@@ -86,6 +86,7 @@ src/
     ├── auroraOval.js    # The aurora around the poles
     ├── auroraWings.js   # The aurora along the path
     ├── sceneUtils.js    # Labels on the globe
+    ├── majorAirports.js # Larger dots, to point at and click
     ├── animationUtils.js # Fade animations
     ├── sceneWatcher.js  # Skips drawing while nothing moves
     ├── routeInterpolation.js # The path and timing of real flights
@@ -96,6 +97,7 @@ src/
 
 scripts/
 ├── build-airports.js    # OurAirports CSV → airports.json
+├── build-major-airports.js # Departures in 2026 → major-airports.json
 ├── build-city-names.js  # GeoNames + OurAirports → city-names.json
 ├── build-moon.py        # NASA's CGI Moon Kit → moon.webp
 ├── build-aurora-tables.py # OVATION Prime + Kp record → aurora-tables.json
@@ -126,6 +128,7 @@ tests/
 
 public/
 ├── airports.json        # Pre-built airport database (~8,500 airports)
+├── major-airports.json  # The busiest of them, which can be clicked on the globe (ODbL)
 ├── airlines.json        # Pre-built airline database (~1,080 airlines)
 ├── city-names.json      # Names of cities in other languages
 ├── aurora-tables.json   # Strength of the aurora, by season and activity
@@ -159,6 +162,7 @@ Run the checks:
 node tests/flight-timing-test.mjs
 node tests/flight-lookup-test.mjs
 node tests/route-flights-test.mjs
+node tests/airport-list-test.mjs
 node tests/airport-search-test.mjs
 node tests/opening-flight-test.mjs
 node tests/searched-flight-test.mjs
@@ -173,6 +177,7 @@ node tests/ice-test.mjs
 ## Credits
 
 Airport data: [OurAirports](https://ourairports.com/data/)
+Major airports: departures in 2026 from [aircraft-flight-schedules](https://github.com/MrAirspace/aircraft-flight-schedules) ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/))
 City names: [GeoNames](https://www.geonames.org/) (CC BY 4.0)
 Astronomical calculations: [solar-calculator](https://www.npmjs.com/package/solar-calculator) (NOAA) and [suncalc](https://github.com/mourner/suncalc) (Jean Meeus)
 Topography: [ETOPO 2022](https://doi.org/10.25921/fd45-gt74), NOAA National Centers for Environmental Information
