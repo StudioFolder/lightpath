@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { AURORA_GLSL, auroraBlending } from './auroraOval.js'
+import { SPOTLIGHT, createSpotlight } from './spotlight.js'
 
 // Where to look for the aurora along the flight: one stroke about every 35 km on each side of the path.
 // It points to the aurora; its length and brightness are the chance of seeing it, and its tilt is how high above
@@ -45,6 +46,7 @@ const VERTEX = `
 const FRAGMENT = `
   precision highp float;
   ${AURORA_GLSL}
+  ${SPOTLIGHT}
   uniform float uPaper; uniform float uProgress; uniform float uOpacity;
   varying float vAlong; varying float vAcross; varying float vHalf; varying float vPlace; varying float vChance;
 
@@ -53,7 +55,7 @@ const FRAGMENT = `
     // Nothing ahead of the plane; each stroke fades in once it has passed
     a *= smoothstep(0.0, 1.0, (uProgress - vPlace) / max(1e-4, min(0.04, 1.0 - vPlace)));
     // The oval's own light, as strong as the chance; doubled because the gaps take half of it away
-    a *= glow(vChance * 2.0);
+    a *= glow(vChance * 2.0) * dimmed(vPlace) * (1.0 + 0.5 * uLit * spotlight(vPlace));
     if (a < 0.004) discard;
     gl_FragColor = uPaper > 0.5 ? vec4(vec3(a), a) : vec4(GREEN * a, 0.0);
   }
@@ -65,9 +67,10 @@ const toScene = ([x, y, z]) => new THREE.Vector3(x, z, -y)
 /**
  * @param {Array}  samples - from Aurora.seeAlong, evenly spaced along the path
  * @param {number} km      - length of the path
+ * @param {object} [spot]  - uniforms of createSpotlight, shared with the path
  * @param {number} scale   - for short flights and wide screens, like every other element along the path
  */
-export function createAuroraWings({ samples, km, scale = 1 }) {
+export function createAuroraWings({ samples, km, scale = 1, spot = createSpotlight() }) {
   const count = Math.round(Math.min(Math.max(km / SPACING_KM, 60), 320))
   const from = [], direction = [], stroke = []
 
@@ -119,6 +122,7 @@ export function createAuroraWings({ samples, km, scale = 1 }) {
     uProgress: { value: 0 },
     uPaper: { value: 0 },
     uOpacity: { value: 1 },
+    ...spot,
   }
   const material = new THREE.ShaderMaterial({
     uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT,

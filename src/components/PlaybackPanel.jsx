@@ -13,6 +13,7 @@ import './PlaybackPanel.css'
  * @param {number} progress - 0 at take-off, 1 at landing, as a share of the time
  * @param {boolean} isPlaying
  * @param {boolean} isSearchOpen - the search panel needs the room
+ * @param {boolean} isPathExplored - so does the tip along the path
  * @param {boolean} isBWMode
  * @param {(progress: number) => void} onProgressChange
  * @param {(isHeld: boolean) => void} onHold - whether the slider is being held
@@ -27,7 +28,7 @@ export default function PlaybackPanel({ flight, ...rest }) {
 }
 
 // Once the flight is gone they stay as they were, while the panel fades out
-const Contents = memo(function Contents({ flight, progress, isPlaying, isSearchOpen, isBWMode, onProgressChange, onHold, onTogglePlayback }) {
+const Contents = memo(function Contents({ flight, progress, isPlaying, isSearchOpen, isPathExplored, isBWMode, onProgressChange, onHold, onTogglePlayback }) {
   const [isPointedAt, setIsPointedAt] = useState(false)
   const [chosen, setChosen] = useState(null)      // figures opened or closed by hand
   if (!flight) return null
@@ -40,7 +41,7 @@ const Contents = memo(function Contents({ flight, progress, isPlaying, isSearchO
   // The figures are there before take-off and after landing; in between, when asked for. A choice made
   // by hand holds until the flight gets to the other of the two
   const isAtRest = !isPlaying && (progress === 0 || progress >= 1)
-  const isOpen = isPointedAt || (!isSearchOpen && (chosen?.isAtRest === isAtRest ? chosen.isOpen : isAtRest))
+  const isOpen = isPointedAt || (!isSearchOpen && !isPathExplored && (chosen?.isAtRest === isAtRest ? chosen.isOpen : isAtRest))
 
   return (
     <>

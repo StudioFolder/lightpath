@@ -24,6 +24,9 @@ import { createMoon } from './utils/moon'
 import { createIce } from './utils/ice'
 import { createOpeningFlight } from './utils/openingFlight'
 import { createSearchedFlight } from './utils/searchedFlight'
+import { createPathExplorer, createTipPlace } from './utils/pathExplorer'
+import { readPath } from './utils/pathReading'
+import PathTip from './components/PathTip'
 import { createGlobeCamera, viewFrom, viewOfCity, viewOfRoute, USUAL_FOV } from './utils/globeCamera'
 import { layOut, placesAlong, pathOf } from './utils/flightScene'
 import { createCameraView } from './utils/cameraView'
@@ -110,6 +113,10 @@ function App() {
   // Flight Calculation & Animation
   const [flightPath, setFlightPath] = useState(null)
   const [flightResults, setFlightResults] = useState(null)
+  const [pathReading, setPathReading] = useState(null)      // what there is at the place of the path that is pointed at, see pathReading.js
+  const pathTipRef = useRef(null), pathHintRef = useRef(null)
+  const [isPathExplored, setIsPathExplored] = useState(false)
+  const alongPathRef = useRef({ moon: null, aurora: null })      // the moon and the aurora along the path, as drawn
   const [isPlaying, setIsPlaying] = useState(false)
   const [animationProgress, setAnimationProgress] = useState(0)
   
@@ -1077,9 +1084,73 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     searchedRef.current = searched
     if (isOpening) opening.begin(true)
 
+    // A path that has been flown can be explored with the pointer, or with a finger that is put down on it
+    const explorer = createPathExplorer(), tipPlace = createTipPlace()
+    let isExploring = false, exploredWith = 'mouse', hintFor = null, hintSince = 0, lastTip = '', lastLight = '', unexploredFor = Infinity, isFolded = false
+    const clear = { above: 0, below: 0 }
+    const onTouchPath = ({ clientX, clientY, pointerType, target }) => {
+      exploredWith = pointerType === 'mouse' ? 'mouse' : 'touch'
+      if (exploredWith === 'mouse' || target !== renderer.domElement) return
+      isExploring = explorer.isNear({ x: clientX, y: clientY }, 'touch')
+      controls.enabled = !isExploring
+      explorer.point(isExploring ? { x: clientX, y: clientY } : null, 'touch')
+    }
+    const onMoveOnPath = ({ clientX, clientY }) => { if (isExploring) explorer.point({ x: clientX, y: clientY }, 'touch') }
+    const onLeavePath = () => { isExploring = false; controls.enabled = true }
+    window.addEventListener('pointerdown', onTouchPath, { capture: true })
+    window.addEventListener('pointermove', onMoveOnPath)
+    for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, onLeavePath)
+
+    /** Every frame: the light on the path, the tip, and the hint that they are there. */
+    const explorePath = (ms, { width, height }) => {
+      const flown = searched.isTold && searched.isOver && opening.isOver && !isPlayingRef.current && !isScrubbingRef.current && !globeCamera.isMoving ? searched.route : null
+      camera.updateMatrixWorld()
+      const spot = explorer.update(ms, flown, camera, { width, height }), tip = pathTipRef.current, hint = pathHintRef.current
+      if (!tip) return
+
+      const { u, lit, spread } = explorer.light, light = `${u.toFixed(5)} ${lit.toFixed(3)} ${spread.toFixed(3)}`
+      if (light !== lastLight) {
+        lastLight = light
+        searched.flight?.light(u, lit, spread)
+        needsDraw = true
+      }
+
+      if (flown && hintFor !== flown) { hintFor = flown; hintSince = 0 }
+      hintSince = spot ? Infinity : hintSince + ms
+      const isHinted = flown !== null && hintSince > 900 && hintSince < 9000
+      hint.classList.toggle('visible', isHinted)
+      if (isHinted) {
+        const { x, y } = explorer.spotOf(0.5)
+        hint.style.transform = `translate(${x.toFixed(1)}px, ${(y + 30).toFixed(1)}px) translateX(-50%)`
+      }
+
+      // The figures of the playback panel leave the stage to the tip, and come back a little after it has gone
+      unexploredFor = spot ? 0 : unexploredFor + ms
+      if (isFolded !== unexploredFor < 700) setIsPathExplored(isFolded = !isFolded)
+      if (!spot) {
+        tipPlace.leave()
+        if (lastTip) { lastTip = ''; setPathReading(null) }
+        return
+      }
+      // Only what is drawn there: nothing of a layer that is switched off
+      const along = { moon: moonShownRef.current > 0.5 ? alongPathRef.current.moon : null, aurora: auroraShownRef.current > 0.5 ? alongPathRef.current.aurora : null }
+      const key = `${spot.u.toFixed(5)} ${spot.isRightAbove} ${!!along.moon} ${!!along.aurora}`
+      if (key !== lastTip) {
+        lastTip = key
+        const reading = readPath(flown, spot.u, along), { moon, aurora } = reading
+        setPathReading(reading)
+        // Clear of the moon's line and of the strokes on that side
+        clear.above = clear.below = 4
+        if (moon) clear[(moon.side === 'right') === spot.isRightAbove ? 'above' : 'below'] = 16
+        if (aurora) { const side = aurora.isRight === spot.isRightAbove ? 'above' : 'below'; clear[side] = Math.max(clear[side], 10 + 34 * aurora.chance) }
+      }
+      tip.style.transform = tipPlace.update(ms, { ...spot, clear }, explorer.pointer, { width: tip.offsetWidth, height: tip.offsetHeight }, { width, height, top: panelBottomRef.current + 12 }, exploredWith)
+    }
+
     // Touching the globe ends the opening flights. Turning it leaves the plane, while the flight goes on
     let touchedAt = null, isTurningGlobe = false
     const onPointerDown = ({ clientX, clientY, pointerType, button }) => {
+      if (isExploring) return
       // A click chooses the airport under the mouse. A tap does once its name is there, but the one that ends the opening flights does only that
       const code = majorAirportsRef.current?.canChoose ? majorAirportsRef.current.pointed : null
       const isTap = pointerType === 'touch' && opening.isOver
@@ -1088,10 +1159,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       setIsOpening(false)
     }
     const onPointerMove = ({ clientX, clientY }) => {
+      if (isExploring) return
       if (!touchedAt || Math.hypot(clientX - touchedAt.clientX, clientY - touchedAt.clientY) < touchedAt.far) return
       touchedAt = null
       isTurningGlobe = true
       majorAirportsRef.current?.point(null)
+      explorer.point(null)
       globeCamera.letGo()
       if (searched.leavePlane()) setFollowPlaneMode(false)
     }
@@ -1102,9 +1175,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (code) chooseAirportRef.current(code)
     }
     const onMouseOver = ({ clientX, clientY, pointerType }) => {
-      if (pointerType !== 'touch' && !isTurningGlobe) majorAirportsRef.current?.point({ x: clientX, y: clientY })
+      if (pointerType === 'touch' || isTurningGlobe) return
+      const place = { x: clientX, y: clientY }
+      explorer.point(place)
+      majorAirportsRef.current?.point(explorer.isNear(place) ? null : place)
     }
-    const onMouseOut = ({ pointerType }) => { if (pointerType !== 'touch') majorAirportsRef.current?.point(null) }
+    const onMouseOut = ({ pointerType }) => {
+      if (pointerType === 'touch') return
+      majorAirportsRef.current?.point(null)
+      explorer.point(null)
+    }
     renderer.domElement.addEventListener('pointermove', onMouseOver)
     renderer.domElement.addEventListener('pointerleave', onMouseOut)
     renderer.domElement.addEventListener('pointerdown', onPointerDown)
@@ -1224,6 +1304,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       controls.autoRotate = autoRotateRef.current && !majors?.pointed
       controls.update()
+      explorePath(elapsed, { width, height })
 
       // Drawing is the expensive part, so skip it when it would give the same picture.
       // The canvas is also redrawn if something else has drawn on it (the share card).
@@ -1295,6 +1376,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       renderer.domElement.removeEventListener('pointerleave', onMouseOut)
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerdown', onTouchPath, { capture: true })
+      window.removeEventListener('pointermove', onMoveOnPath)
+      for (const name of ['pointerup', 'pointercancel']) window.removeEventListener(name, onLeavePath)
       for (const name of ['pointerup', 'pointercancel']) window.removeEventListener(name, onPointerUp)
       opening.dispose()
       searched.dispose()
@@ -2369,6 +2453,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         const samples = path && await seeAuroraAlong(path, activity.series).catch(() => null)
         if (!isCurrent || !sceneRef.current) return
         if (flight) searchedRef.current?.setAurora(samples)
+        if (flight) alongPathRef.current = { ...alongPathRef.current, aurora: samples }
         const shown = auroraActivityRef.current = { previous: auroraActivityRef.current.current, current: activity, mix: 0 }
         easing = animateValue(0, 1, value => { shown.mix = value })
         setAuroraNote({ flightResults, isOpening, label: activity.label })
@@ -2545,6 +2630,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       const lasts = minutes(route.lasts)
       const daylight = Math.min(lasts, minutes(places.reduce((sum, { lat, lon, time, durationMs }) => sum + (isPointInDaylight(lat, lon, time) ? durationMs : 0), 0)))
       const moonData = computeMoonSummary(places, route.leaves, route.lasts)
+      alongPathRef.current = { moon: moonData?.perPoint, aurora: null }
 
       setFlightResults({ route, number, distance: Math.round(route.km), minutes: lasts, daylight, darkness: lasts - daylight, moonData })
       flightDataRef.current = { departure, arrival, departureTime, flightDurationMs: route.lasts, route }
@@ -3066,6 +3152,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           progress={animationProgress}
           isPlaying={isPlaying}
           isSearchOpen={!isPanelCollapsed}
+          isPathExplored={isPathExplored}
           isBWMode={isBWMode}
           onProgressChange={handleProgressChange}
           onHold={handleScrubbing}
@@ -3073,6 +3160,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         />
 
         <div ref={tooltipRef} className="globe-tooltip" />
+
+        <div ref={pathHintRef} className="path-hint">{isMobile ? 'Slide along the path to explore it' : 'Move along the path to explore it'}</div>
+        <PathTip ref={pathTipRef} reading={pathReading} isPaper={isBWMode} />
       </div>
     )
 }
