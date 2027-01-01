@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import { ICE_COVER } from './ice.js'
+import { MOON_BLUR, MOON_FACE } from './moonFace.js'
 
 // The moon of the flights: where it really is, with its real phase, drawn as simply as the globe. Two
 // greys for its seas and land (from NASA's map, see scripts/build-moon.py), a soft dusk and a dark side
-// that can be seen. It is five times larger than life, or it would be a dot.
+// that can be seen: see moonFace.js. It is five times larger than life, or it would be a dot.
 // Beside the plane, near the edge of the globe, it is seen through the air, which turns it orange and
 // flattens it a little. Everywhere else it is a true circle.
 // Its light is a reflection on the sea, here, and shows on the slopes of mountains, in relief.js. It
@@ -57,7 +58,7 @@ const DISC_VERTEX = `
     gl_Position = moon.z < -0.05 ? projectionMatrix * vec4(ray * 100.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
   }
 `
-const DISC_FRAGMENT = `
+const DISC_FRAGMENT = `${MOON_FACE}
   uniform vec3 uMoon; uniform vec3 uSun; uniform float uShown; uniform float uPaper; uniform float uAir; uniform sampler2D uFace;
   varying vec3 vRay; varying vec3 vUp; varying vec3 vRight; varying vec2 vAt;
   void main() {
@@ -78,18 +79,11 @@ const DISC_FRAGMENT = `
 
     vec2 on = at / max(1.0, r * 1.002);
     float sun = dot(vRight * on.x + vUp * on.y - uMoon * sqrt(max(0.0, 1.0 - dot(on, on))), uSun);
-    if (uPaper > 0.5) {      // drawn in ink: the lit part white, the rest black
-      float white = smoothstep(-0.5 * soft, 0.5 * soft, sun);
-      gl_FragColor = vec4(vec3(mix(0.1, 1.0, white * (1.0 - smoothstep(0.93 - soft, 0.93, r)))), 1.0) * disc;
-      return;
-    }
 
-    // The seas and the land, with the small shapes left out: the map is read blurred, then cut in two
-    float land = smoothstep(0.62, 0.72, texture2DLodEXT(uFace, on * 0.498 + 0.5, max(2.4, log2(soft * 128.0))).r);
-    vec3 day = mix(vec3(0.590, 0.595, 0.610), vec3(0.850, 0.855, 0.870), land);
-    vec3 night = mix(vec3(0.085, 0.088, 0.094), vec3(0.108, 0.111, 0.118), land);
+    // The map is read blurred, which leaves the small shapes out
+    float brightness = texture2DLodEXT(uFace, on * 0.498 + 0.5, max(${MOON_BLUR.toFixed(1)}, log2(soft * 128.0))).r;
     vec3 through = exp(-air * vec3(0.35, 1.15, 2.7));      // what the air lets pass: low down, only orange
-    gl_FragColor = vec4(mix(night, day, smoothstep(-0.10, 0.36, sun)) * through, 1.0) * disc;
+    gl_FragColor = vec4(moonFace(brightness, sun, uPaper > 0.5) * through, 1.0) * disc;
   }
 `
 
@@ -178,7 +172,7 @@ export function createMoon(oceanMask, loadTexture, iceUniforms) {
      * @param {THREE.Vector3} sunDirection
      * @param {number} shown - 0 to 1
      * @param {number} closeness - 0 when the whole globe is seen: less light then, to tell day from night at a glance, and no air in front of the moon
-     * @param {boolean} isPaper - drawn in ink, and no light
+     * @param {boolean} isPaper - in the greys of the globe there, and no light
      * @param {number} moves - ms since the last update for the water to move, 0 while the picture stands still
      */
     update(ms, sunDirection, shown, closeness, isPaper, moves) {

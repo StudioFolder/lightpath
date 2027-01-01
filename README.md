@@ -81,6 +81,7 @@ src/
     ├── air.js           # Glow of the air around the globe
     ├── relief.js        # Mountains with shadows, seen from close by
     ├── moon.js          # The moon, and its light on the sea
+    ├── moonFace.js      # What the moon looks like, on the globe and in the playback panel
     ├── moonPath.js      # When the moon can be seen, beside the path
     ├── ice.js           # Sea ice by day of the year, glaciers and ice shelves
     ├── auroraUtils.js   # Aurora calculation

@@ -74,6 +74,13 @@ const searchPanelBottom = () => {
 
 const isMotionReduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
+// How fast the globe turns when it is dragged, by the camera's distance. Where the whole globe is in view, the
+// ground moves about twice as far as the finger; the closer it is, the more it stays under it
+const rotateSpeedFrom = (distance) => {
+  const share = Math.min(1, (distance - 2) / (HOME_DISTANCE - 2))
+  return 0.4 * share * (0.45 + 0.55 * share)
+}
+
 // Relief of the globe: from 7 (far) to 14 (close), by the camera's distance
 const bumpFromRadius = (r) => 7 + (3.5 - Math.max(2.3, Math.min(3.5, r))) / (3.5 - 2.3) * 7
 
@@ -592,7 +599,7 @@ function App() {
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enableDamping = true
     controls.dampingFactor = 0.05
-    controls.rotateSpeed = 0.4
+    controls.rotateSpeed = rotateSpeedFrom(HOME_DISTANCE)
     controlsRef.current = controls
     controls.minDistance = 3
     controls.maxDistance = HOME_DISTANCE
@@ -1051,6 +1058,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     // everything but the camera's place when the whole globe is seen: see flightScene.js
     const cameraView = createCameraView(camera)
     const globeCamera = createGlobeCamera(camera, controls, distance => {
+      controls.rotateSpeed = rotateSpeedFrom(distance)
       targetBumpScaleRef.current = bumpFromRadius(distance)
       if (!isBWModeRef.current) material.bumpScale = targetBumpScaleRef.current
     })
