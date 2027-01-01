@@ -1,13 +1,13 @@
+import { formatMinutes } from '../utils/times'
+
+/** For how long the moon can be seen from the window, below the moon as it is that day. Nothing if it can't. */
 export default function MoonStat({ data, isBWMode }) {
   if (!data) return null
 
   const { windowVisibleMs, illumination, phase, phaseName } = data
 
-  // Convert window-visible time to hours and minutes
-  const totalMins = Math.round(windowVisibleMs / (1000 * 60))
-  if (totalMins === 0) return null
-  const hours = Math.floor(totalMins / 60)
-  const mins = totalMins % 60
+  const minutes = Math.round(windowVisibleMs / 60_000)
+  if (minutes === 0) return null
 
   // SVG moon glyph parameters
   const radius = 8
@@ -41,25 +41,27 @@ export default function MoonStat({ data, isBWMode }) {
   const outline = isBWMode ? '#0a0a0a' : 'silver'
 
   return (
-    <div className="flight-stat moon-stat-column">
-      <svg className="moon-glyph" width={svgSize} height={svgSize} viewBox={`0 0 ${svgSize} ${svgSize}`}>
-        <title>{phaseName}</title>
-        {/* Unlit circle (background) */}
-        <circle
-          cx={centerX}
-          cy={centerY}
-          r={radius}
-          fill={unlitFill}
-          stroke={outline}
-          strokeWidth={isBWMode ? 1 : 0.5}
-        />
-        {/* Lit portion */}
-        <path
-          d={litArcPath}
-          fill={litFill}
-        />
-      </svg>
-      <span className="flight-stat-value">{hours}h {mins}m</span>
+    <div className="playback-figure moon">
+      <dt>
+        <svg width={svgSize} height={svgSize} viewBox={`0 0 ${svgSize} ${svgSize}`}>
+          <title>{phaseName}</title>
+          {/* Unlit circle (background) */}
+          <circle
+            cx={centerX}
+            cy={centerY}
+            r={radius}
+            fill={unlitFill}
+            stroke={outline}
+            strokeWidth={isBWMode ? 1 : 0.5}
+          />
+          {/* Lit portion */}
+          <path
+            d={litArcPath}
+            fill={litFill}
+          />
+        </svg>
+      </dt>
+      <dd>{formatMinutes(minutes)}</dd>
     </div>
   )
 }

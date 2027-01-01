@@ -6,6 +6,7 @@ import RouteFlights from './RouteFlights'
 import { findRouteFlights } from '../services/fr24'
 import { distanceKm, estimateFlightHours } from '../utils/geoUtils'
 import { glide, glideFrom, placesOf } from '../utils/glide'
+import { getAirportTimezone } from '../utils/times'
 
 const NO_LIST = { pair: '', status: 'idle', flights: [] }
 const CALLSIGN_WORDS = ['Airline', 'IATA code', 'ICAO code']
@@ -45,7 +46,6 @@ export default function FlightInputPanel({
   setDepartureTime,
   setIsPanelCollapsed,
   setIsPanelFading,
-  setShowFlightStats,
   setIsHamburgerOpen,
   setMenuPage,
   setShowMobileMenu,
@@ -60,7 +60,6 @@ export default function FlightInputPanel({
   routeFlightError,
   setRouteFlightError,
   getAirlineName,
-  getAirportTimezone,
 }) {
 
   const [isRouteLarge, setIsRouteLarge] = useState(false)  // the airports' codes, once both are in
@@ -176,7 +175,6 @@ export default function FlightInputPanel({
   function foldPanel(isFolded) {
     const fold = () => {
       setIsPanelCollapsed(isFolded)
-      if (!isFolded) setShowFlightStats(false)
       setIsPanelFading(false)
     }
     clearTimeout(foldTimerRef.current)

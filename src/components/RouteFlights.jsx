@@ -1,12 +1,11 @@
 import { DateTime } from 'luxon'
+import { formatMinutes } from '../utils/times'
 import './RouteFlights.css'
 
 const MESSAGES = {
   none: 'No direct flights found. You can still follow the estimated route.',
   error: 'Real flights aren’t available right now. You can still follow the estimated route.',
 }
-
-const formatMinutes = (minutes) => `${Math.floor(Math.round(minutes) / 60)}h ${Math.round(minutes) % 60}m`
 
 /**
  * The ways to fly between the two airports of the Route panel: the estimated route, then the

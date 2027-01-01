@@ -54,7 +54,8 @@ src/
 │   ├── AirportSearchInput.jsx
 │   ├── FlightInputPanel.jsx
 │   ├── RouteFlights.jsx # Estimated route and real flights between two airports
-│   ├── AnimationControls.jsx
+│   ├── PlaybackPanel.jsx # Clocks, figures and Play while a flight is on the globe
+│   ├── PathSlider.jsx   # Its slider
 │   ├── SideMenu.jsx     # About, Data and Layers
 │   ├── MoonStat.jsx
 │   ├── ShareLink.jsx    # Share: the link of what is on the globe
@@ -67,6 +68,7 @@ src/
 └── utils/
     ├── geoUtils.js      # Coordinate conversion + flight scaling
     ├── airportSearch.js # Airport search, local city names included
+    ├── times.js         # Local times at airports, durations
     ├── solarUtils.js    # Solar position + moon visibility calculations
     ├── flightScene.js   # How a flight looks and moves: path, plane, camera, summary
     ├── openingFlight.js # The flights that play when the site opens

@@ -37,7 +37,7 @@ import FlightInputPanel from './components/FlightInputPanel'
 import SideMenu from './components/SideMenu'
 import ShareButton from './components/ShareButton'
 import ShareLink from './components/ShareLink'
-import AnimationControls from './components/AnimationControls'
+import PlaybackPanel from './components/PlaybackPanel'
 
 // Flight-mode route curve tangent strength: 1 = fully smooth centripetal,
 // lower = straighter between track points (see RouteCurve). The points come
@@ -102,7 +102,6 @@ function App() {
   const [flightResults, setFlightResults] = useState(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [animationProgress, setAnimationProgress] = useState(0)
-  const [showFlightStats, setShowFlightStats] = useState(true)
   
   // Flight Search Mode
   const [searchMode, setSearchMode] = useState('route')  // 'route' | 'callsign'
@@ -110,7 +109,6 @@ function App() {
   const [callsignSearchResult, setCallsignSearchResult] = useState(null)
   const [callsignError, setCallsignError] = useState(null)
   const [isCallsignSearching, setIsCallsignSearching] = useState(false)
-  const [playedFlight, setPlayedFlight] = useState(null)  // number of the real flight on the globe, null for an estimated route
   const [isOpening, setIsOpening] = useState(!params.segment1 && !params.callsign)  // the opening flight plays until something is searched
   const [openingDeparture, setOpeningDeparture] = useState(null)  // of the opening flight on show (ms)
   const [isRouteFlightLoading, setIsRouteFlightLoading] = useState(false)
@@ -1136,7 +1134,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (progress >= 1 && isPlayingRef.current && !isScrubbingRef.current) {
         isPlayingRef.current = false
         setIsPlaying(false)
-        setShowFlightStats(true)
         window.umami?.track('Watched to the end')
       }
 
@@ -1275,7 +1272,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       setFlightPath(null)
       setFlightResults(null)
       setIsPanelCollapsed(false)
-      setShowFlightStats(false)
       setAnimationProgress(0)
       animationProgressRef.current = 0
       setIsPlaying(false)
@@ -1301,7 +1297,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     const resetToHome = () => {
       navigate('/')
       clearFlight()
-      setPlayedFlight(null)
       setDepartureCode('')
       setDepartureAirport(null)
       setArrivalCode('')
@@ -1360,9 +1355,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     // What the Share link is for: the flight on the globe, the route that has been entered, or else the site.
     // The address of the page isn't enough: before Start it still belongs to what was there before
     const hasRoute = !!flightPath || canPreview
+    const sharedRoute = flightResults?.route ?? { from: departureAirport, to: arrivalAirport }      // the search panel can be empty again
     const shared = {
       path: flightPath ? undefined : canPreview ? buildRoutePath(departureCode, arrivalCode, departureTime) : '/',
-      title: hasRoute ? `${departureAirport?.city ?? departureCode} to ${arrivalAirport?.city ?? arrivalCode} · Lightpath` : 'Lightpath',
+      title: hasRoute ? `${sharedRoute.from?.city ?? departureCode} to ${sharedRoute.to?.city ?? arrivalCode} · Lightpath` : 'Lightpath',
     }
     useEffect(() => {
       if (!canPreview || !searchedRef.current) return
@@ -1406,7 +1402,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     }, [panelKey])
 
     useEffect(() => {
-      const panel = document.querySelector('.animation-controls')
+      const panel = document.querySelector('.playback-panel')
       const measure = () => { playbackTopRef.current = flightResults ? panel.offsetTop : Infinity }
       const observer = new ResizeObserver(measure)
       observer.observe(panel)
@@ -2350,6 +2346,18 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (!isPlaying) setAnimationProgress(animationProgressRef.current)
     }, [isPlaying])
 
+    const handleProgressChange = (newProgress) => {
+      setAnimationProgress(newProgress)
+      animationProgressRef.current = newProgress
+    }
+
+    // Play and Pause, for the button and the space bar alike. After the landing it is from the start again
+    const togglePlayback = () => {
+      if (animationProgressRef.current >= 1) handleProgressChange(0)
+      if (!isPlayingRef.current) setIsPanelCollapsed(true)
+      setIsPlaying(!isPlayingRef.current)
+    }
+
     // Keyboard controls for animation
     useEffect(() => {
       const handleKeyPress = (e) => {
@@ -2362,24 +2370,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         // Leave browser shortcuts (Cmd+F, Ctrl+L, ...) alone
         if (e.metaKey || e.ctrlKey || e.altKey) return
         
-        // The space bar flips a switch, or presses a button of the search panel, reached with the Tab key
-        if (e.code === 'Space' && e.target.matches?.('[role="switch"], .side-fold :focus-visible, .flight-input-wrapper :focus-visible')) return
+        // The space bar flips a switch, or presses a button of a panel, reached with the Tab key
+        if (e.code === 'Space' && e.target.matches?.('[role="switch"], .side-fold :focus-visible, .flight-input-wrapper :focus-visible, .playback-panel button:focus-visible')) return
 
         // Only respond to spacebar when there's a flight
         if (e.code === 'Space' && searchedRef.current?.flight) {
           e.preventDefault()
-          
-          if (animationProgressRef.current >= 1) {
-            setAnimationProgress(0)
-            animationProgressRef.current = 0
-            setShowFlightStats(true)
-          }
-          
-          if (!isPlayingRef.current) {
-            setShowFlightStats(false)
-          }
-          
-          setIsPlaying(prev => !prev)
+          togglePlayback()
         }
 
         // A for airports toggle
@@ -2443,25 +2440,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
      * @param {object} route - from layOut
      * @param {object} departure - airport
      * @param {object} arrival - airport
+     * @param {string} [number] - of a real flight
      */
-    const showFlight = (route, departure, arrival) => {
+    const showFlight = (route, departure, arrival, number) => {
       const places = placesAlong(route, LIGHT_SAMPLES), minutes = (ms) => Math.round(ms / 60_000)
-      const total = minutes(route.lasts)
-      const daylight = Math.min(total, minutes(places.reduce((sum, { lat, lon, time, durationMs }) => sum + (isPointInDaylight(lat, lon, time) ? durationMs : 0), 0)))
-      const darkness = total - daylight
+      const lasts = minutes(route.lasts)
+      const daylight = Math.min(lasts, minutes(places.reduce((sum, { lat, lon, time, durationMs }) => sum + (isPointInDaylight(lat, lon, time) ? durationMs : 0), 0)))
       const moonData = computeMoonSummary(places, route.leaves, route.lasts)
 
-      setFlightResults({
-        distance: Math.round(route.km),
-        duration: (route.lasts / 3_600_000).toFixed(1),
-        durationHours: Math.floor(total / 60),
-        durationMins: total % 60,
-        daylightHours: Math.floor(daylight / 60),
-        daylightMins: daylight % 60,
-        darknessHours: Math.floor(darkness / 60),
-        darknessMins: darkness % 60,
-        moonData,
-      })
+      setFlightResults({ route, number, distance: Math.round(route.km), minutes: lasts, daylight, darkness: lasts - daylight, moonData })
       flightDataRef.current = { departure, arrival, departureTime, flightDurationMs: route.lasts, route }
       setFlightPath({ departure, arrival })
       setIsPanelCollapsed(true)
@@ -2481,13 +2468,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       // Off it goes, unless motion is switched off: then it is seen from above, and waits for Play
       setFollowPlaneMode(takesOff)
       setIsPlaying(takesOff)
-      setShowFlightStats(!takesOff)
     }
 
     const calculateFlight = () => {
       const departure = airports?.[departureCode], arrival = airports?.[arrivalCode]
       if (!departure || !arrival) return
-      setPlayedFlight(null)
       showFlight(layOut({ from: { ...departure, code: departureCode }, to: { ...arrival, code: arrivalCode }, departure: departureTime }), departure, arrival)
       navigate(buildRoutePath(departureCode, arrivalCode, departureTime), { replace: true })
     }
@@ -2580,7 +2565,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
         // Fallback: insufficient waypoints — degrade to great circle
         if (controlPointsWithTime.length < 2) {
-          setPlayedFlight(null)
           showFlight(layOut({ from, to, departure: departureTime }), departureAirportObj, arrivalAirportObj)
           navigate(buildRoutePath(from.code, to.code, departureTime), { replace: true })
           return
@@ -2615,9 +2599,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           }
         }
 
-        setPlayedFlight((summary.flight || flightNumber).replace(/\s+/g, ''))
         const route = layOut({ from, to, departure: departureTime, lasts: totalDurationMs, path: createFlownPath(filteredControlPoints, ROUTE_CURVE_TENSION) })
-        showFlight(route, departureAirportObj, arrivalAirportObj)
+        showFlight(route, departureAirportObj, arrivalAirportObj, (summary.flight || flightNumber).replace(/\s+/g, ''))
 
         const dt = DateTime.fromJSDate(departureTime, { zone: 'utc' })
         navigate(`/flight/${flightNumber.trim()}/${dt.toFormat('yyyy-MM-dd')}/${dt.toFormat('HHmm')}`, { replace: true })
@@ -2626,42 +2609,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
     }
 
-    const getAirportTimezone = (airport) => {
-      try {
-        const tz = tzlookup(airport.lat, airport.lon)
-        return tz
-      } catch {
-        // Fallback to UTC offset if lookup fails
-        const offset = Math.round(airport.lon / 15)
-        return `UTC${offset >= 0 ? '+' : ''}${offset}`
-      }
-    }
-    
-    const getLocalTimeAtAirport = (utcTime, airport) => {
-      const timezone = getAirportTimezone(airport)
-      const dt = DateTime.fromJSDate(utcTime, { zone: timezone })
-      return dt.toFormat('HH:mm')
-    }
-    
-    // The abbreviation depends on the date (DST), so pass the time being shown
-    const getTimezoneAbbreviation = (airport, date) => {
-      const timezone = getAirportTimezone(airport)
-      const dt = DateTime.fromJSDate(date, { zone: timezone })
-      return dt.toFormat('ZZZZ') // Returns abbreviation like "PST", "CET"
-    }
-
-    const formatFlightTime = (progress, results) => {
-      const totalMins = results.durationHours * 60 + results.durationMins
-      const elapsedMins = Math.round(progress * totalMins)
-      const hours = Math.floor(elapsedMins / 60)
-      const mins = elapsedMins % 60
-      return `${hours}h ${mins}m`
-    }
-
-    const handleProgressChange = (newProgress) => {
-      setAnimationProgress(newProgress)
-      animationProgressRef.current = newProgress
-    }
     const handleScrubbing = (isScrubbing) => { isScrubbingRef.current = isScrubbing }
 
     const searchAirports = (query) => airportIndex ? searchAirportIndex(airportIndex, query) : []
@@ -2702,13 +2649,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       }
 
       return [...exactIataMatches, ...iataStartMatches, ...exactIcaoMatches, ...icaoStartMatches, ...nameMatches, ...aliasMatches].slice(0, 8)
-    }
-
-    const getLocalDateAtAirport = (date, airport) => {
-      if (!airport) return ''
-      const timezone = getAirportTimezone(airport)
-      const dt = DateTime.fromJSDate(date, { zone: timezone })
-      return dt.toFormat('MMM d').toUpperCase()
     }
 
     // Update scene background when B&W mode changes
@@ -2894,7 +2834,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     )
 
     return (
-      <div className={`app ${isLoading ? 'loading' : 'loaded'} ${isBWMode ? 'bw-mode' : ''} ${flightResults ? 'has-flight' : ''} ${showFlightStats ? 'stats-visible' : ''} ${isPlaying ? 'playing' : ''} ${showMobileMenu ? 'menu-open' : ''} ${isMobileMenuClosing ? 'menu-closing' : ''}`}>
+      <div className={`app ${isLoading ? 'loading' : 'loaded'} ${isBWMode ? 'bw-mode' : ''} ${isPlaying ? 'playing' : ''} ${showMobileMenu ? 'menu-open' : ''} ${isMobileMenuClosing ? 'menu-closing' : ''}`}>
         <div className="info-overlay">
           <img 
             src={isBWMode ? "/lightpath-logo-black.png" : "/lightpath-logo-white.png"}
@@ -2990,7 +2930,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           setDepartureTime={setDepartureTime}
           setIsPanelCollapsed={setIsPanelCollapsed}
           setIsPanelFading={setIsPanelFading}
-          setShowFlightStats={setShowFlightStats}
           setIsHamburgerOpen={setIsHamburgerOpen}
           setMenuPage={setMenuPage}
           setShowMobileMenu={setShowMobileMenu}
@@ -3004,26 +2943,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           routeFlightError={routeFlightError}
           setRouteFlightError={setRouteFlightError}
           getAirlineName={getAirlineName}
-          getAirportTimezone={getAirportTimezone}
         />
 
         <ShareButton
           rendererRef={rendererRef}
           sceneRef={sceneRef}
-          departureAirport={departureAirport}
-          arrivalAirport={arrivalAirport}
-          departureCode={departureCode}
-          arrivalCode={arrivalCode}
-          departureTime={departureTime}
           flightResults={flightResults}
           isPanelCollapsed={isPanelCollapsed}
           isBWMode={isBWMode}
           isPlaying={isPlaying}
           isMobile={isMobile}
-          getLocalTimeAtAirport={getLocalTimeAtAirport}
-          getLocalDateAtAirport={getLocalDateAtAirport}
-          getTimezoneAbbreviation={getTimezoneAbbreviation}
-          getAirportTimezone={getAirportTimezone}
         />
 
         <canvas ref={canvasRef} />   
@@ -3034,27 +2963,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           <span></span>
         </button>
     
-        <AnimationControls
-            flightPath={flightPath}
-            flightResults={flightResults}
-            flightData={flightDataRef.current}
-            animationProgress={animationProgress}
-            isPlaying={isPlaying}
-            showFlightStats={showFlightStats}
-            departureCode={departureCode}
-            arrivalCode={arrivalCode}
-            callsignDisplay={playedFlight}
-            isBWMode={isBWMode}
-            onProgressChange={handleProgressChange}
-            onScrubbing={handleScrubbing}
-            setIsPlaying={setIsPlaying}
-            setIsPanelCollapsed={setIsPanelCollapsed}
-            setShowFlightStats={setShowFlightStats}
-            getTimezoneAbbreviation={getTimezoneAbbreviation}
-            getLocalTimeAtAirport={getLocalTimeAtAirport}
-            getLocalDateAtAirport={getLocalDateAtAirport}
-            formatFlightTime={formatFlightTime}
-          />
+        <PlaybackPanel
+          flight={flightResults}
+          progress={animationProgress}
+          isPlaying={isPlaying}
+          isSearchOpen={!isPanelCollapsed}
+          isBWMode={isBWMode}
+          onProgressChange={handleProgressChange}
+          onHold={handleScrubbing}
+          onTogglePlayback={togglePlayback}
+        />
 
         <div ref={tooltipRef} className="globe-tooltip" />
       </div>
