@@ -38,7 +38,6 @@ import SideMenu from './components/SideMenu'
 import ShareButton from './components/ShareButton'
 import ShareLink from './components/ShareLink'
 import AnimationControls from './components/AnimationControls'
-import { Analytics } from '@vercel/analytics/react'
 
 // Flight-mode route curve tangent strength: 1 = fully smooth centripetal,
 // lower = straighter between track points (see RouteCurve). The points come
@@ -2364,7 +2363,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         if (e.metaKey || e.ctrlKey || e.altKey) return
         
         // The space bar flips a switch, or presses a button of the search panel, reached with the Tab key
-        if (e.code === 'Space' && e.target.matches?.('[role="switch"], .flight-input-wrapper :focus-visible')) return
+        if (e.code === 'Space' && e.target.matches?.('[role="switch"], .side-fold :focus-visible, .flight-input-wrapper :focus-visible')) return
 
         // Only respond to spacebar when there's a flight
         if (e.code === 'Space' && searchedRef.current?.flight) {
@@ -3058,8 +3057,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           />
 
         <div ref={tooltipRef} className="globe-tooltip" />
-
-        <Analytics />
       </div>
     )
 }

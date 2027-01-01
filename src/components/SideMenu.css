@@ -218,7 +218,7 @@
   text-wrap: pretty;
 }
 
-.side-page p:first-child {
+.side-page > p:first-child {
   color: var(--hi);
 }
 
@@ -236,6 +236,81 @@
 
 .bw-mode .side-page a {
   text-decoration-color: currentColor;
+}
+
+/* Below the text of About: titles that open */
+
+p + .side-fold {
+  margin-top: 14px;
+}
+
+.side-fold h3 {
+  margin: 0;
+  font: inherit;
+}
+
+.side-fold button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mid);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 0.2s;
+}
+
+.side-fold button:hover,
+.side-fold button[aria-expanded='true'] {
+  color: var(--hi);
+}
+
+.side-fold svg {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.35s var(--ease);
+}
+
+.side-fold button:hover svg,
+.side-fold button:focus-visible svg {
+  opacity: 1;
+}
+
+.side-fold [aria-expanded='true'] svg {
+  transform: scaleY(-1);
+}
+
+.fold-text {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.35s var(--ease), opacity 0.25s ease;
+}
+
+.fold-text:not([inert]) {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.fold-text > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.fold-text p:last-child {
+  margin-bottom: 16px;
 }
 
 .side-data ul {
@@ -404,6 +479,8 @@
   .side-menu { --size: 20px; }
   .side-menu:not(.in-menu) { --row: 38px; }
   .layer-letter { display: none; }
+  .side-fold svg { opacity: 1; }      /* no hover here */
+  .side-fold button { height: 40px; }
 }
 
 /* Narrow windows: the words one below the other, clear of the search panel */

@@ -14,6 +14,7 @@ process.env.FR24_DAILY_CREDITS = '100'
 const store = new Map()
 const calls = []
 let fr24 = {}
+let isRedisDown = false
 const COMMANDS = {
   GET: (k) => store.get(k) ?? null,
   SET: (k, v) => { store.set(k, v); return 'OK' },
@@ -30,6 +31,7 @@ const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(b
 globalThis.fetch = async (url, init) => {
   const { hostname, pathname } = new URL(url)
   if (hostname === 'redis.test') {
+    if (isRedisDown) return json({ error: 'down' }, 500)
     const body = JSON.parse(init.body)
     return json(Array.isArray(body[0]) ? body.map(run) : run(body))
   }
@@ -61,6 +63,7 @@ let failures = 0
 const check = async (name, fn) => {
   store.clear()
   fr24 = structuredClone(normal)
+  isRedisDown = false
   try {
     await fn()
     console.log(`  ok    ${name}`)
@@ -129,6 +132,22 @@ await check('the per-visitor limit still applies', async () => {
   for (let i = 0; i < 21; i++) last = await lookup(`LP${300 + i}`)
   assert.equal(last.code, 429)
   assert.equal((await lookup('LP400', '2.2.2.2')).code, 200)
+})
+await check('and so does the one for the whole day', async () => {
+  fr24['/flight-summary/light'] = { body: { data: [] }, credits: 1 }
+  await lookup('LP300')
+  const day = [...store.keys()].find(k => /^rl:ip:1\.1\.1\.1:\d{4}-/.test(k))
+  store.set(day, 59)
+  assert.equal((await lookup('LP301')).code, 200)
+  assert.equal((await lookup('LP302')).code, 429)
+  assert.equal(calls.length, 0)
+  assert.equal((await lookup('LP301')).body.cached, true)
+  assert.equal((await lookup('LP302', '2.2.2.2')).code, 200)
+})
+await check('without Redis nothing new is looked up', async () => {
+  isRedisDown = true
+  assert.equal((await lookup('LP100')).code, 429)
+  assert.equal(calls.length, 0)
 })
 await check('malformed flight numbers never reach FR24', async () => {
   assert.equal((await lookup('hello')).code, 400)
