@@ -481,24 +481,18 @@
 
   .bw-mode .menu-tabs { background: none; }
 
-  .menu-tabs .mode-toggle-indicator { width: calc((100% + 2px) / 3); }
+  .menu-tabs .mode-toggle-indicator { width: calc(100% / 3); }
 
   .menu-tabs .mode-toggle-btn {
     width: 86px;
     margin: 0;
-    padding: 8px 0;
+    padding: 9px 0;
     border: 0;
     background: none;
     line-height: 14px;
   }
 
   .menu-tabs .mode-toggle-btn:not(.active) { color: var(--low); }
-
-  .menu-tabs .mode-toggle-btn::before {      /* easier to hit */
-    content: '';
-    position: absolute;
-    inset: -11px 0;
-  }
 
   .in-menu .side-panel {
     position: relative;

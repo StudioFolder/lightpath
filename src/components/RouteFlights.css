@@ -11,7 +11,7 @@
   --outline: rgba(255, 255, 255, 0.8);
   --columns: minmax(0, 1fr) 56px 64px;
   box-sizing: border-box;
-  width: 440px;
+  width: var(--panel-width);
   margin-top: 12px;
   padding: 8px;
   border-radius: 24px;
@@ -20,7 +20,7 @@
   backdrop-filter: blur(20px);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
   color: white;
-  animation: cascadeIn 0.4s ease 0.1s both;
+  animation: cascadeIn 0.4s ease 0.15s backwards;
 }
 
 .bw-mode .flight-input-wrapper .route-flights {
@@ -126,6 +126,12 @@
   scrollbar-width: none;
 }
 
+.route-flights-heading,
+.route-flights-list,
+.route-flights-message {
+  animation: cascadeIn 0.3s ease 0.15s backwards;      /* once the date and Start have moved out of the way */
+}
+
 .route-flights-list::-webkit-scrollbar {
   display: none;
 }
@@ -163,7 +169,7 @@
   cursor: default;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 600px) {
   .flight-input-wrapper .route-flights {
     width: auto;
   }

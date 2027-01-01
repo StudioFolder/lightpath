@@ -20,7 +20,7 @@ async function loadFiles() {
   const byCode = new Map()
   for (const airport of JSON.parse(airports)) {
     byCode.set(airport.iata, airport)
-    if (airport.icao) byCode.set(airport.icao, airport)
+    for (const code of [airport.icao, ...(airport.former ?? [])]) if (code) byCode.set(code, airport)
   }
   return { page, byCode }
 }

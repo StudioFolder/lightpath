@@ -130,7 +130,7 @@ body:has(.bw-mode) {
 }
 
 .bw-mode .mode-toggle {
-  border-color: var(--bw-border);
+  box-shadow: inset 0 0 0 1px var(--bw-border);
 }
 
 .bw-mode .mode-toggle-indicator {
@@ -196,13 +196,13 @@ body:has(.bw-mode) {
 }
 
 /* Buttons */
-.bw-mode .flight-input button {
+.bw-mode .flight-input button:where(:not(.mode-toggle-btn, .callsign-error-back)) {
   background: transparent;
   color: var(--bw-text-primary);
   border-color: transparent;
 }
 
-.bw-mode .flight-input button:hover {
+.bw-mode .flight-input button:hover:where(:not(.mode-toggle-btn, .callsign-error-back)) {
   background: transparent;
   border-color: var(--bw-border);
 }
@@ -446,6 +446,7 @@ canvas {
    ======================================== */
 
 .flight-input-wrapper {
+  --panel-width: 440px;      /* of the panel, the list of flights, and the date with Start */
   position: absolute;
   top: 20px;
   left: 50%;
@@ -463,7 +464,7 @@ canvas {
   margin-right: auto;
   border-radius: 24px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-  width: 440px;
+  width: var(--panel-width);
   min-height: 270px;
   position: relative;
   z-index: 2;
@@ -525,7 +526,7 @@ canvas {
   color: var(--bw-text-off);
 }
 
-.flight-input button:not(.swap-airports-btn) {
+.flight-input button:not(.swap-airports-btn):where(:not(.mode-toggle-btn, .callsign-error-back)) {
   width: auto;
   padding: 10px 0 4px 0;
   background: transparent;
@@ -541,7 +542,7 @@ canvas {
   margin-right: auto;
 }
 
-.flight-input button:hover:not(.swap-airports-btn) {
+.flight-input button:hover:not(.swap-airports-btn):where(:not(.mode-toggle-btn, .callsign-error-back)) {
   border-color: rgba(255, 255, 255, 0.3);
 }
 
@@ -1148,23 +1149,26 @@ canvas {
   display: none;
 }
 
+/* Parts of the same width, whatever their word, and an outline that takes no room, so that the
+   indicator and the word in it have the same centre */
 .mode-toggle {
-  display: flex;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
   border-radius: 24px;
-  gap: 0;
   transition: opacity 0.2s ease;
 }
 
 .mode-toggle-indicator {
   position: absolute;
-  top: -1px;
-  left: -1px;
-  width: calc(50% + 1px);
-  height: calc(100% + 2px);
+  top: 0;
+  left: 0;
+  width: 50%;
+  height: 100%;
   box-sizing: border-box;
   border: 1px solid rgba(255, 255, 255, 0.8);
   border-radius: 24px;
@@ -1182,10 +1186,39 @@ canvas {
   font-size: 12px;
   font-weight: 400;
   letter-spacing: 1.5px;
+  text-indent: 1.5px;      /* as much before the first letter as there is after the last one */
+  text-align: center;
   text-transform: uppercase;
-  padding: 8px 16px;
+  margin: 0;
+  padding: 9px 16px;
+  border: 0;
+  background: none;
   cursor: pointer;
   transition: color 0.25s ease;
+}
+
+.mode-toggle-btn::before {      /* easier to hit */
+  content: '';
+  position: absolute;
+  inset: -11px 0;
+}
+
+.mode-toggle-btn:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -4px;
+  border-radius: 24px;
+}
+
+.app:not(.bw-mode) .mode-toggle-btn:focus-visible {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.flight-input.collapsed:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.8);
+}
+
+.bw-mode .flight-input.collapsed:focus-visible {
+  outline: 2px solid var(--bw-border);
 }
 
 .mode-toggle-btn:hover {
@@ -1215,9 +1248,9 @@ canvas {
   opacity: 0;
   max-height: 0;
   margin: 0;
-  overflow: hidden;
+  overflow: visible;      /* it gives up its room at once, and fades where it is */
   pointer-events: none;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.15s ease;
 }
 
 .panel-subtitle.faded {
@@ -1376,14 +1409,6 @@ canvas {
   display: none;
 }
 
-.airport-columns.fading-out .column-label,
-.airport-columns.fading-out .input-group,
-.airport-columns.fading-out .airport-details,
-.airport-columns.fading-out .swap-airports-btn {
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
 .input-search-icon {
   position: absolute;
   left: 12px;
@@ -1407,6 +1432,9 @@ canvas {
 }
 
 .airport-columns .input-group .typing input {
+  --beside: 24px;      /* a long name takes the free space on both sides, up to the swap icon */
+  width: calc(100% + 2 * var(--beside));
+  margin-inline: calc(-1 * var(--beside));
   padding-inline: 4px;
 }
 
@@ -1532,6 +1560,13 @@ canvas {
   border-radius: 8px;
 }
 
+/* Only codes are large: what is typed in their place can be a long name */
+.airport-columns.route-mode .input-group input:not(.has-clear) {
+  height: 76px;      /* as with a code */
+  font-size: 24px;
+  letter-spacing: 0.5px;
+}
+
 .callsign-airport-code {
   font-family: 'ABCReproMono', monospace;
   font-size: 48px;
@@ -1582,7 +1617,7 @@ canvas {
   text-transform: uppercase;
   letter-spacing: 1px;
   margin: 0 0 -2px 0;
-  animation: cascadeIn 0.4s ease 0.05s both;
+  animation: cascadeIn 0.4s ease 0.05s backwards;
 }
 
 .callsign-result-clear {
@@ -1649,6 +1684,9 @@ canvas {
 }
 
 .callsign-error-back {
+  padding: 0;
+  border: 0;
+  background: none;
   font-size: 12px;
   font-weight: 400;
   color: rgba(255, 255, 255, 0.5);
@@ -1678,52 +1716,50 @@ canvas {
 }
 
 .airport-columns.route-mode .column-label {
-  animation: cascadeIn 0.4s ease 0.1s both;
+  animation: cascadeIn 0.4s ease 0.1s backwards;
 }
 
 .airport-columns.route-mode .input-group {
-  animation: cascadeIn 0.4s ease 0.25s both;
+  animation: cascadeIn 0.4s ease 0.25s backwards;
 }
 
 .airport-columns.route-mode .airport-details {
   margin-top: 2px;
-  animation: cascadeIn 0.4s ease 0.4s both;
+  animation: cascadeIn 0.4s ease 0.4s backwards;
 }
 
 .airport-columns.route-mode .swap-airports-btn {
-  animation: cascadeIn 0.4s ease 0.3s both;
+  animation: cascadeIn 0.4s ease 0.3s backwards;
 }
 
 /* Callsign idle — cascade on mount (switching from route → flight) */
 .callsign-input-columns .column-label {
-  animation: cascadeIn 0.4s ease 0.1s both;
+  animation: cascadeIn 0.4s ease 0.1s backwards;
 }
 
 .callsign-input-columns .input-group {
-  animation: cascadeIn 0.4s ease 0.25s both;
+  animation: cascadeIn 0.4s ease 0.25s backwards;
 }
 
 .callsign-find-row {
-  animation: cascadeIn 0.4s ease 0.35s both;
+  animation: cascadeIn 0.4s ease 0.35s backwards;
 }
 
 /* Callsign error — cascade on mount */
 .callsign-error .callsign-error-message {
-  animation: cascadeIn 0.4s ease 0.1s both;
+  animation: cascadeIn 0.4s ease 0.1s backwards;
 }
 
 .callsign-error .callsign-error-back {
-  animation: cascadeIn 0.4s ease 0.25s both;
+  animation: cascadeIn 0.4s ease 0.25s backwards;
 }
 
+/* To each element's own opacity. Always with `backwards`, not `both`: an animation that stays on
+   keeps the element in a layer of its own, and the list of airports would end up below it */
 @keyframes cascadeIn {
   from {
     opacity: 0;
     transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
   }
 }
 
@@ -1735,7 +1771,7 @@ canvas {
   display: flex;
   gap: 12px;
   margin-top: 12px;
-  width: 440px;
+  width: var(--panel-width);
   z-index: 1;
   opacity: 0;
   pointer-events: none;
@@ -1758,6 +1794,11 @@ canvas {
   padding: 12px 20px;
   position: relative;
   will-change: backdrop-filter;
+}
+
+/* On the pills and not on the row: glass doesn't blur what is behind it while its parent is fading */
+.flight-action-row.visible .datetime-pill {
+  animation: cascadeIn 0.4s ease backwards;
 }
 
 .datetime-display {
@@ -1800,6 +1841,7 @@ canvas {
   cursor: pointer;
   transition: border-color 0.2s ease;
   will-change: backdrop-filter;
+  animation: cascadeIn 0.4s ease backwards;
 }
 
 .calculate-pill:hover {
@@ -1817,7 +1859,7 @@ canvas {
 }
 
 .calculate-pill--loading {
-  animation: pill-pulse 1.2s ease-in-out infinite;
+  animation: cascadeIn 0.4s ease backwards, pill-pulse 1.2s ease-in-out infinite;      /* the first is over by then; without it, it would start again afterwards */
   cursor: default;
 }
 
@@ -2328,9 +2370,25 @@ canvas {
   }
   
   /* Flight input panel - narrower */
+  .flight-input-wrapper {
+    --panel-width: 340px;
+  }
+
   .flight-input {
-    width: 340px;
     padding: 18px;
+  }
+
+  .datetime-pill {
+    max-width: 70%;
+    padding-inline: 16px;
+  }
+
+  .calculate-pill {
+    padding-inline: 12px;
+  }
+
+  .datetime-year {
+    display: none;
   }
 
   .panel-header {
@@ -2498,7 +2556,7 @@ canvas {
     top: auto;
     padding: 16px 20px 8px !important;
     border-radius: 24px;
-    min-height: 230px;
+    min-height: 235px;      /* with the city of one airport, the most it holds: it never changes height */
     transition: opacity 0.2s ease !important;
     z-index: 300;
   }
@@ -2662,6 +2720,15 @@ canvas {
     font-size: 40px;
   }
 
+  .airport-columns.route-mode .input-group input:not(.has-clear) {
+    height: 65px;
+    font-size: 18px;
+  }
+
+  .airport-columns .input-group .typing input {
+    --beside: 16px;
+  }
+
   .callsign-airport-code {
     font-size: 40px;
   }
@@ -2680,7 +2747,7 @@ canvas {
   }
 
   .panel-subtitle {
-    transition: none !important;
+    transition: opacity 0.15s ease !important;
     font-size: 12px;
     margin: 0 0 24px 0;
     padding: 0;
@@ -3054,8 +3121,26 @@ canvas {
    ======================================== */
 
 @media (max-height: 600px) and (orientation: landscape) {
+  .flight-input-wrapper {
+    --panel-width: 320px;
+  }
+
   .flight-input {
     max-width: 320px;
+  }
+
+  .datetime-pill {
+    flex-grow: 4;
+    max-width: 73%;
+    padding-inline: 14px;
+  }
+
+  .calculate-pill {
+    padding-inline: 12px;
+  }
+
+  .datetime-year {
+    display: none;
   }
   
   .animation-controls {
@@ -3095,7 +3180,7 @@ canvas {
 
 @media (hover: none) and (pointer: coarse) {
   /* Larger touch targets */
-  .flight-input button:not(:disabled),
+  .flight-input button:not(:disabled):where(:not(.mode-toggle-btn, .callsign-error-back)),
   .play-button {
     min-height: 44px;
     padding: 12px 24px;

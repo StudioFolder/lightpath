@@ -123,7 +123,7 @@ tests/
 └── searched-flight-test.mjs # The same for searched flights, with the slider, turning the globe and other dates
 
 public/
-├── airports.json        # Pre-built airport database (~8,400 airports)
+├── airports.json        # Pre-built airport database (~8,500 airports)
 ├── airlines.json        # Pre-built airline database (~1,080 airlines)
 ├── city-names.json      # Names of cities in other languages
 ├── aurora-tables.json   # Strength of the aurora, by season and activity

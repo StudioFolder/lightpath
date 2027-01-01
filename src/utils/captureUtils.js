@@ -133,7 +133,7 @@ export async function captureFlightImage(renderer, scene, flightData) {
     savedPointSize = airportDots.material.size
     const viewportCSSHeight = savedHeight / savedPixelRatio
     const scaleFactor = HEIGHT / viewportCSSHeight
-    airportDots.material.size = savedPointSize * scaleFactor * AIRPORT_DOTS_CAPTURE_MULTIPLIER
+    airportDots.material.size = airportDots.userData.cardSize * scaleFactor * AIRPORT_DOTS_CAPTURE_MULTIPLIER
     airportDots.material.needsUpdate = true
   }
 
