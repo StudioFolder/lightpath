@@ -65,8 +65,10 @@ const LOADING_WAIT_MS = 5000      // a flight waits this long at most for the re
 const screenSize = () => ({ width: window.innerWidth, height: window.innerHeight })
 /** How far down the search panel reaches. */
 const searchPanelBottom = () => {
-  const parts = [...document.querySelector('.flight-input-wrapper').children].filter(part => !part.matches('.flight-action-row:not(.visible)'))
-  return Math.max(...parts.map(part => part.getBoundingClientRect().bottom))
+  const wrapper = document.querySelector('.flight-input-wrapper')
+  const parts = [...wrapper.children].filter(part => !part.matches('.flight-action-row:not(.visible)'))
+  // Where they end up, also while they are still moving there
+  return wrapper.getBoundingClientRect().top + Math.max(...parts.map(part => part.offsetTop + part.offsetHeight))
 }
 
 const isMotionReduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -360,7 +362,7 @@ function App() {
       && segment.split('-').every(part => part.length === 3)
 
     if (isRouteMode) {
-      const [from, to] = segment.split('-')
+      const [from, to] = segment.split('-').map(code => airports[code] ? code : airportsIcao[code]?.iata)      // an old link may have a code that has changed
       if (!airports[from] || !airports[to]) return
       const flightDateTime = parseUrlDeparture(params.date, params.time)
       if (!flightDateTime) return
@@ -513,14 +515,16 @@ function App() {
           lon: a.lon,
           type: a.type,
           score: a.score,
+          scheduled: a.scheduled,
         }
       })
       setAirports(airportMap)
 
       const airportIcaoMap = {}
       data.forEach(a => {
-        if (a.icao) {
-          airportIcaoMap[a.icao] = {
+        for (const code of [a.icao, ...(a.former ?? [])]) {      // also the codes that it had until lately
+          if (!code) continue
+          airportIcaoMap[code] = {
             name: a.name,
             city: a.municipality,
             country: a.country,
@@ -1469,15 +1473,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       ctx.fillStyle = 'white'
       ctx.fill()
       const circleTexture = new THREE.CanvasTexture(canvas)
-      if (isMobile) {
+      const isCoarse = !isMobile && rendererRef.current.getPixelRatio() < 2      // a screen that isn't Retina
+      if (isMobile || isCoarse) {
         // So small, the smaller copies of the circle that the texture keeps are too faint to be drawn at all
         circleTexture.generateMipmaps = false
         circleTexture.minFilter = THREE.LinearFilter
       }
 
+      const size = (isBWMode ? 2.5 : 2.3) * (isMobile ? 0.55 : 1)      // on a phone the globe is half as large, and so are they
       const material = new THREE.PointsMaterial({
         vertexColors: true,
-        size: (isBWMode ? 2.5 : 2.3) * (isMobile ? 0.55 : 1),      // on a phone the globe is half as large, and so are they
+        size: size * (isCoarse ? 0.8 : 1),      // without those copies they come out larger: this is as on Retina
         sizeAttenuation: false,
         transparent: true,
         opacity: 0,  // Start invisible
@@ -1488,6 +1494,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       const points = new THREE.Points(geometry, material)
       points.name = 'airportDots'
+      points.userData.cardSize = size * (isCoarse ? 0.9 : 1)      // and this is as on a card made on Retina
       sceneRef.current.add(points)
 
       // Fade in animation
@@ -2356,8 +2363,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         // Leave browser shortcuts (Cmd+F, Ctrl+L, ...) alone
         if (e.metaKey || e.ctrlKey || e.altKey) return
         
-        // The space bar flips a switch reached with the Tab key
-        if (e.code === 'Space' && e.target.getAttribute?.('role') === 'switch') return
+        // The space bar flips a switch, or presses a button of the search panel, reached with the Tab key
+        if (e.code === 'Space' && e.target.matches?.('[role="switch"], .flight-input-wrapper :focus-visible')) return
 
         // Only respond to spacebar when there's a flight
         if (e.code === 'Space' && searchedRef.current?.flight) {
@@ -2986,10 +2993,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           setIsPanelFading={setIsPanelFading}
           setShowFlightStats={setShowFlightStats}
           setIsHamburgerOpen={setIsHamburgerOpen}
-          setIsMobileMenuClosing={setIsMobileMenuClosing}
           setMenuPage={setMenuPage}
           setShowMobileMenu={setShowMobileMenu}
-          setIsMobileMenuAnimating={setIsMobileMenuAnimating}
           searchAirlines={searchAirlines}
           searchAirports={searchAirports}
           calculateFlight={calculateFlight}

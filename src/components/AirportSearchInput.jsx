@@ -1,6 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useRef } from 'react'
+import PlaceholderCarousel from './PlaceholderCarousel'
 
-export default function AirportSearchInput({ label, code, airport, searchAirports, onSelect, onSearchChange, onClear }) {
+const WORDS = ['City', 'Airport', 'IATA code']
+
+export default function AirportSearchInput({ isOpen, label, code, airport, searchAirports, onSelect, onSearchChange, onClear }) {
   const [search, setSearch] = useState('')
   const [results, setResults] = useState([])
   const [showSuggestions, setShowSuggestions] = useState(false)
@@ -9,17 +12,7 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
 
   const showLabel = !!airport
 
-  const [carouselIndex, setCarouselIndex] = useState(0)
-  const carouselWords = ['City', 'Airport', 'IATA code']
   const [isFocused, setIsFocused] = useState(false)
-  
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCarouselIndex(prev => (prev + 1) % carouselWords.length)
-    }, 2000)
-    return () => clearInterval(interval)
-  }, [])
 
   return (
     <div className="input-group">
@@ -79,20 +72,7 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
           }}
         />
 
-        {!search && !code && !isFocused && (
-          <div className="placeholder-carousel">
-            <div className="carousel-words">
-              {carouselWords.map((word, i) => (
-                <span
-                  key={word}
-                  className={`carousel-word ${i === carouselIndex ? 'active' : ''}`}
-                >
-                  {word}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
+        {!search && !code && !isFocused && isOpen && <PlaceholderCarousel words={WORDS} />}
 
         {airport && (
           <>

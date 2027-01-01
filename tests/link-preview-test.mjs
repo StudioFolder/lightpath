@@ -67,6 +67,9 @@ await check('a flight number not looked up yet, or not found', async () => {
   assert.equal((await open('LH400/2027-01-15/1300')).og, 'Flight LH400, 15 January 2027')
   assert.equal((await open('BA1/2027-01-15/1300')).og, 'Flight BA1, 15 January 2027')
 })
+await check('an old link, from before the airport got another code', async () => {
+  assert.equal((await open('PBI-JFK/2026-05-01/1500Z')).og, 'West Palm Beach to New York, 1 May 2026')
+})
 await check('two airports of one city: their names', async () => {
   assert.match((await open('LHR-LGW/2027-01-15/1100Z')).og, /^London Heathrow Airport to London Gatwick Airport, /)
 })

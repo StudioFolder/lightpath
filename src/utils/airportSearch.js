@@ -40,7 +40,7 @@ function rank({ code, cities, otherNames, name }, query, upperQuery) {
   return null
 }
 
-/** Best matches first, busier airports before smaller ones. */
+/** Best matches first. Among equals, airports with scheduled flights before the others, and busier ones before smaller ones. */
 export function searchAirports(index, text) {
   const query = simplify(text)
   if (query.length < 2) return []
@@ -49,7 +49,7 @@ export function searchAirports(index, text) {
   return index
     .map(entry => ({ airport: entry.airport, rank: rank(entry, query, upperQuery) }))
     .filter(match => match.rank !== null)
-    .sort((a, b) => a.rank - b.rank || b.airport.score - a.airport.score)
+    .sort((a, b) => a.rank - b.rank || !!b.airport.scheduled - !!a.airport.scheduled || b.airport.score - a.airport.score)
     .slice(0, MAX_RESULTS)
     .map(match => match.airport)
 }
