@@ -24,7 +24,7 @@ import { createMoon } from './utils/moon'
 import { createIce } from './utils/ice'
 import { createOpeningFlight } from './utils/openingFlight'
 import { createSearchedFlight } from './utils/searchedFlight'
-import { createGlobeCamera, viewFrom, viewOfRoute, USUAL_FOV } from './utils/globeCamera'
+import { createGlobeCamera, viewFrom, viewOfCity, viewOfRoute, USUAL_FOV } from './utils/globeCamera'
 import { layOut, placesAlong, pathOf } from './utils/flightScene'
 import { createCameraView } from './utils/cameraView'
 import { createSkyClock } from './utils/skyClock'
@@ -1314,10 +1314,32 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       setIsOpening(true)
     }
 
+    // A click on the name of the opening flight searches it: its airports and its take-off go into the Route panel
+    const searchOpeningFlight = () => {
+      const { from, to, departure } = openingRef.current?.plan ?? {}
+      if (!airports?.[from?.code] || !airports[to?.code]) return
+      setSearchMode('route')
+      setCallsignInput('')
+      setCallsignError(null)
+      setRouteFlightError(null)
+      setDepartureCode(from.code)
+      setDepartureAirport(airports[from.code])
+      setArrivalCode(to.code)
+      setArrivalAirport(airports[to.code])
+      setDepartureTime(new Date(departure))
+      setIsPanelCollapsed(false)
+    }
+
     // The opening flight: from loading, or from a click on the logo, until something is searched
     const isSearching = !!(departureAirport || arrivalAirport || callsignSearchResult || flightPath)
     const isReadingGlobe = showTimezones || showFirRegions  // pointing at a zone needs the usual view
     if (isOpening && (isSearching || isReadingGlobe)) setIsOpening(false)
+
+    // The estimated route goes on the globe as soon as both airports are in: it costs nothing.
+    // Real flights, and the light along the way, wait for Start.
+    const canPreview = searchMode === 'route' && !!departureAirport && !!arrivalAirport && departureCode !== arrivalCode
+      && !flightPath && !pendingUrlFlight && !pendingCallsignStart
+    const estimateRoute = () => layOut({ from: { ...departureAirport, code: departureCode }, to: { ...arrivalAirport, code: arrivalCode }, departure: departureTime })
 
     useEffect(() => {
       const opening = openingRef.current
@@ -1326,14 +1348,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         if (opening.isEnding) opening.begin(false, { ...screenSize(), top: searchPanelBottom() })
         return
       }
-      if (!opening.isEnding) opening.end(departureAirport ?? arrivalAirport)      // above the city just chosen, or else where the flight is
+      if (opening.isEnding) return
+      // To the route just searched or above the city just chosen, or else it stays where the flight is
+      const city = departureAirport ?? arrivalAirport
+      opening.end(canPreview ? viewOfRoute(estimateRoute(), screenSize()) : city ? viewOfCity(city, HOME_DISTANCE) : undefined)
     }, [isOpening])
-
-    // The estimated route goes on the globe as soon as both airports are in: it costs nothing.
-    // Real flights, and the light along the way, wait for Start.
-    const canPreview = searchMode === 'route' && !!departureAirport && !!arrivalAirport && departureCode !== arrivalCode
-      && !flightPath && !pendingUrlFlight && !pendingCallsignStart
-    const estimateRoute = () => layOut({ from: { ...departureAirport, code: departureCode }, to: { ...arrivalAirport, code: arrivalCode }, departure: departureTime })
 
     // What the Share link is for: the flight on the globe, the route that has been entered, or else the site.
     // The address of the page isn't enough: before Start it still belongs to what was there before
@@ -3005,8 +3024,11 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
         <canvas ref={canvasRef} />   
 
-        {/* What the opening flight is; the animation loop fills it in */}
-        <p ref={openingNoteRef} className={`opening-note ${isOpening ? 'visible' : ''}`} aria-hidden="true"><span></span><span></span></p>
+        {/* What the opening flight is; the animation loop fills in its two lines */}
+        <button ref={openingNoteRef} type="button" className={`opening-note ${isOpening ? 'visible' : ''}`} disabled={!isOpening} title="Search this flight" data-umami-event="Search opening flight" onClick={searchOpeningFlight}>
+          <span></span>
+          <span></span>
+        </button>
     
         <AnimationControls
             flightPath={flightPath}
