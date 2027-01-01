@@ -2,14 +2,13 @@
    in the same glass as the date and Start pills */
 
 .flight-input-wrapper .route-flights {
-  --name: rgba(255, 255, 255, 0.85);
+  --option: rgba(255, 255, 255, 0.55);
+  --picked: rgba(255, 255, 255, 0.85);
   --figure: rgba(255, 255, 255, 0.7);
   --quiet: rgba(255, 255, 255, 0.5);
-  --picked: rgba(255, 255, 255, 0.12);
-  --hover: rgba(255, 255, 255, 0.06);
   --bright: #fff;
-  --outline: rgba(255, 255, 255, 0.8);
-  --columns: minmax(0, 1fr) 56px 64px;
+  --stroke: rgba(255, 255, 255, 0.8);        /* as around Route or Flight above */
+  --columns: minmax(0, 1fr) auto auto;
   box-sizing: border-box;
   width: var(--panel-width);
   margin-top: 12px;
@@ -20,17 +19,22 @@
   backdrop-filter: blur(20px);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
   color: white;
-  animation: cascadeIn 0.4s ease 0.15s backwards;
+  animation: cascadeIn 0.4s ease backwards;
+}
+
+/* From the top down: the date and Start come after the flights, or else the flights wait until they have moved down */
+.fades-out:not(.leaving) > .route-flights.late,
+.fades-out:not(.leaving):has(> .route-flights:not(.late)) + .fades-out :is(.datetime-pill, .calculate-pill) {
+  animation-delay: 0.15s;
 }
 
 .bw-mode .flight-input-wrapper .route-flights {
-  --name: var(--bw-text-primary);
+  --option: var(--bw-text-off);
+  --picked: var(--bw-text-primary);
   --figure: var(--bw-text-secondary);
   --quiet: var(--bw-text-tertiary);
-  --picked: transparent;
-  --hover: var(--bw-bg-hover);
   --bright: var(--bw-text-primary);
-  --outline: var(--bw-border);
+  --stroke: var(--bw-border);
   border: 1px solid var(--bw-border);
   background: var(--bw-bg-panel);
   -webkit-backdrop-filter: none;
@@ -38,22 +42,19 @@
   box-shadow: none;
 }
 
-.bw-mode .flight-input-wrapper .route-flights .route-option[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 1px var(--bw-border);
-}
-
 .flight-input-wrapper .route-flights .route-option {
   display: grid;
   grid-template-columns: var(--columns);
+  column-gap: 12px;
   align-items: center;
   width: 100%;
   min-height: 36px;
   margin: 0;
-  padding: 6px 12px;
-  border: 0;
-  border-radius: 16px;
+  padding: 5px 11px;
+  border: 1px solid transparent;
+  border-radius: 22px;
   background: transparent;
-  color: var(--name);
+  color: var(--option);
   font-size: 13px;
   font-weight: 400;
   line-height: 1.35;
@@ -61,20 +62,22 @@
   text-align: left;
   cursor: pointer;
   text-transform: none;
-  transition: background 0.15s;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+/* The stroke is for the one that is picked. Pointing at any of them only brightens its text */
+.flight-input-wrapper .route-flights .route-option[aria-pressed='true'] {
+  border-color: var(--stroke);
+  color: var(--picked);
 }
 
 .flight-input-wrapper .route-flights .route-option:hover {
-  background: var(--hover);
-}
-
-.flight-input-wrapper .route-flights .route-option[aria-pressed='true'] {
-  background: var(--picked);
+  color: var(--bright);
 }
 
 .flight-input-wrapper .route-flights button:focus-visible {
-  outline: 1px solid var(--outline);
-  outline-offset: -1px;
+  outline: 1px solid var(--stroke);
+  outline-offset: -5px;
 }
 
 .route-option-name {
@@ -83,9 +86,9 @@
   white-space: nowrap;
 }
 
-.flight-input-wrapper .route-flights > .route-option {
-  grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 12px;
+/* The estimated route has no take-off of its own */
+.flight-input-wrapper .route-flights > .route-option .route-option-name {
+  grid-column: span 2;
 }
 
 .route-option-number {
@@ -99,30 +102,44 @@
 .route-option-figure {
   font-family: 'ABCReproMono', monospace;
   font-weight: 600;
-  text-align: right;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   white-space: nowrap;
-  color: var(--figure);
 }
 
-.route-flights-heading {
-  display: grid;
-  grid-template-columns: var(--columns);
+/* As bright as the text */
+.route-option-figure img {
+  flex-shrink: 0;
+  opacity: 0.5;
+  transition: opacity 0.15s;
+}
+
+.route-option[aria-pressed='true'] img {
+  opacity: 0.8;
+}
+
+.route-option:hover img {
+  opacity: 1;
+}
+
+.flight-input-wrapper .route-flights .route-flights-heading {
+  margin: 0;
   padding: 10px 12px 4px;
   font-size: 12px;
+  font-weight: 400;
   color: var(--quiet);
-}
-
-.route-flights-heading span + span {
-  text-align: right;
 }
 
 /* Busy routes have up to 20 flights: about five show, the rest scroll. On a low screen fewer
    show, so that Start stays within reach. */
 .route-flights-list {
-  max-height: clamp(96px, 100dvh - 478px, 196px);
+  display: grid;
+  gap: 2px;
+  max-height: clamp(96px, 100dvh - 478px, 204px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 16px;
+  border-radius: 18px;
   scrollbar-width: none;
 }
 

@@ -1,5 +1,5 @@
 import { DateTime } from 'luxon'
-import { formatMinutes } from '../utils/times'
+import { formatMinutesInList } from '../utils/times'
 import './RouteFlights.css'
 
 const MESSAGES = {
@@ -17,8 +17,11 @@ const MESSAGES = {
  * @param {Array<{ flight: string, takeoff: string, durationMins: number }>} flights - takeoff in UTC
  * @param {object | null} picked - one of flights, or null for the estimated route
  * @param {(flight: object | null, time?: DateTime) => void} onPick - time is the take-off in the departure airport's own time
+ * @param {boolean} isLate - the date below was there before, and has to move out of the way first
  */
-export default function RouteFlights({ estimatedMinutes, status, flights, picked, onPick, onShow, timezone, getAirlineName, error }) {
+export default function RouteFlights({ estimatedMinutes, status, flights, picked, onPick, onShow, timezone, getAirlineName, error, isBWMode, isLate }) {
+  const takeoffIcon = <img src={isBWMode ? '/departure-icon-bw.svg' : '/departure-icon.svg'} width="14" height="14" alt="Take-off" title="Take-off" />
+  const durationIcon = <img src={isBWMode ? '/time-icon-bw.svg' : '/time-icon.svg'} width="14" height="14" alt="In the air" title="In the air" />
   const pick = (e, ...args) => {
     onPick(...args)
     if (e.detail > 0) e.currentTarget.blur()  // after a click, the space bar goes back to playing the flight
@@ -31,19 +34,15 @@ export default function RouteFlights({ estimatedMinutes, status, flights, picked
   const message = error ?? MESSAGES[status]
 
   return (
-    <div className="route-flights">
+    <div className={`route-flights ${isLate ? 'late' : ''}`}>
       <button type="button" className="route-option" aria-pressed={!picked} onClick={(e) => pick(e, null)}>
         <span className="route-option-name">Estimated route</span>
-        <span className="route-option-figure">{formatMinutes(estimatedMinutes)}</span>
+        <span className="route-option-figure">{durationIcon}{formatMinutesInList(estimatedMinutes)}</span>
       </button>
 
       {status === 'found' && (
         <>
-          <div className="route-flights-heading">
-            <span>Recent flights</span>
-            <span>Take-off</span>
-            <span>In the air</span>
-          </div>
+          <h3 className="route-flights-heading">Direct flights</h3>
           <div className="route-flights-list">
             {rows.map(({ flight, time }) => (
               <button key={flight.flight} type="button" className="route-option" aria-pressed={picked?.flight === flight.flight} onClick={(e) => pick(e, flight, time)}>
@@ -51,8 +50,8 @@ export default function RouteFlights({ estimatedMinutes, status, flights, picked
                   <span className="route-option-number">{flight.flight}</span>
                   {getAirlineName(flight.flight)}
                 </span>
-                <span className="route-option-figure">{time.toFormat('HH:mm')}</span>
-                <span className="route-option-figure">{formatMinutes(flight.durationMins)}</span>
+                <span className="route-option-figure">{takeoffIcon}{time.toFormat('HH:mm')}</span>
+                <span className="route-option-figure">{durationIcon}{formatMinutesInList(flight.durationMins)}</span>
               </button>
             ))}
           </div>

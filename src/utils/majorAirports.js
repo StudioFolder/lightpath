@@ -251,7 +251,7 @@ export function createMajorAirports(airports, { isPhone }) {
       if (named !== null) {
         const { code, city } = airports[named]
         const hasLabel = route ? code === route.from.code || code === route.to.code : code === search.code
-        if (!hasLabel) keepLabel({ text: `${townOf(city)} · ${code}`, icon: search.next, place: places[named] })
+        if (!hasLabel) keepLabel({ text: `${code}  ${townOf(city)}`, icon: search.next, place: places[named] })
       }
       updateLabels(ms)
     },

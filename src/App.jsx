@@ -55,6 +55,7 @@ const BG_COLOR_NIGHT = '#0d0f14'  // the sky while the plane is in the night
 
 // ===== DRAWING AND PLAYBACK (milliseconds) =====
 const MAX_IDLE_MS = 1000          // redraw at least this often, as a safety net
+const PANEL_FADE_MS = 200         // as .flight-input.fading in App.css
 const PHONE_MIN_FRAME_MS = 10     // caps 120 Hz phones at 60 frames a second, lets 60 and 90 Hz ones through
 const AURORA_REFRESH_MS = 15 * 60 * 1000  // how often to ask for newer aurora activity
 const AURORA_SAMPLES = 480          // points along the path where the chance of an aurora is worked out
@@ -66,7 +67,7 @@ const screenSize = () => ({ width: window.innerWidth, height: window.innerHeight
 /** How far down the search panel reaches. */
 const searchPanelBottom = () => {
   const wrapper = document.querySelector('.flight-input-wrapper')
-  const parts = [...wrapper.children].filter(part => !part.matches('.flight-action-row:not(.visible)'))
+  const parts = [...wrapper.children].filter(part => !part.matches('.leaving'))
   // Where they end up, also while they are still moving there
   return wrapper.getBoundingClientRect().top + Math.max(...parts.map(part => part.offsetTop + part.offsetHeight))
 }
@@ -220,6 +221,7 @@ function App() {
   const globeCameraRef = useRef(null)      // moves the camera, see globeCamera.js
   const panelBottomRef = useRef(0)  // how far down the search panel reaches; the flights stay clear of it
   const playbackTopRef = useRef(Infinity)  // and where the playback panel begins
+  const foldTimerRef = useRef(null)
   const majorAirportsRef = useRef(null)    // see majorAirports.js
   const chooseAirportRef = useRef(null)    // what a click on one of them does
   const auroraFadeRef = useRef({ opacity: 0, share: 1 })  // share: 0 once a flight has landed
@@ -1324,6 +1326,18 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     useEffect(() => {
       if (flightPath && flightDataRef.current.departureTime.getTime() !== departureTime.getTime()) clearFlight()
     }, [departureTime])
+
+    // The search panel changes shape as it opens and closes. On phones the closed one has another place, so it fades out and in again there
+    const foldPanel = (isFolded) => {
+      const fold = () => {
+        setIsPanelCollapsed(isFolded)
+        setIsPanelFading(false)
+      }
+      clearTimeout(foldTimerRef.current)
+      if (!window.matchMedia('(max-width: 600px)').matches) return fold()
+      setIsPanelFading(true)
+      foldTimerRef.current = setTimeout(fold, PANEL_FADE_MS)
+    }
 
     // The logo: back to how the site opens, with an empty panel and the whole globe turning.
     // Layers and Paper Mode stay as they are.
@@ -2430,7 +2444,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     // Play and Pause, for the button and the space bar alike. After the landing it is from the start again
     const togglePlayback = () => {
       if (animationProgressRef.current >= 1) handleProgressChange(0)
-      if (!isPlayingRef.current) setIsPanelCollapsed(true)
+      if (!isPlayingRef.current) foldPanel(true)
       setIsPlaying(!isPlayingRef.current)
     }
 
@@ -2527,7 +2541,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       setFlightResults({ route, number, distance: Math.round(route.km), minutes: lasts, daylight, darkness: lasts - daylight, moonData })
       flightDataRef.current = { departure, arrival, departureTime, flightDurationMs: route.lasts, route }
       setFlightPath({ departure, arrival })
-      setIsPanelCollapsed(true)
+      foldPanel(true)
       setAnimationProgress(0)
       animationProgressRef.current = 0
 
@@ -3005,8 +3019,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           setArrivalAirport={setArrivalAirport}
           setSearchEditing={setSearchEditing}
           setDepartureTime={setDepartureTime}
-          setIsPanelCollapsed={setIsPanelCollapsed}
-          setIsPanelFading={setIsPanelFading}
+          foldPanel={foldPanel}
           setIsHamburgerOpen={setIsHamburgerOpen}
           setMenuPage={setMenuPage}
           setShowMobileMenu={setShowMobileMenu}

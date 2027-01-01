@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { DateTime } from 'luxon'
 import AirportSearchInput from './AirportSearchInput'
+import FadesOut from './FadesOut'
 import PlaceholderCarousel from './PlaceholderCarousel'
 import RouteFlights from './RouteFlights'
 import { findRouteFlights } from '../services/fr24'
@@ -11,8 +12,7 @@ import { getAirportTimezone } from '../utils/times'
 const NO_LIST = { pair: '', status: 'idle', flights: [] }
 const CALLSIGN_WORDS = ['Airline', 'IATA code', 'ICAO code']
 
-const FADE_MS = 200  // as .flight-input.fading
-const isPhoneLayout = () => window.matchMedia('(max-width: 600px)').matches
+const OPENING_MS = 400  // as .flight-input in App.css
 
 export default function FlightInputPanel({
   // State
@@ -44,8 +44,7 @@ export default function FlightInputPanel({
   setArrivalAirport,
   setSearchEditing,
   setDepartureTime,
-  setIsPanelCollapsed,
-  setIsPanelFading,
+  foldPanel,
   setIsHamburgerOpen,
   setMenuPage,
   setShowMobileMenu,
@@ -70,7 +69,6 @@ export default function FlightInputPanel({
   const placesRef = useRef(null)
   const actionRowRef = useRef(null)
   const actionRowTopRef = useRef(null)
-  const foldTimerRef = useRef(null)
   const callsignInputRef = useRef(null)
 
   // Real flights between the two airports, and the one picked. Both belong to one pair, in one
@@ -155,7 +153,7 @@ export default function FlightInputPanel({
     if (isPanelCollapsed) {
       setPanelFullyOpen(false)
     } else {
-      const timer = setTimeout(() => setPanelFullyOpen(true), 460)
+      const timer = setTimeout(() => setPanelFullyOpen(true), OPENING_MS)
       return () => clearTimeout(timer)
     }
   }, [isPanelCollapsed])
@@ -170,18 +168,6 @@ export default function FlightInputPanel({
     if (places && placesRef.current && departureAirport && arrivalAirport) glide(placesRef.current, places)
     placesRef.current = places
   }, [isRouteLarge, searchMode, departureAirport, arrivalAirport, panelFullyOpen])
-
-  // On phones the closed panel has another place, so it fades out and in again there. Elsewhere it changes shape
-  function foldPanel(isFolded) {
-    const fold = () => {
-      setIsPanelCollapsed(isFolded)
-      setIsPanelFading(false)
-    }
-    clearTimeout(foldTimerRef.current)
-    if (!isPhoneLayout()) return fold()
-    setIsPanelFading(true)
-    foldTimerRef.current = setTimeout(fold, FADE_MS)
-  }
 
   function openPanel() {
     if (showMobileMenu) {
@@ -236,10 +222,18 @@ export default function FlightInputPanel({
     ? airportsIcao[callsignSearchResult.summary.dest_icao_actual ?? callsignSearchResult.summary.dest_icao] ?? null
     : null
 
-  // Determine whether to show the action row
-  const showRouteActionRow   = searchMode === 'route'    && departureAirport && panelFullyOpen
-  const showCallsignActionRow = searchMode === 'callsign' && callsignSearchResult && panelFullyOpen
+  // What is below the panel comes once the panel is open, and goes as soon as it closes
+  const isOpen = panelFullyOpen && !isPanelCollapsed && !isPanelFading
+  const showRouteActionRow   = searchMode === 'route'    && departureAirport && isOpen
+  const showCallsignActionRow = searchMode === 'callsign' && callsignSearchResult && isOpen
   const isActionRowVisible = !!(showRouteActionRow || showCallsignActionRow)
+
+  // From the top down as the panel opens: the flights, then the date. When the date is there already, the flights wait for it to make room
+  const areFlightsVisible = !!(searchMode === 'route' && pair && isOpen)
+  const [below, setBelow] = useState({ date: false, flights: false, areFlightsLate: false })
+  if (below.date !== isActionRowVisible || below.flights !== areFlightsVisible) {
+    setBelow({ date: isActionRowVisible, flights: areFlightsVisible, areFlightsLate: below.flights ? below.areFlightsLate : below.date })
+  }
 
   // The day in the pill, as it is at the airport of departure
   const dayAirport = showCallsignActionRow ? resolvedOrig : departureAirport
@@ -299,22 +293,23 @@ export default function FlightInputPanel({
               FLIGHT
             </button>
           </div>
-          {!isPanelCollapsed && (
-            <button
-              className="collapse-button"
-              onClick={(e) => {
-                e.stopPropagation()
-                foldPanel(true)
-              }}
-              aria-label="Collapse panel"
-            >
-              <svg className="collapse-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </button>
-          )}
+          <button
+            className="collapse-button"
+            inert={isPanelCollapsed}
+            onClick={(e) => {
+              e.stopPropagation()
+              foldPanel(true)
+            }}
+            aria-label="Collapse panel"
+          >
+            <svg className="collapse-arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
         </div>
 
+        {/* One row, as high as what is in it, or nothing. What is in it has the width of the open panel all along, so that no text wraps on the way */}
+        <div className={`panel-fold ${panelFullyOpen ? 'open' : ''}`}><div><div className="panel-body">
         <p
           className={`panel-subtitle ${isSubtitleHidden ? 'hidden' : ''} ${isSubtitleFaded ? 'faded' : ''}`}
           onMouseMove={!isMobile ? (e) => {
@@ -653,10 +648,12 @@ export default function FlightInputPanel({
             )
           )}
         </div>
+        </div></div></div>
       </div>
 
-      {searchMode === 'route' && pair && panelFullyOpen && !isPanelCollapsed && (
+      <FadesOut>{areFlightsVisible && (
         <RouteFlights
+          isLate={below.areFlightsLate}
           estimatedMinutes={estimateFlightHours(distanceKm(departureAirport, arrivalAirport)) * 60}
           status={routeList.status}
           flights={routeList.flights}
@@ -666,10 +663,12 @@ export default function FlightInputPanel({
           timezone={getAirportTimezone(departureAirport)}
           getAirlineName={getAirlineName}
           error={picked && routeFlightError}
+          isBWMode={isBWMode}
         />
-      )}
+      )}</FadesOut>
 
-      <div ref={actionRowRef} className={`flight-action-row ${isActionRowVisible ? 'visible' : ''}`}>
+      <FadesOut>{isActionRowVisible && (
+        <div ref={actionRowRef} className="flight-action-row">
           <div className="datetime-pill">
             <div className="datetime-display">
               <div className="datetime-field" onClick={() => dateInputRef.current?.showPicker()}>
@@ -677,45 +676,41 @@ export default function FlightInputPanel({
                 <span className="datetime-value">
                   {dayShown && <>{dayShown.toFormat('MMM d')}<span className="datetime-year">{dayShown.toFormat(', yyyy')}</span></>}
                 </span>
-                {(showRouteActionRow || showCallsignActionRow) && (
-                  <input
-                    ref={dateInputRef}
-                    type="date"
-                    className="datetime-hidden-input"
-                    onClick={() => dateInputRef.current?.showPicker()}
-                    value={departureTime
-                      ? (showCallsignActionRow
-                          ? DateTime.fromJSDate(departureTime, { zone: resolvedOrig ? getAirportTimezone(resolvedOrig) : 'utc' }).toFormat('yyyy-MM-dd')
-                          : (departureAirport
-                              ? DateTime.fromJSDate(departureTime, { zone: getAirportTimezone(departureAirport) }).toFormat('yyyy-MM-dd')
-                              : ''))
-                      : ''}
-                    onChange={(e) => {
-                      if (!departureTime) return
-                      if (showCallsignActionRow) {
-                        const current = DateTime.fromJSDate(departureTime, { zone: resolvedOrig ? getAirportTimezone(resolvedOrig) : 'utc' })
-                        const [year, month, day] = e.target.value.split('-').map(Number)
-                        const updated = current.set({ year, month, day })
-                        setDepartureTime(updated.toJSDate())
-                      } else {
-                        if (!departureAirport) return
-                        const timezone = getAirportTimezone(departureAirport)
-                        const currentTime = DateTime.fromJSDate(departureTime, { zone: timezone })
-                        const [year, month, day] = e.target.value.split('-').map(Number)
-                        const updated = currentTime.set({ year, month, day })
-                        setDepartureTime(updated.toJSDate())
-                      }
-                    }}
-                    disabled={!departureAirport && !callsignSearchResult}
-                  />
-                )}
+                <input
+                  ref={dateInputRef}
+                  type="date"
+                  className="datetime-hidden-input"
+                  onClick={() => dateInputRef.current?.showPicker()}
+                  value={departureTime
+                    ? (showCallsignActionRow
+                        ? DateTime.fromJSDate(departureTime, { zone: resolvedOrig ? getAirportTimezone(resolvedOrig) : 'utc' }).toFormat('yyyy-MM-dd')
+                        : (departureAirport
+                            ? DateTime.fromJSDate(departureTime, { zone: getAirportTimezone(departureAirport) }).toFormat('yyyy-MM-dd')
+                            : ''))
+                    : ''}
+                  onChange={(e) => {
+                    if (!departureTime) return
+                    if (showCallsignActionRow) {
+                      const current = DateTime.fromJSDate(departureTime, { zone: resolvedOrig ? getAirportTimezone(resolvedOrig) : 'utc' })
+                      const [year, month, day] = e.target.value.split('-').map(Number)
+                      const updated = current.set({ year, month, day })
+                      setDepartureTime(updated.toJSDate())
+                    } else {
+                      if (!departureAirport) return
+                      const timezone = getAirportTimezone(departureAirport)
+                      const currentTime = DateTime.fromJSDate(departureTime, { zone: timezone })
+                      const [year, month, day] = e.target.value.split('-').map(Number)
+                      const updated = currentTime.set({ year, month, day })
+                      setDepartureTime(updated.toJSDate())
+                    }
+                  }}
+                />
               </div>
               <div className="datetime-field">
-                <img src={isBWMode ? "/time-icon-bw.svg" : "/time-icon.svg"} alt="Time" className="datetime-icon" />
+                <img src={isBWMode ? "/departure-icon-bw.svg" : "/departure-icon.svg"} alt="Take-off" title="Take-off" className="datetime-icon" />
                 <input
                   type="time"
                   className="datetime-native-input"
-                  tabIndex={showRouteActionRow || showCallsignActionRow ? 0 : -1}
                   value={departureTime
                     ? (showCallsignActionRow
                         ? DateTime.fromJSDate(departureTime, { zone: resolvedOrig ? getAirportTimezone(resolvedOrig) : 'utc' }).toFormat('HH:mm')
@@ -738,13 +733,12 @@ export default function FlightInputPanel({
                       setDepartureTime(updated.toJSDate())
                     }
                   }}
-                  disabled={!departureAirport && !callsignSearchResult}
                 />
               </div>
             </div>
           </div>
 
-          {(showCallsignActionRow || (showRouteActionRow && arrivalAirport)) && (
+          <FadesOut>{(showCallsignActionRow || (showRouteActionRow && arrivalAirport)) && (
             <button
               className={`calculate-pill ${isRouteFlightLoading ? 'calculate-pill--loading' : ''}`}
               onClick={!showRouteActionRow ? handleCallsignStart : picked ? () => handleRouteFlightStart(picked.flight, pair) : calculateFlight}
@@ -755,8 +749,9 @@ export default function FlightInputPanel({
             >
               START
             </button>
-          )}
+          )}</FadesOut>
         </div>
+      )}</FadesOut>
     </div>
   )
 }
