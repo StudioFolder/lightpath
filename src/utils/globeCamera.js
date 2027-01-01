@@ -185,6 +185,9 @@ export function createGlobeCamera(camera, controls, onDistance) {
     onDistance(distanceFor(sizeOnScreen(view.distance, view.fov), USUAL_FOV))
   }
 
+  const isOnItsWayTo = ({ quaternion, distance, fov }) => move !== null && !move.isRide
+    && move.to.quaternion.angleTo(quaternion) < 0.001 && Math.abs(move.to.distance - distance) + Math.abs(move.to.fov - fov) < 0.001
+
   /** The move that stays with a view that itself moves, also when it is under another one. */
   const getRide = () => {
     let ride = move
@@ -202,6 +205,7 @@ export function createGlobeCamera(camera, controls, onDistance) {
      * @returns {number} how long it takes
      */
     goTo(view, ms = 1500) {
+      if (ms && isOnItsWayTo(view)) return move.lasts - move.since
       const start = now(), degrees = start.quaternion.angleTo(view.quaternion) * 180 / Math.PI
       if (!ms || !move && degrees < 0.01 && Math.abs(start.distance - view.distance) + Math.abs(start.fov - view.fov) < 0.001) {
         move = null

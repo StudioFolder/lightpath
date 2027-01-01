@@ -1955,7 +1955,7 @@ canvas {
   color: var(--bw-text-dark);
 }
 
-/* What the opening flight is, at the foot of the globe */
+/* What the opening flight is, at the foot of the globe. A click searches it */
 .opening-note {
   position: absolute;
   bottom: 20px;
@@ -1965,23 +1965,32 @@ canvas {
   min-width: 272px;
   margin: 0;
   padding: 9px 22px 10px;
+  border: none;
   border-radius: 32px;
   background: rgba(30, 30, 30, 0.3);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  font: inherit;
   font-size: 13px;
   line-height: 1.4;
   text-align: center;
   white-space: nowrap;
   color: rgba(255, 255, 255, 0.85);
   opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.8s ease;
+  visibility: hidden;
+  cursor: pointer;
+  transition: opacity 0.8s ease, visibility 0s 0.8s, color 0.2s ease, background-color 0.2s ease;
 }
 
 .opening-note.visible {
   opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.opening-note:disabled {
+  cursor: default;
 }
 
 .opening-note span {
@@ -1993,8 +2002,21 @@ canvas {
   color: rgba(255, 255, 255, 0.6);
 }
 
+.opening-note:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .opening-note:not(:disabled):hover {
+    background: rgba(70, 70, 70, 0.4);
+    color: #fff;
+  }
+}
+
 .app.menu-open .opening-note {
   opacity: 0;
+  visibility: hidden;
 }
 
 /* Phones held sideways: the panel needs that space */
@@ -2010,6 +2032,17 @@ canvas {
 
 .bw-mode .opening-note span + span {
   color: var(--bw-text-secondary);
+}
+
+.bw-mode .opening-note:focus-visible {
+  outline-color: rgba(0, 0, 0, 0.5);
+}
+
+@media (hover: hover) {
+  .bw-mode .opening-note:not(:disabled):hover {
+    background: var(--bw-bg-hover);
+    color: var(--bw-text-primary);
+  }
 }
 
 .route-plane-icon {

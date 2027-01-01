@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { computeMoonSummary } from './solarUtils.js'
 import { distanceFor, halfOnScreen, sizeOnScreen } from './geoUtils.js'
-import { between, viewFrom, viewOfCity, viewOfRoute } from './globeCamera.js'
+import { between, viewFrom, viewOfRoute } from './globeCamera.js'
 import { PACE, layOut, placesAlong, pathOf, createFlight, createStage, travelled, closeAt, during, ease } from './flightScene.js'
 
 // The flights that play when the site opens, before anything is searched: one after the other,
@@ -10,9 +10,10 @@ import { PACE, layOut, placesAlong, pathOf, createFlight, createStage, travelled
 // moon and the aurora could be seen on the way; then the globe turns to the next flight.
 // How each of them looks and moves is in flightScene.js.
 
-// Real nonstop routes, each on a day and at an hour that give it a sunset, a night and a sunrise, a
-// low sun over the land (a high one makes the mountains look flat), and most of them a moonrise that
-// the camera sees. After adding one, run tests/opening-flight-test.mjs.
+// Real nonstop routes, flown all year, so that a search for direct flights finds some. Each is on a day
+// and at an hour that give it a sunset, a night and a sunrise, a low sun over the land (a high one makes
+// the mountains look flat), and most of them a moonrise that the camera sees. The path is the great
+// circle. After adding one, run tests/opening-flight-test.mjs.
 const LONDON = { city: 'London', code: 'LHR', lat: 51.4706, lon: -0.4619 }
 const TOKYO = { city: 'Tokyo', code: 'HND', lat: 35.5523, lon: 139.78 }
 const VANCOUVER = { city: 'Vancouver', code: 'YVR', lat: 49.1939, lon: -123.184 }
@@ -27,6 +28,26 @@ const SANTIAGO = { city: 'Santiago', code: 'SCL', lat: -33.393, lon: -70.7858 }
 const SAO_PAULO = { city: 'São Paulo', code: 'GRU', lat: -23.4356, lon: -46.4731 }
 const SINGAPORE = { city: 'Singapore', code: 'SIN', lat: 1.3502, lon: 103.994 }
 const AUCKLAND = { city: 'Auckland', code: 'AKL', lat: -37.0081, lon: 174.792 }
+const SEATTLE = { city: 'Seattle', code: 'SEA', lat: 47.4479, lon: -122.31 }
+const REYKJAVIK = { city: 'Reykjavík', code: 'KEF', lat: 63.985, lon: -22.6056 }
+const MILAN = { city: 'Milan', code: 'MXP', lat: 45.6306, lon: 8.72811 }
+const SHANGHAI = { city: 'Shanghai', code: 'PVG', lat: 31.1434, lon: 121.805 }
+const ROME = { city: 'Rome', code: 'FCO', lat: 41.8045, lon: 12.252 }
+const NAIROBI = { city: 'Nairobi', code: 'NBO', lat: -1.31889, lon: 36.9282 }
+const NEW_DELHI = { city: 'New Delhi', code: 'DEL', lat: 28.5556, lon: 77.0952 }
+const COPENHAGEN = { city: 'Copenhagen', code: 'CPH', lat: 55.6179, lon: 12.656 }
+const BANGKOK = { city: 'Bangkok', code: 'BKK', lat: 13.6811, lon: 100.747 }
+const HONG_KONG = { city: 'Hong Kong', code: 'HKG', lat: 22.3118, lon: 113.915 }
+const SEOUL = { city: 'Seoul', code: 'ICN', lat: 37.4691, lon: 126.451 }
+const BOGOTA = { city: 'Bogota', code: 'BOG', lat: 4.70159, lon: -74.1469 }
+const MADRID = { city: 'Madrid', code: 'MAD', lat: 40.4934, lon: -3.57225 }
+const ISTANBUL = { city: 'Istanbul', code: 'IST', lat: 41.2749, lon: 28.7321 }
+const TOKYO_NARITA = { city: 'Tokyo', code: 'NRT', lat: 35.7686, lon: 140.389 }
+const MEXICO_CITY = { city: 'Mexico City', code: 'MEX', lat: 19.4358, lon: -99.0703 }
+const TORONTO = { city: 'Toronto', code: 'YYZ', lat: 43.6759, lon: -79.6294 }
+const SAN_FRANCISCO = { city: 'San Francisco', code: 'SFO', lat: 37.6198, lon: -122.375 }
+const MUNICH = { city: 'Munich', code: 'MUC', lat: 48.3538, lon: 11.7861 }
+const MONTREAL = { city: 'Montréal', code: 'YUL', lat: 45.4678, lon: -73.7423 }
 
 export const FLIGHTS = [
   { from: LONDON, to: TOKYO, departure: '2027-01-15T11:00:00Z' },             // under the aurora
@@ -37,12 +58,28 @@ export const FLIGHTS = [
   { from: SYDNEY, to: SANTIAGO, departure: '2027-07-24T05:30:00Z' },          // moonrise over the South Pacific, and the Andes in the afternoon
   { from: SAO_PAULO, to: JOHANNESBURG, departure: '2027-09-20T20:30:00Z' },   // moonlight on the South Atlantic
   { from: SINGAPORE, to: AUCKLAND, departure: '2027-08-21T10:00:00Z' },       // across the equator, with a moonrise over Indonesia
+  { from: SEATTLE, to: REYKJAVIK, departure: '2027-05-02T02:05:00Z' },        // the Rockies, a short night beside the aurora, and sunrise over Greenland
+  { from: MILAN, to: SHANGHAI, departure: '2027-03-30T12:20:00Z' },           // the Alps, then a half moon rises over Russia
+  { from: NEW_YORK, to: NAIROBI, departure: '2027-11-18T19:00:00Z' },         // moonlight on the Atlantic, and sunrise over the Sahara
+  { from: HONG_KONG, to: VANCOUVER, departure: '2027-10-21T08:25:00Z' },      // moonrise at dusk, then along the aurora
+  { from: BOGOTA, to: MADRID, departure: '2027-09-21T21:50:00Z' },            // the Andes at sunset, then moonlight on the Atlantic
+  { from: AUCKLAND, to: NEW_YORK, departure: '2027-10-19T04:45:00Z' },        // moonlight on the South Pacific
+  { from: COPENHAGEN, to: BANGKOK, departure: '2027-12-19T13:10:00Z' },       // almost all of it in the night, with a moonrise over Russia
+  { from: MONTREAL, to: PARIS, departure: '2027-06-26T22:55:00Z' },           // the shortest one, a half moon in a summer night
+  { from: SEOUL, to: SEATTLE, departure: '2027-07-25T08:05:00Z' },            // the mountains of Korea, then the moon over the North Pacific
+  { from: JOHANNESBURG, to: HONG_KONG, departure: '2027-09-22T09:40:00Z' },   // over Madagascar, with a moonrise on the Indian Ocean
+  { from: LOS_ANGELES, to: ISTANBUL, departure: '2027-11-18T21:25:00Z' },     // the moon rises in the aurora
+  { from: SAO_PAULO, to: ROME, departure: '2027-07-29T17:30:00Z' },           // a thin moon rises over the Sahara
+  { from: SAN_FRANCISCO, to: LONDON, departure: '2027-10-23T00:30:00Z' },     // the Sierra Nevada at sunset, then moonlight in the aurora
+  { from: MUNICH, to: SINGAPORE, departure: '2027-11-20T11:25:00Z' },         // the Alps, then a moonrise over Central Asia
+  { from: TORONTO, to: NEW_DELHI, departure: '2027-11-20T20:00:00Z' },        // past the pole, with a half moon in the aurora
+  { from: TOKYO_NARITA, to: MEXICO_CITY, departure: '2027-05-13T07:50:00Z' }, // along Japan at sunset, and a short night on the Pacific
 ]
 
 const TURN = 7                   // seconds from one flight to the next
 const DRAW = [0.2, 2.6]          // the route draws itself on the whole globe
 const END_MS = 3000              // from the opening up to the app's own view
-const TO_CITY_MS = 4500          // meanwhile the globe turns to the city, and goes on a little longer
+const TURN_MS = 4500             // meanwhile the globe turns to what was searched, and goes on a little longer
 const AFAR_FOV = 34              // the whole globe, seen from far away
 const DRIFT = { wide: 4, upright: 1 }      // degrees to each side, that the globe turns while it is seen from afar
 const LABEL_ROOM = 34            // pixels from an airport to a panel above or below it, with its label between them
@@ -88,6 +125,7 @@ export function viewFromAfar(route, { width, height, top }) {
 export function prepare(plan) {
   const route = layOut({ ...plan, isCalm: true })
   return {
+    plan,
     route,
     script: { ...route.script, ...endingOf(route.script) },
     caption: {
@@ -200,6 +238,8 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
     /** The moment to light the globe for (ms). */
     get time() { return isTurning() ? next.route.leaves : shown.route.leaves + travelled(seconds, shown.script.flying) * shown.route.lasts },
     get caption() { return (isNextNamed() ? next : shown).caption },
+    /** The one of FLIGHTS that the caption is about. */
+    get plan() { return (isNextNamed() ? next : shown).plan },
 
     /**
      * @param {boolean} [isAtOnce] - otherwise the globe turns to the first flight, from wherever it is
@@ -218,16 +258,16 @@ export function createOpeningFlight({ planeTexture, planePaperTexture, glowTextu
     },
     /**
      * Hands the globe over to the app's own view. The camera goes up from where it is, and the globe
-     * turns to the city meanwhile: straight from one to the other it would fly past the globe.
-     * @param {{ lat: number, lon: number }} [city] - without one it stays there
+     * turns to what was searched meanwhile: straight from one to the other it would fly past the globe.
+     * @param {object} [view] - of a city or a route, see globeCamera.js. Without one it stays there
      */
-    end(city) {
+    end(view) {
       const { position, quaternion } = stage.pose
       if (strength === 1) {
         const ahead = new THREE.Vector3(0, 1, -1).applyQuaternion(quaternion)      // what is at the top of the picture stays there
-        globeCamera.goTo(viewFrom(position, { up: city ? ahead : undefined, distance: home }), 0)
+        globeCamera.goTo(viewFrom(position, { up: view && ahead, distance: view?.distance ?? home, fov: view?.fov }), 0)
       }
-      if (city) globeCamera.goTo(viewOfCity(city, home), TO_CITY_MS)
+      if (view) globeCamera.goTo(view, TURN_MS)
       from = strength; to = 0; sinceChange = 0; changeMs = END_MS
     },
 

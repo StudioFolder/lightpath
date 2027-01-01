@@ -1,8 +1,10 @@
 // Checks the flights that play when the site opens (src/utils/openingFlight.js): that each has
 // something to show, that the camera and the sun move without jolts, also from one flight to the
-// next, that the plane stays in sight, and that on phones the whole route is, once it has landed.
+// next, that the plane stays in sight, and that the whole route is, once it has landed. Also that the
+// camera goes smoothly from there to what the visitor searches, or to the same flight with a click on its name.
 // Run with: node tests/opening-flight-test.mjs
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 
 // Labels are drawn on a canvas, which Node doesn't have; they play no part here
 globalThis.document = { createElement: () => ({ getContext: () => ({}) }) }
@@ -11,11 +13,11 @@ console.warn = () => {}
 
 const THREE = await import('three')
 const { FLIGHTS, createDeck, createOpeningFlight, prepare } = await import('../src/utils/openingFlight.js')
-const { PACE } = await import('../src/utils/flightScene.js')
+const { PACE, layOut } = await import('../src/utils/flightScene.js')
 const { LABEL } = await import('../src/utils/sceneUtils.js')
 
 const { latLonToVector3 } = await import('../src/utils/geoUtils.js')
-const { createGlobeCamera } = await import('../src/utils/globeCamera.js')
+const { createGlobeCamera, viewOfCity, viewOfRoute } = await import('../src/utils/globeCamera.js')
 const { moonAt } = await import('../src/utils/moon.js')
 const { default: SunCalc } = await import('suncalc')
 const { createSkyClock } = await import('../src/utils/skyClock.js')
@@ -58,6 +60,7 @@ FLIGHTS.forEach((flight, index) => {
     const camera = new THREE.PerspectiveCamera()
     const { width, height, top } = screen
     const turning = [], hidden = []      // the globe also turns to the next flight at the end, faster but from afar
+    const covered = new Set()      // airports behind the search panel meanwhile, on a wide screen
     const ends = []        // the two airports with their labels, once the camera is back from the plane
     let before = null
     const clock = createSkyClock(), sunMoves = []      // degrees between two frames
@@ -84,7 +87,13 @@ FLIGHTS.forEach((flight, index) => {
       camera.setViewOffset(width, height, 0, -(centreY - 0.5) * height, width, height)
       camera.updateMatrixWorld()
       if (isTold) {
-        if (width > height) continue
+        if (width > height) {
+          for (const u of [0, 1]) {
+            const { x, y } = route.pointAt(u, new THREE.Vector3()).multiplyScalar(2.01).project(camera)
+            if ((1 - y) / 2 * height < top && Math.abs(x) * width / 2 < 220) covered.add(u ? flight.to.city : flight.from.city)
+          }
+          continue
+        }
         const [from, afterIt, beforeIt, to] = [0, 1 / 16, 15 / 16, 1].map(u => {
           const place = route.pointAt(u, new THREE.Vector3()).multiplyScalar(2.01)
           assert.ok(place.dot(position) > 4.04, 'behind the globe')
@@ -114,6 +123,7 @@ FLIGHTS.forEach((flight, index) => {
       assert.ok(jump < 0.03, `a jump of ${jump.toFixed(2)}°`)
     })
     check(`${name} on ${where}: the plane in sight`, () => assert.deepEqual([...new Set(hidden)], []))
+    if (width > height && height > 700) check(`${name} on ${where}: after the landing the search panel covers neither airport`, () => assert.deepEqual([...covered], []))
     if (height > width) check(`${name} on ${where}: after the landing the whole route leans between the panel and the flight's name`, () => {
       assert.ok(ends.length > 50)
       const room = { left: Math.min(...ends.map(end => end.left)), right: Math.max(...ends.map(end => end.right)), top: Math.min(...ends.map(end => end.top)), bottom: Math.max(...ends.map(end => end.bottom)) }
@@ -145,7 +155,7 @@ check('the moon line waits for the landing, then is drawn from departure to arri
   const screen = SCREENS['a laptop'], FPS = 60
   const MOMENTS = { 'before the take-off': () => 2, 'on the way down': () => 6, 'beside the plane': ({ flying }) => (flying[0] + flying[1]) / 2, 'on the way out': ({ pullOut }) => pullOut[0] + 4, 'after the landing': ({ still }) => still }
   let worst = { fastest: 0 }
-  const follow = (camera, opening, frames, turnGlobe) => {
+  const follow = (camera, opening, frames, turnGlobe, screen = SCREENS['a laptop']) => {
     const moves = [], view = new THREE.PerspectiveCamera(), towards = new THREE.Vector3(), ahead = new THREE.Vector3()
     for (let i = 0; i < frames; i++) {
       turnGlobe(1000 / FPS)
@@ -182,7 +192,7 @@ check('the moon line waits for the landing, then is drawn from departure to arri
           opening.begin(true)
           for (let i = 0; i < when(prepare(FLIGHTS[index]).script) / 0.9 * FPS; i++) opening.update(1000 / FPS, false, screen)
           const still = follow(camera, opening, 2, () => {})
-          opening.end({ lat, lon })
+          opening.end(viewOfCity({ lat, lon }, 3.5))
           isGood([...still, ...follow(camera, opening, 8 * FPS, ms => globeCamera.update(ms))], `${FLIGHTS[index].to.city} flight to ${city}`)
           assert.ok(opening.isOver && camera.position.angleTo(latLonToVector3(lat - 10, lon, 1)) < 0.001, 'not above the city')
         }
@@ -190,6 +200,27 @@ check('the moon line waits for the landing, then is drawn from departure to arri
     })
   }
   console.log(`        ${worst.fastest.toFixed(0)}° a second at most: ${worst.name}`)
+
+  // The visitor clicks on the flight's name, which searches it: the globe shows its estimated route
+  for (const [moment, when] of Object.entries(MOMENTS)) {
+    check(`from the opening to the same flight in the search panel, ${moment}`, () => {
+      for (const where of ['a laptop', 'a phone']) {
+        const screen = SCREENS[where]
+        FLIGHTS.forEach((flight, index) => {
+          if (index % 3) return
+          const { camera, globeCamera, opening } = open({ draw: () => index }, screen)
+          opening.begin(true, screen)
+          for (let i = 0; i < when(prepare(flight).script) / 0.9 * FPS; i++) opening.update(1000 / FPS, false, screen)
+          assert.equal(opening.plan, flight)
+          const still = follow(camera, opening, 2, () => {}, screen), view = viewOfRoute(layOut(opening.plan), screen)
+          opening.end(view)
+          globeCamera.goTo(view)      // the search asks for it too: it is on its way already
+          isGood([...still, ...follow(camera, opening, 8 * FPS, ms => globeCamera.update(ms), screen)], `${flight.from.city} to ${flight.to.city} on ${where}`)
+          assert.ok(opening.isOver && camera.quaternion.angleTo(view.quaternion) < 0.001, 'not above the route')
+        })
+      }
+    })
+  }
   check('back to the opening, from any place', () => {
     for (const [city, [lat, lon]] of Object.entries(CITIES)) {
       const { camera, globeCamera, opening } = open({ draw: () => 0 })
@@ -215,6 +246,15 @@ check('the moon is where suncalc says it is', () => {
     const latitude = Math.asin(y) * 180 / Math.PI, longitude = Math.atan2(-z, x) * 180 / Math.PI
     assert.ok(latLonToVector3(latitude, longitude, 1).distanceTo(moon) < 1e-9)
     assert.ok(SunCalc.getMoonPosition(new Date(ms), latitude, longitude).altitude > 89.99 * Math.PI / 180, 'not overhead')
+  }
+})
+
+check('the search panel knows the airports, in the same places', () => {
+  const airports = new Map(JSON.parse(fs.readFileSync(new URL('../public/airports.json', import.meta.url))).map(airport => [airport.iata, airport]))
+  for (const { city, code, lat, lon } of FLIGHTS.flatMap(({ from, to }) => [from, to])) {
+    const airport = airports.get(code)
+    assert.ok(airport?.municipality.startsWith(city), `${code} is in ${airport?.municipality}`)      // Frankfurt am Main
+    assert.ok(Math.abs(airport.lat - lat) < 0.02 && Math.abs(airport.lon - lon) < 0.02, `${code} is somewhere else`)
   }
 })
 
