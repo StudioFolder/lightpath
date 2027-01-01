@@ -1964,7 +1964,7 @@ canvas {
   box-sizing: border-box;
   min-width: 272px;
   margin: 0;
-  padding: 9px 46px 10px;
+  padding: 9px 22px 10px;
   border: none;
   border-radius: 32px;
   background: rgba(30, 30, 30, 0.3);
@@ -1993,20 +1993,6 @@ canvas {
   cursor: default;
 }
 
-/* The same lens as on the search panel when it is closed */
-.opening-note::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 18px;
-  width: 18px;
-  height: 18px;
-  margin-top: -9px;
-  background: url('/search-icon.svg') center / contain no-repeat;
-  opacity: 0.6;
-  transition: opacity 0.2s ease;
-}
-
 .opening-note span {
   display: block;
 }
@@ -2025,10 +2011,6 @@ canvas {
   .opening-note:not(:disabled):hover {
     background: rgba(70, 70, 70, 0.4);
     color: #fff;
-  }
-
-  .opening-note:not(:disabled):hover::before {
-    opacity: 1;
   }
 }
 
@@ -2050,11 +2032,6 @@ canvas {
 
 .bw-mode .opening-note span + span {
   color: var(--bw-text-secondary);
-}
-
-.bw-mode .opening-note::before {
-  background-image: url('/search-icon-bw.svg');
-  opacity: 1;
 }
 
 .bw-mode .opening-note:focus-visible {
