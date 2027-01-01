@@ -7,6 +7,11 @@ export function formatMinutes(minutes) {
   return `${Math.floor(whole / 60)}h ${whole % 60}m`
 }
 
+/** 478 -> "07h58m": always as wide, for lists */
+export function formatMinutesInList(minutes) {
+  return formatMinutes(minutes).split(' ').map(part => part.padStart(3, '0')).join('')
+}
+
 const timezones = new WeakMap()      // by airport. During playback they are asked for many times a second
 
 export function getAirportTimezone(airport) {

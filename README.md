@@ -54,6 +54,7 @@ src/
 │   ├── AirportSearchInput.jsx
 │   ├── FlightInputPanel.jsx
 │   ├── RouteFlights.jsx # Estimated route and real flights between two airports
+│   ├── FadesOut.jsx     # What is taken out of the page fades first
 │   ├── PlaybackPanel.jsx # Clocks, figures and Play while a flight is on the globe
 │   ├── PathSlider.jsx   # Its slider
 │   ├── SideMenu.jsx     # About, Data and Layers
