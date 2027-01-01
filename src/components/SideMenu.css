@@ -240,13 +240,8 @@
 
 /* Below the text of About: titles that open */
 
-.side-fold {
-  border-bottom: 1px solid var(--line);
-}
-
 p + .side-fold {
-  margin-top: 20px;
-  border-top: 1px solid var(--line);
+  margin-top: 14px;
 }
 
 .side-fold h3 {
@@ -257,17 +252,14 @@ p + .side-fold {
 .side-fold button {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  height: 40px;
+  gap: 8px;
+  height: 32px;
   margin: 0;
   padding: 0;
   border: 0;
   background: none;
   color: var(--mid);
   font: inherit;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   text-align: left;
   cursor: pointer;
   user-select: none;
@@ -287,15 +279,17 @@ p + .side-fold {
   overflow: visible;
   fill: none;
   stroke: currentColor;
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.35s var(--ease);
 }
 
-.side-fold path {
-  transform-origin: center;
-  transition: transform 0.35s var(--ease);
+.side-fold button:hover svg,
+.side-fold button:focus-visible svg {
+  opacity: 1;
 }
 
-[aria-expanded='true'] > svg > :last-child {      /* the plus becomes a minus */
-  transform: rotate(90deg);
+.side-fold [aria-expanded='true'] svg {
+  transform: scaleY(-1);
 }
 
 .fold-text {
@@ -485,6 +479,8 @@ p + .side-fold {
   .side-menu { --size: 20px; }
   .side-menu:not(.in-menu) { --row: 38px; }
   .layer-letter { display: none; }
+  .side-fold svg { opacity: 1; }      /* no hover here */
+  .side-fold button { height: 40px; }
 }
 
 /* Narrow windows: the words one below the other, clear of the search panel */

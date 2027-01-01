@@ -28,7 +28,7 @@ function Fold({ title, children }) {
           }}
         >
           {title}
-          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5H10" /><path d="M5 0V10" /></svg>
+          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3 5 7 9 3" /></svg>
         </button>
       </h3>
       <div className="fold-text" id={textId} inert={!isOpen}><div>{children}</div></div>
