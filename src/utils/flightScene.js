@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { latLonToVector3, distanceKm, estimateFlightHours, slopeOf, sizeOnScreen, distanceFor } from './geoUtils.js'
+import { LONG_HAUL, getFlightScale, latLonToVector3, distanceKm, estimateFlightHours, slopeOf, sizeOnScreen, distanceFor } from './geoUtils.js'
 import { getSunAngle } from './solarUtils.js'
 import { lightColour, paperColour, skyDarkness } from './lightColours.js'
 import { createEndLabels, createTimeLabel } from './sceneUtils.js'
@@ -18,18 +18,19 @@ import { createMoonPath } from './moonPath.js'
 
 export const PACE = 0.9          // of everything below: under 1 it all goes slower
 const KM_PER_SECOND = 300        // the same for every long flight, so longer ones take longer
+const SLOWER = 0.65              // the shorter ones. 0: all as fast; 1: all as long as one of LONG_HAUL
 const SLOW_DOWN = 7              // the last seconds in the air
 // How it starts. The camera begins to come down to the plane at the first number of comesDown, and is there
 // so many seconds after the take-off. appear: when the plane begins to be kept clear of the panels
 const CALM = { isCalm: true, takeOff: 4.4, speedUp: 5, comesDown: [0.4, 4.2], appear: 2 }      // time to look at the whole globe first
 const QUICK = { isCalm: false, takeOff: 1, speedUp: 3, comesDown: [0, 5.4], appear: 0.2 }       // the route has been seen before Start
-const LONG = 2500                // km; on shorter flights everything is closer and slower, down to a share
+const LONG = 2500                // km; beside the plane everything is closer on shorter flights, down to a share
 const CLOSEST = 0.45             // closer than this the coastlines blur
 
 /** Moves of the camera are [starts, ends, value]. */
 function writeScript(km, side, isAuroraInView, { isCalm, takeOff, speedUp, comesDown, appear }) {
   const scale = Math.min(1, Math.max(CLOSEST, km / LONG))
-  const air = km / (KM_PER_SECOND * scale) + (speedUp + SLOW_DOWN) / 2
+  const air = km / (KM_PER_SECOND * Math.min(1, km / LONG_HAUL) ** SLOWER) + (speedUp + SLOW_DOWN) / 2
   const landing = takeOff + air, soon = takeOff + 0.6
   const by = (seconds) => takeOff + Math.min(seconds, 0.5 * air)      // short flights have no time for long moves
   const beside = by(11.6)
@@ -39,6 +40,7 @@ function writeScript(km, side, isAuroraInView, { isCalm, takeOff, speedUp, comes
   const tell = mix(...pullOut, 0.78)                          // by then the times are back
   return {
     scale, isCalm,
+    scaleFromAbove: scale * getFlightScale(km).scaleFactor,
     flying: [takeOff, landing, Math.min(speedUp, 0.42 * air), Math.min(SLOW_DOWN, 0.58 * air)],
     appear: [appear, takeOff],
     closeIn: [comesDown[0], by(comesDown[1])],    // down to the plane at the departure
@@ -87,6 +89,11 @@ export const secondsAt = (share, flying) => {
 
 /** Up to 1 beside the plane, 0 from above. */
 export const closeAt = (seconds, { closeIn, pullOut }) => during(seconds, closeIn) * (1 - during(seconds, pullOut))
+/**
+ * The size of the plane, the line and the dots. Short routes are seen from so close that what is right
+ * beside the plane would be too large from above: there it is as large on screen as on long ones.
+ */
+const sizeAt = (close, { scale, scaleFromAbove }) => mix(scaleFromAbove, scale, close)
 /** How much is seen of the times, the moon and the aurora along the path, which belong to the view from above. */
 const fromAbove = (close) => 1 - ease(close * 2.2)
 
@@ -436,8 +443,9 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
      * @param {number} [now.ms] - since the last time
      */
     show({ u, head = u, drawn = 1, arrived = [1, 1], told, shown: all = 1, entering = 1, close = 0, pixel, eye, layers, ms = 0 }) {
-      const { uniforms } = line.material, shown = all * entering
+      const { uniforms } = line.material, shown = all * entering, scaleNow = sizeAt(close, route.script)
       uniforms.uPixel.value = pixel
+      uniforms.uSize.value = scaleNow
       uniforms.uHead.value = head
       uniforms.uDrawn.value = drawn
       uniforms.uShown.value = shown
@@ -447,7 +455,7 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
       const inSight = ({ position }) => ease(_toEye.copy(eye.position).sub(position).normalize().dot(position) / RADIUS / 0.12)      // goes with its place behind the globe
 
       dots.forEach((dot, i) => {
-        dot.scale.setScalar(Math.max(0.004 * route.script.scale, 3.2 * pixel * eye.position.distanceTo(dot.position)))
+        dot.scale.setScalar(Math.max(0.004 * scaleNow, 3.2 * pixel * eye.position.distanceTo(dot.position)))
         setOpacity(dot, shown * arrived[i])
       })
       labels.forEach((label, i) => {
@@ -593,14 +601,14 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
       const close = isEven ? 1 : closeness             // how close this pose is
       const freeTop = Math.min(top / height, 0.6), freeBottom = Math.max(bottom / height, freeTop + 0.1)
 
-      const lift = RADIUS + 0.012 * script.scale
+      const scaleNow = sizeAt(closeness, script)
       route.pointAt(u, n); route.headingAt(u, h); r.crossVectors(h, n)
-      p.copy(n).multiplyScalar(lift)
+      p.copy(n).multiplyScalar(RADIUS + 0.012 * scaleNow)
 
       // Around the plane, or where it would be on the camera's own path: the camera doesn't take every
       // turn of a real flight, and the plane moves a little in the picture instead
       route.guideAt(u, zenith, course); abeam.crossVectors(course, zenith)
-      guide.copy(zenith).multiplyScalar(lift)
+      guide.copy(zenith).multiplyScalar(RADIUS + 0.012 * script.scale)
       const aside = follow(seconds, script.around) * Math.PI / 180, high = follow(seconds, script.above) * Math.PI / 180
       const distance = follow(seconds, script.away) * (isNarrow ? 1.2 : 1)
       eye.copy(guide)
@@ -637,7 +645,7 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
 
       const pixel = 2 * slopeOf(pose.fov) / height      // the size of one, at distance 1
 
-      const planeSize = Math.max(0.026 * script.scale, 20 * pixel * pose.position.distanceTo(p))
+      const planeSize = Math.max(0.026 * scaleNow, 20 * pixel * pose.position.distanceTo(p))
       const planeShown = hasPlane ? clamp01((seconds - script.flying[0] + 0.8) / 0.8) * clamp01((1 - u) / 0.012) * shown : 0
       plane.position.copy(p).addScaledVector(h, planeSize * 0.42)
       plane.quaternion.setFromRotationMatrix(matrix.makeBasis(r, n, back.copy(h).negate()))

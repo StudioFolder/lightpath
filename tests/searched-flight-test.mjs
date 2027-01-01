@@ -50,6 +50,21 @@ function overThePole(departure = '2027-01-15T11:00Z') {
   return layOut({ from: place('HND'), to: place('HEL'), departure, lasts: 12.08 * 3_600_000, path: createFlownPath(points, 1) })
 }
 
+check('shorter flights are slower and seen from closer, with no steps, and long ones all alike', () => {
+  const along = (km) => { const { script } = layOut({ from: { lat: 0, lon: 0 }, to: { lat: 0, lon: km / 6371 * 180 / Math.PI }, departure: '2027-01-15T11:00Z' }); return { km, air: script.flying[1] - script.flying[0], height: getFlightScale(km).cameraRadius - 2 } }
+  const all = Array.from({ length: 99 }, (_, i) => along(100 + i * 50))
+  all.slice(1).forEach(({ km, air, height }, i) => {
+    const before = all[i]
+    assert.ok(air > before.air && air - before.air < 0.7, `${km} km takes ${(air - before.air).toFixed(2)} s more than ${before.km} km`)
+    assert.ok(height >= before.height && height / before.height < 1.25, `${km} km is seen from ${(height / before.height).toFixed(2)} times as high as ${before.km} km`)
+  })
+  for (const km of [4001, 5540, 9600, 15000]) {
+    const { air, height } = along(km)
+    assert.ok(Math.abs(air - km / 300 - 5) < 1e-6 && height === 1.5, `${km} km isn't as it was`)
+  }
+  assert.ok(along(475).air > 11 && along(475).height < 0.4)
+})
+
 const LAPTOP = { width: 1440, height: 820, top: 78, bottom: 600 }
 const LOW = { width: 1100, height: 600, top: 78, bottom: 380 }
 const PHONE = { width: 390, height: 664, top: 66, bottom: 490 }
