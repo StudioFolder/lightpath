@@ -3,22 +3,16 @@ import { DateTime } from 'luxon'
 import { captureFlightImage, preloadLogo } from '../utils/captureUtils'
 import { generateShareCard } from '../utils/cardGenerator'
 import { shareImage } from '../utils/shareUtils'
+import { getAirportTimezone, getTimezoneAbbreviation } from '../utils/times'
 
 /** The flight as a picture. Hidden for now (.share-button in App.css); the link is shared by ShareLink.jsx */
 export default function ShareButton({
   rendererRef,
   sceneRef,
-  departureAirport,
-  arrivalAirport,
-  departureCode,
-  arrivalCode,
-  departureTime,
   flightResults,
   isPanelCollapsed,
   isBWMode,
   isPlaying,
-  getTimezoneAbbreviation,
-  getAirportTimezone,
 }) {
   const [isCapturing, setIsCapturing] = useState(false)
 
@@ -34,6 +28,7 @@ export default function ShareButton({
     if (!rendererRef.current || !sceneRef.current || !flightResults) return
 
     setIsCapturing(true)
+    const { from, to, leaves } = flightResults.route      // not from the search panel, which can be empty again
 
     try {
       // Capture the globe render (returns a canvas, not a blob)
@@ -42,55 +37,36 @@ export default function ShareButton({
           rendererRef.current,
           sceneRef.current,
           {
-            departure: departureAirport,
-            arrival: arrivalAirport,
+            departure: from,
+            arrival: to,
             distance: flightResults.distance,
           }
         ),
         new Promise(r => setTimeout(r, 300)),
       ])
 
-      // Calculate arrival time (departure + duration)
-      const flightDurationMs = (flightResults.durationHours * 60 + flightResults.durationMins) * 60 * 1000
-      const arrivalTime = new Date(departureTime.getTime() + flightDurationMs)
-
-      // Format departure date/time in local timezone
-      const depTZ = getAirportTimezone(departureAirport)
-      const depDT = DateTime.fromJSDate(departureTime, { zone: depTZ })
-      const depDateTimeStr = depDT.toFormat('dd.MM HH:mm')
-      const depTZStr = getTimezoneAbbreviation(departureAirport, departureTime)
-
-      // Format arrival date/time in local timezone
-      const arrTZ = getAirportTimezone(arrivalAirport)
-      const arrDT = DateTime.fromJSDate(arrivalTime, { zone: arrTZ })
-      const arrDateTimeStr = arrDT.toFormat('dd.MM HH:mm')
-      const arrTZStr = getTimezoneAbbreviation(arrivalAirport, arrivalTime)
+      const departureTime = new Date(leaves), arrivalTime = new Date(leaves + flightResults.minutes * 60_000)
+      const shown = (airport, date) => DateTime.fromJSDate(date, { zone: getAirportTimezone(airport) }).toFormat('dd.MM HH:mm')
 
       // Generate the branded share card
       const blob = await generateShareCard(globeCanvas, {
-        departureCode,
-        arrivalCode,
-        departureCity: departureAirport.city,
-        arrivalCity: arrivalAirport.city,
-        departureCountry: departureAirport.country,
-        arrivalCountry: arrivalAirport.country,
+        departureCode: from.code,
+        arrivalCode: to.code,
+        departureCity: from.city,
+        arrivalCity: to.city,
+        departureCountry: from.country,
+        arrivalCountry: to.country,
         distance: flightResults.distance,
-        durationHours: flightResults.durationHours,
-        durationMins: flightResults.durationMins,
-        daylightHours: flightResults.daylightHours,
-        daylightMins: flightResults.daylightMins,
-        darknessHours: flightResults.darknessHours,
-        darknessMins: flightResults.darknessMins,
-        departureDateTime: depDateTimeStr,
-        departureTZ: depTZStr,
-        arrivalDateTime: arrDateTimeStr,
-        arrivalTZ: arrTZStr,
+        minutes: flightResults.minutes,
+        daylight: flightResults.daylight,
+        darkness: flightResults.darkness,
+        departureDateTime: shown(from, departureTime),
+        departureTZ: getTimezoneAbbreviation(from, departureTime),
+        arrivalDateTime: shown(to, arrivalTime),
+        arrivalTZ: getTimezoneAbbreviation(to, arrivalTime),
       }, isBWMode)
 
-      const dateStr = departureTime
-        ? departureTime.toISOString().split('T')[0]
-        : new Date().toISOString().split('T')[0]
-      const filename = `lightpath-${departureCode}-${arrivalCode}-${dateStr}.png`
+      const filename = `lightpath-${from.code}-${to.code}-${departureTime.toISOString().split('T')[0]}.png`
 
       await shareImage(blob, filename)
     } catch (err) {

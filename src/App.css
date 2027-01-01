@@ -80,17 +80,10 @@ body:has(.bw-mode) {
 }
 
 /* Text colors */
-.bw-mode .input-group input,
-.bw-mode .animation-controls,
-.bw-mode .animation-route,
-.bw-mode .time-value {
+.bw-mode .input-group input {
   color: var(--bw-text-primary);
 }
 
-.bw-mode .animation-time,
-.bw-mode .animation-distance,
-.bw-mode .airport-code,
-.bw-mode .airport-date,
 .bw-mode .input-group label {
   color: var(--bw-text-secondary);
 }
@@ -111,7 +104,7 @@ body:has(.bw-mode) {
 
 /* Panels */
 .bw-mode .flight-input,
-.bw-mode .animation-controls,
+.bw-mode .playback-panel,
 .bw-mode .datetime-pill,
 .bw-mode .calculate-pill,
 .bw-mode .autocomplete-dropdown,
@@ -171,7 +164,6 @@ body:has(.bw-mode) {
 }
 
 .bw-mode .datetime-icon,
-.bw-mode .slider-icon,
 .bw-mode .route-plane-icon,
 .bw-mode .panel-header-search-icon {
   opacity: 1;
@@ -212,17 +204,6 @@ body:has(.bw-mode) {
   border-color: transparent;
 }
 
-.bw-mode .play-button {
-  background: transparent;
-  color: var(--bw-text-primary);
-  border-color: transparent;
-}
-
-.bw-mode .play-button:hover {
-  background: transparent;
-  border-color: var(--bw-border);
-}
-
 /* Inputs */
 .bw-mode .input-group input {
   background: rgba(0, 0, 0, 0.08);
@@ -256,15 +237,6 @@ body:has(.bw-mode) {
   text-underline-offset: 3px;
 }
 
-.bw-mode .flight-stat-label,
-.bw-mode .flight-stat-value {
-  color: var(--bw-text-primary);
-}
-
-.bw-mode .flight-stats {
-  border-bottom: 1px dotted var(--bw-border);
-}
-
 .bw-mode .autocomplete-dropdown {
   --hi: var(--bw-text-primary);
   --mid: var(--bw-text-tertiary);
@@ -280,6 +252,7 @@ body:has(.bw-mode) {
    ======================================== */
 
 .app {
+  --panel-width: 440px;      /* of the search panel, with the list of flights and the date below it, and of the playback panel */
   width: 100vw;
   height: 100vh;
   margin: 0;
@@ -446,7 +419,6 @@ canvas {
    ======================================== */
 
 .flight-input-wrapper {
-  --panel-width: 440px;      /* of the panel, the list of flights, and the date with Start */
   position: absolute;
   top: 20px;
   left: 50%;
@@ -699,248 +671,8 @@ canvas {
 }
 
 /* ========================================
-   9. ANIMATION CONTROLS
+   9. FLIGHT INPUT PANEL — COLLAPSED
    ======================================== */
-
-.animation-controls {
-  position: absolute;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%) translateY(12px);
-  background: rgba(30, 30, 30, 0.25);
-  -webkit-backdrop-filter: blur(15px);
-  backdrop-filter: blur(15px);
-  border: none;
-  padding: 16px 8px 14px;
-  border-radius: 24px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-  min-width: 440px; /* desktop only, overridden on mobile */
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.4s ease, transform 0.4s ease;
-  user-select: none;
-}
-
-.animation-controls.visible {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
-  pointer-events: auto;
-}
-
-.flight-stats {
-  display: flex;
-  justify-content: space-between;
-  padding: 4px 0 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  margin-bottom: 10px;
-  max-height: 100px;
-  opacity: 1;
-  overflow: hidden;
-  transition: max-height 0.35s ease, opacity 0.25s ease, padding 0.35s ease, margin 0.35s ease, border-color 0.35s ease;
-}
-
-.flight-stats.hidden {
-  max-height: 0;
-  opacity: 0;
-  padding: 0;
-  margin-bottom: 0;
-  border-bottom-color: transparent;
-}
-
-.flight-stats.slow-reveal {
-  transition: max-height 0.6s ease, opacity 0.5s ease 0.1s, padding 0.6s ease, margin 0.6s ease, border-color 0.6s ease;
-}
-
-.flight-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 1;
-}
-
-.flight-stat-label {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.4);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 3px;
-  font-weight: 400;
-}
-
-.flight-stat-value {
-  font-size: 12px;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.85);
-  margin-bottom: 6px;
-}
-
-.moon-stat-column {
-  margin-top: -4px;
-}
-
-.moon-glyph {
-  margin-bottom: 5px;
-}
-
-.flight-info-center {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 1;
-}
-
-.stats-hint-line {
-  width: 24px;
-  height: 3px;
-  background: rgba(255, 255, 255, 0.3);
-  border-radius: 1px;
-  margin-bottom: 6px;
-  margin-top: -8px;
-  transform-origin: center;
-  transition: transform 0.35s ease, opacity 0.35s ease;
-}
-
-.stats-hint-line.hidden {
-  transform: scaleX(0);
-  opacity: 0;
-}
-
-.bw-mode .stats-hint-line {
-  background: var(--bw-border);
-}
-
-.animation-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 0 12px 0 12px;
-}
-
-.animation-route {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 2px;
-  font-size: 18px;
-  font-weight: 600;
-  color: #fff;
-  white-space: nowrap;
-}
-
-.animation-route span {
-  font-family: 'ABCReproMono', monospace;
-  font-size: 20px;
-}
-
-.animation-distance {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.7);
-  margin-top: 18px;
-  margin-bottom: 2px;
-}
-
-.animation-time {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.airport-time-left,
-.airport-time-right {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: 26px;
-}
-
-.airport-time-left {
-  align-items: flex-start;
-}
-
-.airport-time-right {
-  align-items: flex-end;
-}
-
-.airport-code {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.5);
-  text-transform: uppercase;
-  font-weight: 400;
-  align-self: center;
-}
-
-.airport-date {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.6);
-  font-weight: 400;
-  align-self: center;
-}
-
-.time-value {
-  font-family: 'ABCReproMono', monospace;
-  font-size: 32px;
-  color: #fff;
-  align-self: inherit;
-}
-
-.slider-container {
-  margin-top: -12px;
-  position: relative;
-}
-
-.curved-slider {
-  width: 100%;
-  height: 80px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.curved-slider:active {
-  cursor: grabbing;
-}
-
-.slider-icon {
-  width: 16px;
-  height: 16px;
-  opacity: 0.9;
-}
-
-.play-button {
-  width: auto;
-  padding: 10px 24px;
-  background: transparent;
-  color: white;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-transform: uppercase;
-  transition: border-color 0.2s ease;
-  margin-left: auto;
-  margin-right: auto;
-  margin-top: 0;
-  position: relative;
-  top: -24px;
-  margin-bottom: -24px;
-}
-
-.play-button:hover {
-  border-color: rgba(255, 255, 255, 0.3);
-}
-
-.time-labels {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: #999;
-  margin-top: 2px;
-  padding: 0 28px;
-}
 
 .flight-input.collapsed {
   padding: 14px 24px 14px 24px;
@@ -2370,7 +2102,7 @@ canvas {
   }
   
   /* Flight input panel - narrower */
-  .flight-input-wrapper {
+  .app {
     --panel-width: 340px;
   }
 
@@ -2417,17 +2149,6 @@ canvas {
     padding: 0;
   }
 
-  /* Animation controls - narrower */
-  .animation-controls {
-    min-width: 340px;
-    bottom: 16px;
-    padding: 20px 16px 14px;
-  }
-  
-  .time-value {
-    font-size: 28px;
-  }
-  
   /* Footer - smaller text */
   .footer-info {
     font-size: 10px;
@@ -2462,6 +2183,7 @@ canvas {
 
   /* Fix Safari mobile viewport - full screen */
 .app {
+  --panel-width: min(100vw - 32px, 356px);
   width: 100vw;
   height: 100vh;
   height: 100dvh;
@@ -2551,8 +2273,6 @@ canvas {
   }
 
   .flight-input {
-    width: calc(100vw - 36px);
-    max-width: 356px;
     top: auto;
     padding: 16px 20px 8px !important;
     border-radius: 24px;
@@ -2834,79 +2554,11 @@ canvas {
     max-height: 190px;
   }
   
-  /* Animation controls - keep horizontal layout like desktop but smaller */
-  .animation-controls {
-    min-width: 0 !important;
-    width: calc(100vw - 36px);
-    max-width: 356px;
-    bottom: 12px;
-    padding: 10px 13px 10px !important;
-  }
-  
-  .animation-header {
-    flex-direction: row;
-    gap: 0px;
-    align-items: flex-start;
-    justify-content: space-between;
-  }
-  
-  .airport-time-left,
-  .airport-time-right {
-    flex-direction: column;
-    gap: 1px;
-    min-width: 80px;
-    padding-top: 18px;
-  }
-  
-  .airport-time-left {
-    align-items: flex-start;
-  }
-  
-  .airport-time-right {
-    align-items: flex-end;
-  }
-  
-  .airport-code {
-    font-size: 11px;
-    order: 1;
-    align-self: center;
-  }
-  
-  .time-value {
-    font-size: 22px;
-    order: 2;
-    align-self: center;
-  }
-  
-  .airport-date {
-    font-size: 11px;
-    order: 3;
-    align-self: center;
-  }
-  
-  .flight-info-center {
-    flex: 0 1 auto;
-    min-width: 0;
-    margin-top: 2px;
-    align-self: flex-start;
-  }
-
-  .stats-hint-line {
-    margin-bottom: 4px;
-  }
-
-  .animation-route {
-    font-size: 14px;
-    gap: 5px;
-    white-space: nowrap;
-    margin-top: 4px;;
-  }
-  
   .route-plane-icon {
     width: 16px;
     height: 16px;
   }
-  
+
   .callsign-enter-btn {
     right: 56px;
     top: 22px;
@@ -2923,34 +2575,6 @@ canvas {
 
   .callsign-input-columns .input-group {
     animation: none !important;
-  }
-
-  .animation-distance {
-    font-size: 11px;
-    margin-top: 10px;
-    margin-bottom: 0;
-  }
-  
-  .animation-time {
-    font-size: 11px;
-  }
-  
-  /* Slider - slightly smaller */
-  .curved-slider {
-    height: 70px;
-  }
-  
-  .slider-icon {
-    width: 14px;
-    height: 14px;
-  }
-  
-  .play-button {
-    font-family: 'ABCRepro', sans-serif;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 1px;
-    padding: 9px 20px;
   }
 
   /* Hide footer on mobile - now in hamburger menu */
@@ -3014,13 +2638,13 @@ canvas {
   }
 
   /* No canvas movement - just fade overlays */
-  .app.menu-open:not(.menu-closing) .animation-controls,
+  .app.menu-open:not(.menu-closing) .playback-panel,
   .app.menu-open:not(.menu-closing) .flight-input-wrapper {
     opacity: 0;
     pointer-events: none;
   }
 
-  .app.menu-open.menu-closing .animation-controls,
+  .app.menu-open.menu-closing .playback-panel,
   .app.menu-open.menu-closing .flight-input-wrapper {
     opacity: 1;
   }
@@ -3061,7 +2685,6 @@ canvas {
   }
   
   .flight-input {
-    width: calc(100vw - 32px);
     padding: 14px;
     border-radius: 24px;
     transition: opacity 0.2s ease !important;
@@ -3083,34 +2706,6 @@ canvas {
     font-size: 15px;
   }
   
-  .animation-controls {
-    min-width: calc(100vw - 24px);
-    padding: 16px 12px 10px;
-    border-radius: 20px;
-  }
-  
-  .animation-route {
-    font-size: 15px;
-    gap: 5px;
-  }
-  
-  .time-value {
-    font-size: 22px;
-  }
-  
-  .animation-distance {
-    font-size: 11px;
-  }
-  
-  .curved-slider {
-    height: 60px;
-  }
-  
-  .play-button {
-    font-size: 12px;
-    padding: 8px 18px;
-  }
-  
   .footer-info {
     font-size: 8px;
   }
@@ -3121,12 +2716,8 @@ canvas {
    ======================================== */
 
 @media (max-height: 600px) and (orientation: landscape) {
-  .flight-input-wrapper {
+  .app {
     --panel-width: 320px;
-  }
-
-  .flight-input {
-    max-width: 320px;
   }
 
   .datetime-pill {
@@ -3141,27 +2732,6 @@ canvas {
 
   .datetime-year {
     display: none;
-  }
-  
-  .animation-controls {
-    bottom: 12px;
-    max-width: 360px;
-  }
-  
-  .animation-header {
-    flex-direction: row;
-    gap: 8px;
-  }
-  
-  .airport-time-left,
-  .airport-time-right {
-    flex-direction: column;
-    gap: 2px;
-    padding-top: 12px;
-  }
-  
-  .time-value {
-    font-size: 18px;
   }
   
   .app::after {
@@ -3180,15 +2750,13 @@ canvas {
 
 @media (hover: none) and (pointer: coarse) {
   /* Larger touch targets */
-  .flight-input button:not(:disabled):where(:not(.mode-toggle-btn, .callsign-error-back)),
-  .play-button {
+  .flight-input button:not(:disabled):where(:not(.mode-toggle-btn, .callsign-error-back)) {
     min-height: 44px;
     padding: 12px 24px;
   }
   
   /* Prevent text selection on double-tap */
-  .flight-input,
-  .animation-controls {
+  .flight-input {
     -webkit-user-select: none;
     user-select: none;
   }

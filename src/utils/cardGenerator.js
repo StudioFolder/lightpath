@@ -1,4 +1,5 @@
 import { preloadLogo } from './captureUtils'
+import { formatMinutes } from './times'
 
 const CARD_WIDTH  = 2160
 const CARD_HEIGHT = 2880
@@ -27,12 +28,9 @@ export async function generateShareCard(globeCanvas, cardData, isBWMode) {
     departureCountry,
     arrivalCountry,
     distance,
-    durationHours,
-    durationMins,
-    daylightHours,
-    daylightMins,
-    darknessHours,
-    darknessMins,
+    minutes,
+    daylight,
+    darkness,
     departureDateTime,
     departureTZ,
     arrivalDateTime,
@@ -94,9 +92,9 @@ export async function generateShareCard(globeCanvas, cardData, isBWMode) {
   // --- 3. Stats row ---
   const stats = [
     { label: 'DISTANCE', value: distance.toLocaleString('en-US') + ' KM' },
-    { label: 'DURATION', value: `${durationHours}h ${durationMins}m` },
-    { label: 'DAYLIGHT', value: `${daylightHours}h ${daylightMins}m` },
-    { label: 'DARKNESS', value: `${darknessHours}h ${darknessMins}m` },
+    { label: 'DURATION', value: formatMinutes(minutes) },
+    { label: 'DAYLIGHT', value: formatMinutes(daylight) },
+    { label: 'DARKNESS', value: formatMinutes(darkness) },
   ]
   const colCenters = [800, 984, 1176, 1360]
 
