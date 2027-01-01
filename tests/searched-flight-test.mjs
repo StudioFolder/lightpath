@@ -261,14 +261,17 @@ check('the place of the path that is pointed at has a hoop too, and those of the
   app.run(4)
   const hoops = () => app.searched.group.children.find(child => child.type === 'Group').children.filter(child => child.geometry?.type === 'TorusGeometry')
   const before = hoops().map(hoop => hoop.material.opacity)
-  for (const u of [0.2, 0.5]) {
+  for (const u of [0.4, 0.7]) {
     app.searched.flight.light(u, 1, 0.1)
     app.step()
     assert.equal(hoops().length, count + 1)
     const pointed = hoops().at(-1), at = route.pointAt(u, new THREE.Vector3())
     assert.ok(pointed.visible && pointed.material.opacity > 0.99 && pointed.position.clone().normalize().distanceTo(at.normalize()) < 1e-6)
-    assert.ok(hoops().slice(0, count).every((hoop, i) => hoop.visible && Math.abs(hoop.material.opacity - 0.3 * before[i]) < 0.01), 'the others are as bright as before')
+    assert.ok(hoops().slice(0, count).every((hoop, i) => hoop.visible && Math.abs(hoop.material.opacity - 0.5 * before[i]) < 0.01), 'the others are as bright as before')
   }
+  app.searched.flight.light(route.changes[0].u, 1, 0.1)
+  app.step()
+  assert.ok(Math.abs(hoops()[0].material.opacity - before[0]) < 0.01 && hoops()[1].material.opacity < 0.6, 'the sunset lights up when it is pointed at, and only that one')
   app.searched.flight.light(0.5, 0, 0.1)
   app.step()
   assert.equal(hoops().at(-1).visible, false)
