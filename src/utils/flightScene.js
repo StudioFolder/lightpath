@@ -5,6 +5,7 @@ import { lightColour, paperColour, skyDarkness } from './lightColours.js'
 import { createEndLabels, createTimeLabel } from './sceneUtils.js'
 import { createAuroraWings } from './auroraWings.js'
 import { createMoonPath } from './moonPath.js'
+import { SPOTLIGHT, createSpotlight } from './spotlight.js'
 
 // How a flight looks and moves, for all of them: the opening flights (openingFlight.js) and the ones
 // that are searched (searchedFlight.js). Seen from above, the globe is whole and the path tells when
@@ -250,7 +251,7 @@ const LINE_VERTEX = `
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }
 `
-const LINE_FRAGMENT = `
+const LINE_FRAGMENT = `${SPOTLIGHT}
   uniform float uSize; uniform float uHead; uniform float uDrawn; uniform float uShown; uniform float uPaper;
   varying float vAcross; varying float vAlong; varying float vFar; varying float vSeen; varying float vDay; varying vec3 vLight; varying vec3 vPaper;
   float line(float half_) { return 1.0 - smoothstep(half_ - 0.6 * vFar, half_ + 0.6 * vFar, abs(vAcross)); }
@@ -260,22 +261,25 @@ const LINE_FRAGMENT = `
     vec3 thinColour = vec3(uPaper > 0.5 ? 0.1 : 1.0);
     float thin = line(0.55 * vFar) * 0.5 * step(vAlong, uDrawn) * (1.0 - flown);
     float thick = line(max(0.0024 * uSize, 1.5 * vFar)) * flown;
-    float behind = exp(-(uHead - vAlong) * 16.0);
+    float near = spotlight(vAlong) * uLit, dim = dimmed(vAlong), behind = max(exp(-(uHead - vAlong) * 16.0) * dim, near);
     vec3 light = uPaper > 0.5 ? vPaper : vLight;
     float fall = max(0.0, 1.0 - abs(vAcross) / reach);
     vec3 hue = vLight / max(0.2, max(vLight.r, max(vLight.g, vLight.b)));
     float start = smoothstep(0.0, 0.03, uHead - vAlong);
     vec3 glow = hue * fall * fall * fall * (0.2 + 0.5 * behind) * mix(1.0, 0.5, vDay) * start * flown * (1.0 - uPaper);
     vec3 core = mix(light, mix(hue, vec3(1.0), 0.25), 0.7 * behind * (1.0 - uPaper));      // the night is dark blue: lighter near the plane, to be seen
+    // On paper the line fades away from there, as black can't get darker. On the globe it gets darker, and fades a little
+    float ink = mix(mix(0.7, 1.0, dim), dim, uPaper), darker = mix(dim, 1.0, uPaper);
+    thick *= ink;
     float a = max(thin, thick);
-    vec3 colour = thinColour * thin * (1.0 - thick) + core * thick + glow * (1.0 - thick);
+    vec3 colour = thinColour * thin * (1.0 - thick) + core * thick * darker + glow * (1.0 - thick) * (dim + 0.6 * near);
     // A grain finer than the screen's steps of colour, so that the long way from violet to the dark of the night has no bands
     colour += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * min(1.0, 8.0 * (thick + fall * fall * fall)) * (1.0 - uPaper);
     gl_FragColor = vec4(colour, a) * uShown * vSeen;
   }
 `
 
-function createLine({ pointAt, headingAt, sunAngleAt, shareAt, lasts, script }) {
+function createLine(spot, { pointAt, headingAt, sunAngleAt, shareAt, lasts, script }) {
   const count = 700
   const position = [], heading = [], side = [], along = [], light = [], paper = [], index = []
   const p = new THREE.Vector3(), h = new THREE.Vector3()
@@ -310,7 +314,7 @@ function createLine({ pointAt, headingAt, sunAngleAt, shareAt, lasts, script }) 
   geometry.setIndex(index)
 
   const material = new THREE.ShaderMaterial({
-    uniforms: { uPixel: { value: 0.001 }, uSize: { value: script.scale }, uHead: { value: 0 }, uDrawn: { value: 0 }, uShown: { value: 1 }, uPaper: { value: 0 } },
+    uniforms: { uPixel: { value: 0.001 }, uSize: { value: script.scale }, uHead: { value: 0 }, uDrawn: { value: 0 }, uShown: { value: 1 }, uPaper: { value: 0 }, ...spot },
     vertexShader: LINE_VERTEX, fragmentShader: LINE_FRAGMENT,
     transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -337,7 +341,7 @@ const NEVER = Promise.resolve(null)
  */
 export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => {}, after }) {
   const group = new THREE.Group()
-  const line = createLine(route)
+  const spot = createSpotlight(), line = createLine(spot, route)
   group.add(line)
   const placeOf = (u) => route.pointAt(u, new THREE.Vector3()).multiplyScalar(RADIUS)
 
@@ -391,7 +395,7 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
     })
   }
 
-  const moonPath = createMoonPath({ perPoint: moon, pointAt: placeOf, headingAt: u => route.headingAt(u, new THREE.Vector3()), scale, isReal: route.isFlown })
+  const moonPath = createMoonPath({ perPoint: moon, pointAt: placeOf, headingAt: u => route.headingAt(u, new THREE.Vector3()), scale, isReal: route.isFlown, spot })
   moonPath.show(0, isPaper)
   group.add(moonPath.group)
   warmUp(moonPath.group)
@@ -401,6 +405,18 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
 
   const flight = {
     group, route,
+
+    /**
+     * Lights up one place of the path, and darkens the rest.
+     * @param {number} u - the place, as a share of the path
+     * @param {number} lit - 0 to 1
+     * @param {number} spread - how far the light goes, as a share of the path
+     */
+    light(u, lit, spread) {
+      spot.uFocus.value = u
+      spot.uLit.value = lit
+      spot.uSpread.value = spread
+    },
 
     /** Whoever has the same airports can go on with these labels, so that they don't blink. */
     giveLabels({ from, to }) {
@@ -412,7 +428,7 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
     setAurora(samples) {
       wings?.dispose()
       if (!wings) wingsAge = 0
-      wings = samples && !isDisposed ? createAuroraWings({ samples, km: route.km, scale }) : null
+      wings = samples && !isDisposed ? createAuroraWings({ samples, km: route.km, scale, spot }) : null
       if (!wings) return
       wings.setPaper(isPaper)
       wings.mesh.visible = false

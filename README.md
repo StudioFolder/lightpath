@@ -59,6 +59,7 @@ src/
 │   ├── PathSlider.jsx   # Its slider
 │   ├── SideMenu.jsx     # About, Data and Layers
 │   ├── MoonStat.jsx
+│   ├── PathTip.jsx      # What there is at the place of the path that is pointed at
 │   ├── ShareLink.jsx    # Share: the link of what is on the globe
 │   └── ShareButton.jsx  # Share card, hidden for now
 ├── services/
@@ -78,6 +79,9 @@ src/
     ├── cameraView.js    # Draws with the flights' own camera
     ├── skyClock.js      # The moment the globe is lit for
     ├── lightColours.js  # Colours of a path and darkness of the sky, by the light
+    ├── pathExplorer.js  # Pointing at a path that has been flown
+    ├── pathReading.js   # What there is at one place of it: light, moon, aurora
+    ├── spotlight.js     # The light on that place
     ├── air.js           # Glow of the air around the globe
     ├── relief.js        # Mountains with shadows, seen from close by
     ├── moon.js          # The moon, and its light on the sea

@@ -15,6 +15,10 @@ const DAY = [[0, 0.20, 0.52, 1.00], [60, 0.34, 0.63, 1.00], [76, 0.62, 0.80, 1.0
 const EVENING = [...DAY, [94, 0.96, 0.33, 0.16], [96, 0.80, 0.21, 0.27], [99, 0.50, 0.16, 0.43], [102, 0.26, 0.14, 0.50], [108, 0.06, 0.07, 0.28], [114, 0.01, 0.02, 0.16]]
 const MORNING = [...DAY, [94, 1.00, 0.42, 0.30], [96, 0.93, 0.35, 0.48], [99, 0.62, 0.30, 0.62], [102, 0.34, 0.24, 0.62], [108, 0.06, 0.08, 0.30], [114, 0.01, 0.02, 0.16]]
 
+// How much of their saturation is left, with the same hue and as light as before. The blue of the day
+// has less than the rest; it is gone by 83°, where the path is nearly white
+const SATURATION = 0.95, SATURATION_OF_BLUE = 0.75, LAST_BLUE = 76
+
 // Between two of these the colour is worked out as the eye sees it (Oklab), not as the screen makes
 // it: every step looks as large as the next, and nothing turns grey or dark on the way.
 const toLight = (c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
@@ -36,7 +40,11 @@ function fromEye([L, a, b]) {
 // and never goes past them
 const FINE = 10, LAST = 114
 function drawOut(stops) {
-  const at = stops.map(([angle]) => angle), seen = stops.map(([, ...colour]) => toEye(colour)), count = stops.length
+  const at = stops.map(([angle]) => angle), count = stops.length
+  const seen = stops.map(([angle, ...colour]) => {
+    const [L, a, b] = toEye(colour), left = angle <= LAST_BLUE ? SATURATION_OF_BLUE : SATURATION
+    return [L, a * left, b * left]
+  })
   const slopes = [0, 1, 2].map(k => {
     const rise = at.slice(1).map((x, i) => (seen[i + 1][k] - seen[i][k]) / (x - at[i]))
     return at.map((_, i) => {
