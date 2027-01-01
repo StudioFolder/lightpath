@@ -213,7 +213,8 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
       ms = Math.min(ms, MAX_STEP_MS)
       screen = lastScreen = { ...screen, rest: 0.5 }
       isMoving = leaving.length > 0 || left !== null
-      const fromAbove = { eye: camera, pixel: 2 * slopeOf(camera.fov) / screen.height, close: 0 }
+      const isWide = screen.width >= screen.height
+      const fromAbove = { eye: camera, pixel: 2 * slopeOf(camera.fov) / screen.height, close: 0, isWide }
       let view = fromAbove
 
       // Up from the plane of the flight that was taken away
@@ -222,7 +223,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
         follow.to(0, RISE, ms)
         if (left.isRunning) left.seconds += ms / 1000 * PACE      // it flies on, or the camera would stop at once
         closeness = stage.show(left.flight, left.seconds, { ...left.looks, above: camera, screen, layers, ms, follow: follow.value, shown: left.opacity })
-        view = { eye: stage.pose, pixel: 2 * slopeOf(stage.pose.fov) / screen.height, close: closeness }
+        view = { eye: stage.pose, pixel: 2 * slopeOf(stage.pose.fov) / screen.height, close: closeness, isWide }
         if (follow.value === 0) {
           closeness = 0
           left.flight.dispose()

@@ -147,13 +147,14 @@ vec2 packIce(vec2 km, float share, float pixel) {
 
 const COLOUR = `
 {
+  const float ICE_FILL = 1.01, ICE_EDGE = 1.16;
   vec3 n = normalize(vOnGlobe);
   float land = texture2D(uLandIce, vMapUv).r * uGlaciers, landIce = smoothstep(0.35, 0.65, land), sea = texture2D(uSea, vMapUv).r;
 
-  // Around Antarctica the coast is that of the ice shelves: what is not ice is sea
+  // Around Antarctica the coast is that of the ice shelves: what is not ice is sea, in the colour it has everywhere else
   if (n.y < -0.8660254) {
     sea = mix(sea, 1.0 - land, uGlaciers);
-    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.93, 0.96, 1.02), vec3(1.0), uIcePaper), uGlaciers);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.93, 0.96, 1.02), vec3(0.91), uIcePaper), uGlaciers);
     oceanFactor = sea * (1.0 - uIcePaper);
   }
 
@@ -165,9 +166,9 @@ const COLOUR = `
       vec2 pack = packIce(polar / 1000.0, clamp(covered * smoothstep(-1.0, 1.0, pixelsIn), 0.0, 1.0), pixel / 1000.0);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.5, 1.55, 1.63) * (0.9 + 0.2 * pack.y), pack.x * sea * uSeaIce * (1.0 - uIcePaper));
     }
-    // Paper Mode has no white to spare: there only the edge is drawn
-    float line = 1.0 - smoothstep(uIceLine - 0.5, uIceLine + 0.5, abs(pixelsIn));
-    diffuseColor.rgb *= 1.0 - 0.8 * line * smoothstep(0.4, 0.6, sea) * uSeaIce * uIcePaper;
+    // In Paper Mode it is one even grey, lighter than the sea, with an edge that is lighter still
+    float line = 1.0 - smoothstep(uIceLine - 0.5, uIceLine + 0.5, abs(pixelsIn)), drawn = max(line, smoothstep(-0.5, 0.5, pixelsIn));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(mix(ICE_FILL, ICE_EDGE, line)), drawn * smoothstep(0.4, 0.6, sea) * uSeaIce * uIcePaper);
   }
 
   // Glaciers are whiter. In Paper Mode they get a thin outline

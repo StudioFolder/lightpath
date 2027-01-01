@@ -94,6 +94,9 @@ export const closeAt = (seconds, { closeIn, pullOut }) => during(seconds, closeI
  * beside the plane would be too large from above: there it is as large on screen as on long ones.
  */
 const sizeAt = (close, { scale, scaleFromAbove }) => mix(scaleFromAbove, scale, close)
+/** Beside the plane, its icon, the line and the dots are this much smaller on screens wider than tall, or they look larger than on a phone. */
+const WIDE = 0.9
+const slimAt = (close, isWide) => isWide ? mix(1, WIDE, close) : 1
 /** How much is seen of the times, the moon and the aurora along the path, which belong to the view from above. */
 const fromAbove = (close) => 1 - ease(close * 2.2)
 
@@ -437,13 +440,14 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
      * @param {number} [now.shown] - of all of it
      * @param {number} [now.entering] - the same while it takes the place of another flight; labels that have stayed are there already
      * @param {number} [now.close] - 1 beside the plane, 0 from above
+     * @param {boolean} [now.isWide] - the screen is wider than tall
      * @param {number} now.pixel - the size of one, at distance 1
      * @param {THREE.Camera | { position: THREE.Vector3, quaternion: THREE.Quaternion }} now.eye
      * @param {{ moon: number, aurora: number }} now.layers - 0 when switched off, 1 when on
      * @param {number} [now.ms] - since the last time
      */
-    show({ u, head = u, drawn = 1, arrived = [1, 1], told, shown: all = 1, entering = 1, close = 0, pixel, eye, layers, ms = 0 }) {
-      const { uniforms } = line.material, shown = all * entering, scaleNow = sizeAt(close, route.script)
+    show({ u, head = u, drawn = 1, arrived = [1, 1], told, shown: all = 1, entering = 1, close = 0, isWide = false, pixel, eye, layers, ms = 0 }) {
+      const { uniforms } = line.material, shown = all * entering, scaleNow = sizeAt(close, route.script) * slimAt(close, isWide)
       uniforms.uPixel.value = pixel
       uniforms.uSize.value = scaleNow
       uniforms.uHead.value = head
@@ -645,7 +649,7 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
 
       const pixel = 2 * slopeOf(pose.fov) / height      // the size of one, at distance 1
 
-      const planeSize = Math.max(0.026 * scaleNow, 20 * pixel * pose.position.distanceTo(p))
+      const planeSize = Math.max(0.026 * scaleNow * slimAt(closeness, !isNarrow), 20 * pixel * pose.position.distanceTo(p))
       const planeShown = hasPlane ? clamp01((seconds - script.flying[0] + 0.8) / 0.8) * clamp01((1 - u) / 0.012) * shown : 0
       plane.position.copy(p).addScaledVector(h, planeSize * 0.42)
       plane.quaternion.setFromRotationMatrix(matrix.makeBasis(r, n, back.copy(h).negate()))
@@ -665,7 +669,7 @@ export function createStage({ planeTexture, planePaperTexture, glowTexture }) {
       })
 
       const head = u > 0 ? Math.min(1, u + planeSize * 0.3 / (RADIUS * route.km / 6371)) : 0
-      flight.show({ told: during(seconds, script.tell), ...now, shown, u: Math.max(u, path), head: Math.max(head, path), close: closeness, pixel, eye: pose })
+      flight.show({ told: during(seconds, script.tell), ...now, shown, u: Math.max(u, path), head: Math.max(head, path), close: closeness, isWide: !isNarrow, pixel, eye: pose })
       return closeness
     },
 
