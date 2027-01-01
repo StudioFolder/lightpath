@@ -28,6 +28,7 @@ import { createGlobeCamera, viewFrom, viewOfCity, viewOfRoute, USUAL_FOV } from 
 import { layOut, placesAlong, pathOf } from './utils/flightScene'
 import { createCameraView } from './utils/cameraView'
 import { createSkyClock } from './utils/skyClock'
+import { createMajorAirports } from './utils/majorAirports'
 import { lookupFlight } from './services/fr24'
 import { loadAuroraTables, loadAuroraActivity, typicalAurora, kpAt } from './services/aurora'
 import { seeAuroraAlong } from './services/auroraAlong'
@@ -88,6 +89,7 @@ function App() {
   const [departureCode, setDepartureCode] = useState('')
   const [arrivalCode, setArrivalCode] = useState('')
   const [airports, setAirports] = useState(null)
+  const [majorCodes, setMajorCodes] = useState(null)  // of the airports with the most departures, the busiest first
   const [airportsIcao, setAirportsIcao] = useState(null)
   const [airlines, setAirlines] = useState(null)
   const [cityNames, setCityNames] = useState(null)  // local and foreign names, loaded once the globe is up
@@ -218,6 +220,8 @@ function App() {
   const globeCameraRef = useRef(null)      // moves the camera, see globeCamera.js
   const panelBottomRef = useRef(0)  // how far down the search panel reaches; the flights stay clear of it
   const playbackTopRef = useRef(Infinity)  // and where the playback panel begins
+  const majorAirportsRef = useRef(null)    // see majorAirports.js
+  const chooseAirportRef = useRef(null)    // what a click on one of them does
   const auroraFadeRef = useRef({ opacity: 0, share: 1 })  // share: 0 once a flight has landed
 
   // Every fade of the aurora's oval goes through here, so none can bring it back while its layer is off
@@ -538,6 +542,11 @@ function App() {
       setAirportsIcao(airportIcaoMap)
     })
     .catch(err => console.error('Error loading airports:', err))
+
+    fetch('/major-airports.json')
+      .then(res => res.json())
+      .then(setMajorCodes)
+      .catch(err => console.error('Error loading major airports:', err))
 
     // Load airline data from local JSON
     fetch('/airlines.json')
@@ -1060,18 +1069,34 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
     // Touching the globe ends the opening flights. Turning it leaves the plane, while the flight goes on
     let touchedAt = null, isTurningGlobe = false
-    const onPointerDown = ({ clientX, clientY, pointerType }) => {
+    const onPointerDown = ({ clientX, clientY, pointerType, button }) => {
+      // A click chooses the airport under the mouse. A tap does once its name is there, but the one that ends the opening flights does only that
+      const code = majorAirportsRef.current?.canChoose ? majorAirportsRef.current.pointed : null
+      const isTap = pointerType === 'touch' && opening.isOver
+      const choose = () => isTap ? majorAirportsRef.current?.tap({ x: clientX, y: clientY }) : code
+      touchedAt = { clientX, clientY, far: pointerType === 'mouse' ? 4 : 8, choose: button === 0 ? choose : null }
       setIsOpening(false)
-      touchedAt = { clientX, clientY, far: pointerType === 'mouse' ? 4 : 8 }
     }
     const onPointerMove = ({ clientX, clientY }) => {
       if (!touchedAt || Math.hypot(clientX - touchedAt.clientX, clientY - touchedAt.clientY) < touchedAt.far) return
       touchedAt = null
       isTurningGlobe = true
+      majorAirportsRef.current?.point(null)
       globeCamera.letGo()
       if (searched.leavePlane()) setFollowPlaneMode(false)
     }
-    const onPointerUp = () => { touchedAt = null; isTurningGlobe = false }
+    const onPointerUp = ({ type }) => {
+      const code = type === 'pointerup' && touchedAt?.choose?.()
+      touchedAt = null
+      isTurningGlobe = false
+      if (code) chooseAirportRef.current(code)
+    }
+    const onMouseOver = ({ clientX, clientY, pointerType }) => {
+      if (pointerType !== 'touch' && !isTurningGlobe) majorAirportsRef.current?.point({ x: clientX, y: clientY })
+    }
+    const onMouseOut = ({ pointerType }) => { if (pointerType !== 'touch') majorAirportsRef.current?.point(null) }
+    renderer.domElement.addEventListener('pointermove', onMouseOver)
+    renderer.domElement.addEventListener('pointerleave', onMouseOut)
     renderer.domElement.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('pointermove', onPointerMove)
     for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, onPointerUp)
@@ -1181,7 +1206,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       if (Math.abs(darkness - night) < 0.002) night = darkness
       scene.background.copy(skyColorRef.current).lerp(nightColor, night * air.material.uniforms.uOpacity.value)
 
-      controls.autoRotate = autoRotateRef.current
+      // The major airports, with a name beside the one that is pointed at. The globe waits while there is one
+      const majors = majorAirportsRef.current
+      majors?.update(elapsed, { width, height, top: panelBottomRef.current }, !opening.isOver ? opening.plan : searched.isShown ? searched.route : null)
+      const cursor = majors?.canChoose ? 'pointer' : ''
+      if (renderer.domElement.style.cursor !== cursor) renderer.domElement.style.cursor = cursor
+
+      controls.autoRotate = autoRotateRef.current && !majors?.pointed
       controls.update()
 
       // Drawing is the expensive part, so skip it when it would give the same picture.
@@ -1250,6 +1281,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         window.visualViewport.removeEventListener('resize', handleResize)
       }
       isDisposed = true
+      renderer.domElement.removeEventListener('pointermove', onMouseOver)
+      renderer.domElement.removeEventListener('pointerleave', onMouseOut)
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('pointermove', onPointerMove)
       for (const name of ['pointerup', 'pointercancel']) window.removeEventListener(name, onPointerUp)
@@ -1499,6 +1532,46 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       
     }, [showAirports, airports, isBWMode, isMobile])
 
+    // The major airports: larger dots over these, that can be pointed at and clicked
+    useEffect(() => {
+      if (!sceneRef.current || !airports || !majorCodes) return
+      const majors = createMajorAirports(majorCodes.filter(code => airports[code]).map(code => ({ code, ...airports[code] })), { isPhone: isMobile })
+      majors.setPaper(isBWModeRef.current ? 1 : 0)
+      sceneRef.current.add(majors.group)
+      majorAirportsRef.current = majors
+      return () => {
+        majorAirportsRef.current = null
+        majors.dispose()
+      }
+    }, [airports, majorCodes, isMobile])
+    useEffect(() => {
+      majorAirportsRef.current?.setShown(showAirports)
+    }, [showAirports, airports, majorCodes, isMobile])
+
+    // One that is clicked goes into the field that is empty, From first. Once both are in, a click does nothing
+    const nextField = !departureAirport ? 'departure' : !arrivalAirport ? 'arrival' : null
+    useEffect(() => {
+      const only = searchMode !== 'route' || !departureAirport === !arrivalAirport ? null
+        : departureAirport ? { ...departureAirport, code: departureCode } : { ...arrivalAirport, code: arrivalCode }
+      majorAirportsRef.current?.setSearch({ chosen: only, next: nextField })
+    }, [searchMode, departureAirport, arrivalAirport, departureCode, arrivalCode, nextField, airports, majorCodes, isMobile])
+    useEffect(() => {
+      chooseAirportRef.current = (code) => {
+        if (!nextField || code === departureCode || code === arrivalCode) return
+        setSearchMode('route')
+        setCallsignError(null)
+        setRouteFlightError(null)
+        if (nextField === 'departure') {
+          setDepartureCode(code)
+          setDepartureAirport(airports[code])
+        } else {
+          setArrivalCode(code)
+          setArrivalAirport(airports[code])
+        }
+        if (departureAirport || arrivalAirport) setIsPanelCollapsed(false)      // both are in now, and Start is there
+      }
+    }, [nextField, airports, departureAirport, arrivalAirport, departureCode, arrivalCode])
+
     // Effect to show/hide graticule
     useEffect(() => {
       if (!sceneRef.current) return
@@ -1605,7 +1678,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
                 const lineMaterial = new THREE.LineBasicMaterial({
                   color: isBWMode ? 0x0f0f0f : 0xffffff,  // Check current BW mode state
                   transparent: true,
-                  opacity: 0
+                  opacity: 0,
+                  depthWrite: false  // zones share their borders: a dimmed line must not hide parts of the bright one in the same place
                 })
 
                 const line = new THREE.Line(lineGeometry, lineMaterial)
@@ -1623,7 +1697,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
                   const lineMaterial = new THREE.LineBasicMaterial({
                     color: isBWMode ? 0x0f0f0f : 0xffffff,  // Check current BW mode state
                     transparent: true,
-                    opacity: 0
+                    opacity: 0,
+                    depthWrite: false
                   })
 
                   const line = new THREE.Line(lineGeometry, lineMaterial)
@@ -1652,7 +1727,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           const dateLineMaterial = new THREE.LineBasicMaterial({
             color: 0xffffff, 
             transparent: true,
-            opacity: 0.8
+            opacity: 0.8,
+            depthWrite: false
           })
 
           const dateLine = new THREE.Line(dateLineGeometry, dateLineMaterial)
@@ -2768,6 +2844,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         }
 
         setLabelsPaper(isBWMode ? easeT : 1 - easeT)
+        majorAirportsRef.current?.setPaper(isBWMode ? easeT : 1 - easeT)
 
         setOval({ opacity: t < 0.5 ? 1 - t * 2 : t * 2 - 1 })      // out, and in again in its other colours
         

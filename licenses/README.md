@@ -10,6 +10,12 @@ Lightpath is licensed under CC BY-NC 4.0 (see `LICENSE`), except for the files b
 - **How often each Kp level occurs:** summarised by month from the [Kp record of GFZ Potsdam](https://kp.gfz.de/en/), CC BY 4.0. Matzka et al. ([2021](https://doi.org/10.1029/2020SW002641)).
 - **Magnetic coordinates:** computed with [aacgmv2](https://github.com/aburrell/aacgmv2).
 
+## Major airports
+
+`public/major-airports.json` is licensed under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) (ODbL). It is built by `scripts/build-major-airports.js`.
+
+- **Departures of each airport in 2026:** counted from the flights in [aircraft-flight-schedules](https://github.com/MrAirspace/aircraft-flight-schedules) by MrAirspace, ODbL 1.0, which builds on the positions of [ADSBlol](https://github.com/adsblol). Changes by Studio Folder, January 2027: departures with an airline's flight number in January–March and July–September, averaged for each airport; only those with 30 or more a day; only their codes, the busiest first.
+
 ## Glaciers and ice shelves
 
 `public/land-ice.webp` is built by `scripts/build-land-ice.py` from these sources. Changes by Studio Folder, December 2026: joined, and drawn on one grid.

@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 
 // The labels on the globe: the two airports, and the times of sunsets and sunrises. The opening
-// flights, the estimated route, the flights that are searched and the share card all use these.
+// flights, the estimated route, the flights that are searched and the share card all use these,
+// and the airport that is pointed at.
 //
 // An airport's label is a small pill of the same glass as the search panel, always the same size on screen. It
 // is drawn in the scene and not in HTML, so it can't lag behind the globe, and it is on the share
@@ -136,36 +137,37 @@ const loadIcon = (name) => icons[name] ??= new Promise((resolve, reject) => {
 const square = new THREE.PlaneGeometry(2, 2)
 
 /**
- * An airport's label. Set its material's opacity to fade it.
+ * An airport's label. Set its material's opacity to fade it. userData.width is how wide it is, in CSS pixels.
  *
  * @param {object} options
  * @param {string} options.text
- * @param {'departure' | 'arrival'} options.icon
+ * @param {'departure' | 'arrival'} [options.icon]
  * @param {THREE.Vector3} options.at - the point
- * @param {THREE.Vector3} options.away - which way from the point the label goes, along the ground
+ * @param {THREE.Vector3} options.away - which way from the point the label goes. It can be changed afterwards
  * @returns {Promise<THREE.Mesh>}
  */
-async function createLabel({ text, icon, at, away }) {
-  const [image] = await Promise.all([loadIcon(icon).catch(() => null), document.fonts?.load(FONT, text).catch(() => {})])
+export async function createLabel({ text, icon, at, away }) {
+  const [image] = await Promise.all([icon && loadIcon(icon).catch(() => null), document.fonts?.load(FONT, text).catch(() => {})])
 
   const canvas = document.createElement('canvas'), context = canvas.getContext('2d')
   context.font = FONT
   const textWidth = context.measureText(text).width / DETAIL
-  const width = Math.ceil((PADDING * 2 + ICON + SPACE + textWidth) / 2) * 2
+  const before = icon ? ICON + SPACE : 0
+  const width = Math.ceil((PADDING * 2 + before + textWidth) / 2) * 2
   canvas.width = width * DETAIL
   canvas.height = TALL * DETAIL
   context.scale(DETAIL, DETAIL)
   context.font = FONT.replace(`${TEXT * DETAIL}px`, `${TEXT}px`)
   context.fillStyle = '#fff'
   context.textBaseline = 'alphabetic'
-  const left = (width - ICON - SPACE - textWidth) / 2
-  context.fillText(text, left + ICON + SPACE, TALL / 2 + TEXT * 0.35)
+  const left = (width - before - textWidth) / 2
+  context.fillText(text, left + before, TALL / 2 + TEXT * 0.35)
   if (image) context.drawImage(image, left, (TALL - ICON) / 2, ICON, ICON)
 
   const ink = new THREE.CanvasTexture(canvas)
   const uniforms = {
     uInk: { value: ink }, uBehind: behind, uPaper: paper,
-    uAway: { value: away.clone().normalize() }, uHalf: { value: new THREE.Vector2(width / 2, TALL / 2) },
+    uAway: { value: away }, uHalf: { value: new THREE.Vector2(width / 2, TALL / 2) },
     uScreen: { value: new THREE.Vector2(1, 1) }, uUnit: { value: 1 },
     uOpacity: { value: 1 }, uIsCard: { value: 0 },
   }
@@ -181,6 +183,7 @@ async function createLabel({ text, icon, at, away }) {
   label.renderOrder = 100
   label.frustumCulled = false
   label.userData.isLabel = true
+  label.userData.width = width
   const toEye = new THREE.Vector3(), onScreen = new THREE.Vector3()
   label.onBeforeRender = (renderer, scene, camera) => {
     renderer.getDrawingBufferSize(uniforms.uScreen.value)
@@ -206,8 +209,8 @@ async function createLabel({ text, icon, at, away }) {
  */
 export function createEndLabels(places, ways, from, to) {
   return Promise.all([
-    createLabel({ text: from, icon: 'departure', at: places[0], away: ways[0] }),
-    createLabel({ text: to, icon: 'arrival', at: places[1], away: ways[1] }),
+    createLabel({ text: from, icon: 'departure', at: places[0], away: ways[0].clone().normalize() }),
+    createLabel({ text: to, icon: 'arrival', at: places[1], away: ways[1].clone().normalize() }),
   ])
 }
 

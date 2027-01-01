@@ -128,11 +128,12 @@ export async function captureFlightImage(renderer, scene, flightData) {
 
   // Scale airport dots layer for high-res capture
   const airportDots = scene.getObjectByName('airportDots')
+  const majorAirports = scene.getObjectByName('majorAirports')
+  const scaleFactor = HEIGHT / (savedHeight / savedPixelRatio)
   let savedPointSize = null
+  majorAirports?.userData.showForCard(scaleFactor)
   if (airportDots && airportDots.material) {
     savedPointSize = airportDots.material.size
-    const viewportCSSHeight = savedHeight / savedPixelRatio
-    const scaleFactor = HEIGHT / viewportCSSHeight
     airportDots.material.size = airportDots.userData.cardSize * scaleFactor * AIRPORT_DOTS_CAPTURE_MULTIPLIER
     airportDots.material.needsUpdate = true
   }
@@ -147,6 +148,7 @@ export async function captureFlightImage(renderer, scene, flightData) {
   setLabelsForCard(null)
 
   // Restore airport dots size
+  majorAirports?.userData.showForCard(null)
   if (airportDots && savedPointSize !== null) {
     airportDots.material.size = savedPointSize
     airportDots.material.needsUpdate = true

@@ -6,6 +6,7 @@
 - Sea ice: [NOAA/NSIDC](https://nsidc.org/data/g02202), average of 2016–2025 for the day
 - Glaciers: [SCAR Antarctic Digital Database](https://doi.org/10.5285/981b1444-c57e-40f1-b6e9-884b44cad00e) (CC BY 4.0), [PROMICE](https://doi.org/10.22008/FK2/O8CLRE) for Greenland (CC BY 4.0), [Natural Earth](https://www.naturalearthdata.com/)
 - Airports: [OurAirports](https://github.com/davidmegginson/ourairports-data)
+- Major airports: 30 or more departures a day in 2026, from [aircraft-flight-schedules](https://github.com/MrAirspace/aircraft-flight-schedules) ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/))
 - City names: [GeoNames](https://www.geonames.org/) (CC BY 4.0)
 - Graticule: [Natural Earth](https://www.naturalearthdata.com/)
 - Timezones: [tz-lookup](https://github.com/darkskyapp/tz-lookup-oss)
