@@ -4,20 +4,22 @@ import './SideMenu.css'
 
 const PAGES = { about: 'About', data: 'Data', layers: 'Layers' }
 
-const LINKS = { a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" /> }
+const TEXT = {
+  a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+  h2: 'h3',
+}
 
 // After a click, the space bar goes back to playing the flight
 const letGo = (e) => {
   if (e.detail > 0) e.currentTarget.blur()
 }
 
-const About = memo(({ text }) => <ReactMarkdown components={LINKS}>{text}</ReactMarkdown>)
+const About = memo(({ text }) => <ReactMarkdown components={TEXT}>{text}</ReactMarkdown>)
 
 /** data.md as a list: every "- Name: source" is a row, and the aurora's has a note about what is on the globe now */
 const Data = memo(({ text, auroraNote }) => {
   const components = useMemo(() => ({
-    ...LINKS,
-    h2: 'h3',
+    ...TEXT,
     li: ({ children }) => {
       const [first, ...rest] = [children].flat()
       if (typeof first !== 'string' || !first.includes(': ')) return <li className="whole">{children}</li>

@@ -9,7 +9,9 @@ const FR24_BASE = 'https://fr24api.flightradar24.com/api';
 // suffix letter.
 const FLIGHT_RE = /^(?:[A-Z][A-Z0-9]|[0-9][A-Z]|[A-Z]{3})\d{1,4}[A-Z]?$/;
 
+// New lookups and lists from one IP address. Saved answers don't count
 const IP_LIMIT_PER_HOUR = 20;
+const IP_LIMIT_PER_DAY  = 60;
 const IP_WINDOW_S       = 60 * 60;
 const DAY_WINDOW_S      = 24 * 60 * 60;
 
@@ -81,16 +83,17 @@ async function bump(key, windowS) {
 // lookups can't overshoot the daily limit. Only called when nothing is saved.
 // Returns null when the caller may not hit FR24, otherwise a function that
 // replaces the reserved amount with what was really spent.
-// If Redis is unavailable the limits are skipped rather than failing the lookup.
+// If Redis can't be reached there is no way to count, so the answer is no. Without
+// Redis set up at all (no KV_REST_API_URL) there are no limits.
 export async function reserveCredits(ip, amount) {
-  const unlimited = async () => {};
-  if (!redis) return unlimited;
+  if (!redis) return async () => {};
   try {
     const nowS = Math.floor(Date.now() / 1000);
-    const ipKey = `rl:ip:${ip}:${Math.floor(nowS / IP_WINDOW_S)}`;
-    if ((await bump(ipKey, IP_WINDOW_S)) > IP_LIMIT_PER_HOUR) return null;
+    const today = new Date().toISOString().slice(0, 10);
+    if ((await bump(`rl:ip:${ip}:${Math.floor(nowS / IP_WINDOW_S)}`, IP_WINDOW_S)) > IP_LIMIT_PER_HOUR) return null;
+    if ((await bump(`rl:ip:${ip}:${today}`, DAY_WINDOW_S)) > IP_LIMIT_PER_DAY) return null;
 
-    const dayKey = `credits:fr24:${new Date().toISOString().slice(0, 10)}`;
+    const dayKey = `credits:fr24:${today}`;
     const settle = async (spent) => {
       try {
         await redis.incrby(dayKey, spent - amount);
@@ -107,7 +110,7 @@ export async function reserveCredits(ip, amount) {
     }
     return settle;
   } catch {
-    return unlimited;
+    return null;
   }
 }
 

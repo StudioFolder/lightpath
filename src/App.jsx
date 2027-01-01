@@ -38,7 +38,6 @@ import SideMenu from './components/SideMenu'
 import ShareButton from './components/ShareButton'
 import ShareLink from './components/ShareLink'
 import AnimationControls from './components/AnimationControls'
-import { Analytics } from '@vercel/analytics/react'
 
 // Flight-mode route curve tangent strength: 1 = fully smooth centripetal,
 // lower = straighter between track points (see RouteCurve). The points come
@@ -3058,8 +3057,6 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
           />
 
         <div ref={tooltipRef} className="globe-tooltip" />
-
-        <Analytics />
       </div>
     )
 }
