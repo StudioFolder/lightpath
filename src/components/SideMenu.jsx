@@ -4,22 +4,57 @@ import './SideMenu.css'
 
 const PAGES = { about: 'About', data: 'Data', layers: 'Layers' }
 
-const TEXT = {
-  a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
-  h2: 'h3',
-}
+const LINKS = { a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" /> }
 
 // After a click, the space bar goes back to playing the flight
 const letGo = (e) => {
   if (e.detail > 0) e.currentTarget.blur()
 }
 
-const About = memo(({ text }) => <ReactMarkdown components={TEXT}>{text}</ReactMarkdown>)
+/** A title that opens and closes the text below it */
+function Fold({ title, children }) {
+  const textId = useId()
+  const [isOpen, setIsOpen] = useState(false)
+  return (
+    <div className="side-fold">
+      <h3>
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          aria-controls={textId}
+          onClick={(e) => {
+            setIsOpen(!isOpen)
+            letGo(e)
+          }}
+        >
+          {title}
+          <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5H10" /><path d="M5 0V10" /></svg>
+        </button>
+      </h3>
+      <div className="fold-text" id={textId} inert={!isOpen}><div>{children}</div></div>
+    </div>
+  )
+}
+
+/** about.md: the text, then a fold for every `##` heading */
+const About = memo(({ text }) => {
+  const [intro, ...folds] = text.split(/^## /m)
+  return (
+    <>
+      <ReactMarkdown components={LINKS}>{intro}</ReactMarkdown>
+      {folds.map(fold => {
+        const [title, ...lines] = fold.split('\n')
+        return <Fold key={title} title={title}><ReactMarkdown components={LINKS}>{lines.join('\n')}</ReactMarkdown></Fold>
+      })}
+    </>
+  )
+})
 
 /** data.md as a list: every "- Name: source" is a row, and the aurora's has a note about what is on the globe now */
 const Data = memo(({ text, auroraNote }) => {
   const components = useMemo(() => ({
-    ...TEXT,
+    ...LINKS,
+    h2: 'h3',
     li: ({ children }) => {
       const [first, ...rest] = [children].flat()
       if (typeof first !== 'string' || !first.includes(': ')) return <li className="whole">{children}</li>

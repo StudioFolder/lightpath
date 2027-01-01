@@ -10,5 +10,4 @@ Lightpath has no accounts, ads or cookies. We count visits with [Umami](https://
 
 When you look up a real flight, your IP address is kept for up to a day to limit requests. The site is hosted by [Vercel](https://vercel.com/), which processes IP addresses to deliver it.
 
-## Your data
-We do this on the basis of our legitimate interest in running and improving the site. Studio Folder is responsible for this data: write to [lightpath@studiofolder.it](mailto:lightpath@studiofolder.it) to see it, have it deleted or object. You can also complain to the Garante per la protezione dei dati personali.
+We do this on the basis of our legitimate interest in running and improving the site.

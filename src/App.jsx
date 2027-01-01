@@ -2363,7 +2363,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         if (e.metaKey || e.ctrlKey || e.altKey) return
         
         // The space bar flips a switch, or presses a button of the search panel, reached with the Tab key
-        if (e.code === 'Space' && e.target.matches?.('[role="switch"], .flight-input-wrapper :focus-visible')) return
+        if (e.code === 'Space' && e.target.matches?.('[role="switch"], .side-fold :focus-visible, .flight-input-wrapper :focus-visible')) return
 
         // Only respond to spacebar when there's a flight
         if (e.code === 'Space' && searchedRef.current?.flight) {
