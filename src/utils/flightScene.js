@@ -327,6 +327,9 @@ function createLine(spot, { pointAt, headingAt, sunAngleAt, shareAt, lasts, scri
 // ---------- one flight in the scene ----------
 
 const NEVER = Promise.resolve(null)
+const RING = 2.8                // pixels from the middle of a ring to its edge
+const DIMMED = 0.3              // what is left of the sunsets and sunrises while another place is pointed at, as of the path in spotlight.js
+const inkOf = (isPaper) => isPaper ? 0x1a1a1a : 0xffffff
 
 /**
  * Its line, the two airports, and what is told along the path.
@@ -370,15 +373,27 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
   })
 
   // The times of sunsets and sunrises, with a hoop over the line: only its upper half, as the line would hide the rest
-  const rings = route.changes.map(({ u }) => {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.25, 8, 24, Math.PI), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }))
-    ring.position.copy(placeOf(u))
-    const up = ring.position.clone().normalize(), along = route.headingAt(u, new THREE.Vector3())
-    ring.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, along), up, along))
+  const _matrix = new THREE.Matrix4(), _across = new THREE.Vector3(), _above = new THREE.Vector3(), _along = new THREE.Vector3()
+  const putRing = (ring, u) => {
+    route.pointAt(u, ring.position).multiplyScalar(RADIUS)
+    _above.copy(ring.position).normalize()
+    route.headingAt(u, _along)
+    ring.quaternion.setFromRotationMatrix(_matrix.makeBasis(_across.crossVectors(_above, _along), _above, _along))
+  }
+  const createRing = (u) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.25, 8, 24, Math.PI), new THREE.MeshBasicMaterial({ color: inkOf(isPaper), transparent: true, depthTest: false }))
+    putRing(ring, u)
     ring.renderOrder = 1
     group.add(ring)
     return ring
-  })
+  }
+  const rings = route.changes.map(({ u }) => createRing(u))
+  let pointed = null      // one more, at the place of the path that is pointed at
+  const pointAt = (u) => {
+    putRing(pointed, u)
+    // On paper the line goes from white to black, and the ring is the other of the two
+    pointed.material.color.setHex(inkOf(isPaper && paperColour(route.sunAngleAt(u)).r > 0.45))
+  }
   const removeTimes = () => times.forEach(sprite => { sprite.removeFromParent(); sprite.material.map.dispose(); sprite.material.dispose() })
   const makeTimes = async () => {
     const current = ++request
@@ -407,7 +422,7 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
     group, route,
 
     /**
-     * Lights up one place of the path, and darkens the rest.
+     * Lights up one place of the path, with a ring over it, and darkens the rest, the sunsets and sunrises too.
      * @param {number} u - the place, as a share of the path
      * @param {number} lit - 0 to 1
      * @param {number} spread - how far the light goes, as a share of the path
@@ -416,6 +431,13 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
       spot.uFocus.value = u
       spot.uLit.value = lit
       spot.uSpread.value = spread
+      if (lit === 0) return
+      if (!pointed) {
+        pointed = createRing(u)
+        pointed.visible = false
+        pointed.renderOrder = 1.5
+      }
+      pointAt(u)
     },
 
     /** Whoever has the same airports can go on with these labels, so that they don't blink. */
@@ -441,7 +463,8 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
       isPaper = paper
       line.material.uniforms.uPaper.value = paper ? 1 : 0
       for (const { material } of dots) material.color.setHex(paper ? 0x1a1a1a : 0xe0e0e0)
-      for (const { material } of rings) material.color.setHex(paper ? 0x1a1a1a : 0xffffff)
+      for (const { material } of rings) material.color.setHex(inkOf(paper))
+      if (pointed) pointAt(spot.uFocus.value)
       makeTimes()
       wings?.setPaper(paper)
     },
@@ -484,10 +507,15 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
       })
       _right.set(1, 0, 0).applyQuaternion(eye.quaternion)
       _up.set(0, 1, 0).applyQuaternion(eye.quaternion)
+      const sizeOf = ({ position }) => pixel * eye.position.distanceTo(position), lit = spot.uLit.value
+      if (pointed) {
+        pointed.scale.setScalar(RING * sizeOf(pointed))
+        setOpacity(pointed, above * lit * inSight(pointed))
+      }
       route.changes.forEach(({ u: at, aside }, i) => {
-        const opacity = above * clamp01((u - at) / 0.02) * inSight(rings[i])
-        const size = pixel * eye.position.distanceTo(rings[i].position)
-        rings[i].scale.setScalar(2.8 * size)
+        const opacity = above * clamp01((u - at) / 0.02) * inSight(rings[i]) * mix(1, DIMMED, lit)
+        const size = sizeOf(rings[i])
+        rings[i].scale.setScalar(RING * size)
         setOpacity(rings[i], opacity)
         if (!times[i]) return
         // Beside the line, on its side
@@ -515,7 +543,7 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
       labelling.then(() => labels.forEach(label => label.material.dispose()))
       moonPath.dispose()
       wings?.dispose()
-      for (const mesh of [line, ...dots, ...rings]) { mesh.geometry.dispose(); mesh.material.dispose() }
+      for (const mesh of [line, ...dots, ...rings, ...(pointed ? [pointed] : [])]) { mesh.geometry.dispose(); mesh.material.dispose() }
     },
   }
   flight.setPaper(isPaper)

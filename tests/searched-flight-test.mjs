@@ -253,6 +253,28 @@ check('it takes off soon after Start, and the names stay while the times come ba
   assert.ok(hoops().every(hoop => hoop.material.opacity > 0.8), 'the times are not back yet when the moon and the aurora begin')
 })
 
+check('the place of the path that is pointed at has a hoop too, and those of the sunsets and sunrises step back', () => {
+  const app = createApp(LAPTOP), route = FLIGHTS['London to Tokyo'], count = route.changes.length
+  app.begin(route)
+  while (!app.searched.isTold) app.step()
+  while (!app.searched.isOver) app.step()
+  app.run(4)
+  const hoops = () => app.searched.group.children.find(child => child.type === 'Group').children.filter(child => child.geometry?.type === 'TorusGeometry')
+  const before = hoops().map(hoop => hoop.material.opacity)
+  for (const u of [0.2, 0.5]) {
+    app.searched.flight.light(u, 1, 0.1)
+    app.step()
+    assert.equal(hoops().length, count + 1)
+    const pointed = hoops().at(-1), at = route.pointAt(u, new THREE.Vector3())
+    assert.ok(pointed.visible && pointed.material.opacity > 0.99 && pointed.position.clone().normalize().distanceTo(at.normalize()) < 1e-6)
+    assert.ok(hoops().slice(0, count).every((hoop, i) => hoop.visible && Math.abs(hoop.material.opacity - 0.3 * before[i]) < 0.01), 'the others are as bright as before')
+  }
+  app.searched.flight.light(0.5, 0, 0.1)
+  app.step()
+  assert.equal(hoops().at(-1).visible, false)
+  assert.deepEqual(hoops().slice(0, count).map(hoop => hoop.material.opacity), before)
+})
+
 check('turning the globe leaves the plane, and Follow Plane goes back to it', () => {
   const app = createApp(LAPTOP)
   app.begin(FLIGHTS['London to Tokyo'])
