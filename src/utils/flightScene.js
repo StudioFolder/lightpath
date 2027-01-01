@@ -328,7 +328,7 @@ function createLine(spot, { pointAt, headingAt, sunAngleAt, shareAt, lasts, scri
 
 const NEVER = Promise.resolve(null)
 const RING = 2.8                // pixels from the middle of a ring to its edge
-const DIMMED = 0.3              // what is left of the sunsets and sunrises while another place is pointed at, as of the path in spotlight.js
+const DIMMED = 0.5              // what is left of the sunsets and sunrises while another place is pointed at
 const inkOf = (isPaper) => isPaper ? 0x1a1a1a : 0xffffff
 
 /**
@@ -513,7 +513,8 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
         setOpacity(pointed, above * lit * inSight(pointed))
       }
       route.changes.forEach(({ u: at, aside }, i) => {
-        const opacity = above * clamp01((u - at) / 0.02) * inSight(rings[i]) * mix(1, DIMMED, lit)
+        const away = (at - spot.uFocus.value) / (spot.uSpread.value * 0.25), isThere = Math.exp(-away * away)      // lights up again as the pointer gets there, from about 20 pixels
+        const opacity = above * clamp01((u - at) / 0.02) * inSight(rings[i]) * mix(1, mix(DIMMED, 1, isThere), lit)
         const size = sizeOf(rings[i])
         rings[i].scale.setScalar(RING * size)
         setOpacity(rings[i], opacity)
