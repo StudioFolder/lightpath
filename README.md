@@ -69,6 +69,8 @@ src/
 │   └── auroraWorker.js  # Works it out away from the page
 └── utils/
     ├── geoUtils.js      # Coordinate conversion + flight scaling
+    ├── flightTime.js    # How long an estimated flight takes, with the average winds
+    ├── windTable.js     # Those winds, made by scripts/build-winds.py
     ├── airportSearch.js # Airport search, local city names included
     ├── times.js         # Local times at airports, durations
     ├── solarUtils.js    # Solar position + moon visibility calculations
@@ -106,6 +108,7 @@ scripts/
 ├── build-major-airports.js # Departures in 2026 → major-airports.json
 ├── build-city-names.js  # GeoNames + OurAirports → city-names.json
 ├── build-moon.py        # NASA's CGI Moon Kit → moon.webp
+├── build-winds.py       # ERA-Interim → src/utils/windTable.js
 ├── build-aurora-tables.py # OVATION Prime + Kp record → aurora-tables.json
 ├── build-sea-ice.py     # NOAA/NSIDC satellite record → sea-ice/
 ├── build-land-ice.py    # Outlines of ice sheets, ice shelves and glaciers → land-ice.webp
@@ -121,7 +124,7 @@ api/
 └── _track.js            # Recorded track → smooth, timed path
 
 tests/
-├── flight-timing-test.mjs # Links, flight timing, moon visibility
+├── flight-timing-test.mjs # Links, flight timing, estimated times with the wind, moon visibility
 ├── flight-lookup-test.mjs # Flight lookup, cache, credit limit
 ├── route-flights-test.mjs # List of a route's flights, how long it is saved
 ├── airport-search-test.mjs # Local names, accents, order of results
@@ -189,6 +192,7 @@ Astronomical calculations: [solar-calculator](https://www.npmjs.com/package/sola
 Topography: [ETOPO 2022](https://doi.org/10.25921/fd45-gt74), NOAA National Centers for Environmental Information
 Moon: [NASA's Scientific Visualization Studio](https://svs.gsfc.nasa.gov/4720), from Lunar Reconnaissance Orbiter data
 Aurora: [OVATION Prime](https://github.com/lkilcommons/OvationPyme), activity from [GFZ Potsdam](https://kp.gfz.de/en/) (CC BY 4.0) and [NOAA](https://www.swpc.noaa.gov/products/planetary-k-index)
+Average winds: [ERA-Interim](https://www.ecmwf.int/en/forecasts/dataset/ecmwf-reanalysis-interim), ECMWF (CC BY 4.0)
 Sea ice: [NOAA/NSIDC](https://nsidc.org/data/g02202), average of 2016–2025
 Glaciers and ice shelves: [SCAR Antarctic Digital Database](https://doi.org/10.5285/981b1444-c57e-40f1-b6e9-884b44cad00e) (CC BY 4.0), [PROMICE](https://doi.org/10.22008/FK2/O8CLRE) (CC BY 4.0) and [Natural Earth](https://www.naturalearthdata.com/)
 

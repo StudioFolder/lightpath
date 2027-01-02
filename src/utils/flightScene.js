@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { LONG_HAUL, getFlightScale, latLonToVector3, distanceKm, estimateFlightHours, slopeOf, sizeOnScreen, distanceFor } from './geoUtils.js'
+import { estimateFlightHours } from './flightTime.js'
+import { LONG_HAUL, getFlightScale, latLonToVector3, distanceKm, slopeOf, sizeOnScreen, distanceFor } from './geoUtils.js'
 import { getSunAngle, SUNSET_ANGLE } from './solarUtils.js'
 import { lightColour, paperColour, skyDarkness } from './lightColours.js'
 import { createEndLabels, createTimeLabel } from './sceneUtils.js'
@@ -172,7 +173,7 @@ function frame(pointAt) {
  * @param {object} [flight.path] - the path that was flown, see createFlownPath; the shortest line if left out
  * @param {boolean} [flight.isCalm] - shows the whole globe for a while before the take-off
  */
-export function layOut({ from, to, departure, lasts = estimateFlightHours(distanceKm(from, to)) * 3_600_000, path, isCalm = false }) {
+export function layOut({ from, to, departure, lasts = estimateFlightHours(from, to, departure) * 3_600_000, path, isCalm = false }) {
   const isFlown = !!path
   const { km, pointAt, headingAt, guideAt, placeAt, shareAt } = path ?? shortestPath(from, to)
   const leaves = new Date(departure).getTime()
@@ -529,7 +530,7 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
       }
       route.changes.forEach(({ u: at, aside }, i) => {
         const away = (at - spot.uFocus.value) / (spot.uSpread.value * 0.25), isThere = Math.exp(-away * away)      // lights up again as the pointer gets there, from about 20 pixels
-        const opacity = above * clamp01((u - at) / 0.02) * inSight(rings[i]) * mix(1, mix(DIMMED, 1, isThere), lit)
+        const opacity = above * clamp01((u - at) / Math.min(0.02, 1 - at)) * inSight(rings[i]) * mix(1, mix(DIMMED, 1, isThere), lit)
         const size = sizeOf(rings[i])
         rings[i].scale.setScalar(RING * size)
         setOpacity(rings[i], opacity)

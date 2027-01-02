@@ -12,7 +12,8 @@ import { buildRoutePath, parseUrlDeparture } from '../src/utils/flightUrl.js'
 import { createFlownPath } from '../src/utils/routeInterpolation.js'
 import { computeMoonSummary } from '../src/utils/solarUtils.js'
 import * as THREE from 'three'
-import { distanceKm, estimateFlightHours, latLonToVector3 } from '../src/utils/geoUtils.js'
+import { latLonToVector3 } from '../src/utils/geoUtils.js'
+import { estimateFlightHours } from '../src/utils/flightTime.js'
 import { trackToPath } from '../api/_track.js'
 
 const MIN = 60_000
@@ -194,20 +195,47 @@ check('two events at the same moment don\'t break the clock', () => {
 })
 
 console.log('Estimated time')
-check('short flights count the climb, long ones cruise faster', () => {
-  const minutes = (from, to) => Math.round(estimateFlightHours(distanceKm(from, to)) * 60)
-  const AMS = { lat: 52.3086, lon: 4.7639 }, LHR = { lat: 51.4706, lon: -0.4619 }
-  const CDG = { lat: 49.0128, lon: 2.55 }, SFO = { lat: 37.619, lon: -122.375 }
-  assert.equal(minutes(AMS, LHR), 51)
-  assert.ok(Math.abs(minutes(CDG, SFO) - 657) <= 2, `CDG–SFO: ${minutes(CDG, SFO)} min`)
-})
+{
+  const PLACES = {
+    AMS: [52.3086, 4.7639], LHR: [51.4706, -0.4619], CDG: [49.0128, 2.55], MXP: [45.6306, 8.7281], JFK: [40.6398, -73.7789], LAX: [33.9425, -118.408],
+    SEA: [47.449, -122.309], SIN: [1.3502, 103.994], AKL: [-37.0081, 174.792], MNL: [14.5086, 121.02], HNL: [21.3187, -157.922], GIG: [-22.81, -43.2506], BOG: [4.7016, -74.1469],
+  }
+  const [JANUARY, JULY] = ['2027-01-15T12:00:00Z', '2027-07-15T12:00:00Z']
+  const minutes = (from, to, when = JANUARY) => {
+    const [a, b] = [from, to].map(code => ({ lat: PLACES[code][0], lon: PLACES[code][1] }))
+    return Math.round(estimateFlightHours(a, b, when) * 60)
+  }
+  check('close to the time that flights really take', () => {
+    // The middle of a month of flights in the United States, and Flightradar24's averages for whole years
+    const recorded = [['JFK', 'LAX', JANUARY, 343, 15], ['JFK', 'LAX', JULY, 310, 15], ['SEA', 'JFK', JANUARY, 275, 15], ['JFK', 'SEA', JULY, 326, 15],
+      ['JFK', 'LHR', '2027-04-15', 373, 15], ['JFK', 'MNL', '2027-04-15', 973, 40], ['AKL', 'JFK', '2027-04-15', 920, 40]]
+    for (const [from, to, when, real, within] of recorded) {
+      assert.ok(Math.abs(minutes(from, to, when) - real) <= within, `${from}–${to}: ${minutes(from, to, when)} min instead of ${real}`)
+    }
+  })
+  check('with the wind is faster than against it, most of all in winter', () => {
+    const against = (from, to, when) => minutes(from, to, when) - minutes(to, from, when)
+    assert.ok(against('LHR', 'JFK', JANUARY) > 60 && against('CDG', 'LAX', JANUARY) > 20)
+    assert.ok(against('LHR', 'JFK', JANUARY) > against('LHR', 'JFK', JULY) && against('LHR', 'JFK', JULY) > 30)
+    assert.ok(Math.abs(against('BOG', 'GIG', JULY)) < 40)      // no jet stream there
+  })
+  check('the year has no jumps, and no place breaks it', () => {
+    const year = Array.from({ length: 731 }, (_, day) => minutes('MXP', 'JFK', Date.UTC(2027, 0, 1 + day)))
+    assert.ok(year.slice(1).every((value, i) => Math.abs(value - year[i]) <= 1))
+    for (const [from, to] of [[[90, 0], [-90, 0]], [[0, 0], [0, 180]], [[10, 20], [10, 20]], [[51, 179.9], [52, -179.9]], [[89.9, 10], [80, -170]], [[-77.8, 166.7], [-43.5, 172.5]]]) {
+      const hours = estimateFlightHours({ lat: from[0], lon: from[1] }, { lat: to[0], lon: to[1] }, null)      // null: before there is a date
+      assert.ok(hours >= 0.25 && hours < 27, `${from} to ${to}: ${hours}`)
+    }
+  })
+  console.log(`        LHR–JFK ${minutes('LHR', 'JFK')} min in January, ${minutes('LHR', 'JFK', JULY)} in July; back ${minutes('JFK', 'LHR')} and ${minutes('JFK', 'LHR', JULY)}. AMS–LHR ${minutes('AMS', 'LHR')}`)
+}
 
 console.log('Moon stat')
 // Great-circle flight with the app's estimated time
 const flyDirect = (from, to, departureUtc, count = 500) => {
   const r = Math.PI / 180
   const start = Date.parse(departureUtc)
-  const distance = km(from, to), angle = distance / 6371, dur = estimateFlightHours(distance) * 60 * MIN
+  const distance = km(from, to), angle = distance / 6371, dur = estimateFlightHours(from, to, departureUtc) * 60 * MIN
   const xyz = p => [Math.cos(p.lat * r) * Math.cos(p.lon * r), Math.cos(p.lat * r) * Math.sin(p.lon * r), Math.sin(p.lat * r)]
   const a = xyz(from), b = xyz(to)
   const pts = Array.from({ length: count }, (_, i) => {

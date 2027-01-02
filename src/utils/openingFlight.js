@@ -50,28 +50,28 @@ const MUNICH = { city: 'Munich', code: 'MUC', lat: 48.3538, lon: 11.7861 }
 const MONTREAL = { city: 'Montréal', code: 'YUL', lat: 45.4678, lon: -73.7423 }
 
 export const FLIGHTS = [
-  { from: LONDON, to: TOKYO, departure: '2027-01-15T11:00:00Z' },             // under the aurora
+  { from: LONDON, to: TOKYO, departure: '2027-01-15T11:50:00Z' },             // under the aurora
   { from: VANCOUVER, to: FRANKFURT, departure: '2027-12-18T23:00:00Z' },      // moonrise in the aurora, then the mountains of Greenland by its light
-  { from: NEW_YORK, to: PARIS, departure: '2027-09-24T22:20:00Z' },           // a crescent moon rises in the aurora
-  { from: DUBAI, to: LOS_ANGELES, departure: '2027-12-20T10:00:00Z' },        // over the pole, with two sunsets and a half moon
+  { from: NEW_YORK, to: PARIS, departure: '2027-08-26T22:40:00Z' },           // a crescent moon rises in the aurora
+  { from: DUBAI, to: LOS_ANGELES, departure: '2027-12-20T10:30:00Z' },        // over the pole, with two sunsets and a half moon
   { from: JOHANNESBURG, to: SYDNEY, departure: '2027-07-23T15:00:00Z' },      // moonrise next to the southern aurora
   { from: SYDNEY, to: SANTIAGO, departure: '2027-07-24T05:30:00Z' },          // moonrise over the South Pacific, and the Andes in the afternoon
   { from: SAO_PAULO, to: JOHANNESBURG, departure: '2027-09-20T20:30:00Z' },   // moonlight on the South Atlantic
-  { from: SINGAPORE, to: AUCKLAND, departure: '2027-08-21T10:00:00Z' },       // across the equator, with a moonrise over Indonesia
+  { from: SINGAPORE, to: AUCKLAND, departure: '2027-08-21T10:20:00Z' },       // across the equator, with a moonrise over Indonesia
   { from: SEATTLE, to: REYKJAVIK, departure: '2027-05-02T02:05:00Z' },        // the Rockies, a short night beside the aurora, and sunrise over Greenland
-  { from: MILAN, to: SHANGHAI, departure: '2027-03-30T12:20:00Z' },           // the Alps, then a half moon rises over Russia
+  { from: MILAN, to: SHANGHAI, departure: '2027-03-30T13:20:00Z' },           // the Alps, then a half moon rises over Russia
   { from: NEW_YORK, to: NAIROBI, departure: '2027-11-18T19:00:00Z' },         // moonlight on the Atlantic, and sunrise over the Sahara
   { from: HONG_KONG, to: VANCOUVER, departure: '2027-10-21T08:25:00Z' },      // moonrise at dusk, then along the aurora
   { from: BOGOTA, to: MADRID, departure: '2027-09-21T21:50:00Z' },            // the Andes at sunset, then moonlight on the Atlantic
   { from: AUCKLAND, to: NEW_YORK, departure: '2027-10-19T04:45:00Z' },        // moonlight on the South Pacific
-  { from: COPENHAGEN, to: BANGKOK, departure: '2027-12-19T13:10:00Z' },       // almost all of it in the night, with a moonrise over Russia
-  { from: MONTREAL, to: PARIS, departure: '2027-06-26T22:55:00Z' },           // the shortest one, a half moon in a summer night
+  { from: COPENHAGEN, to: BANGKOK, departure: '2027-11-20T14:15:00Z' },       // almost all of it in the night, with a moonrise over Russia
+  { from: MONTREAL, to: PARIS, departure: '2027-06-26T23:25:00Z' },           // the shortest one, a half moon in a summer night
   { from: SEOUL, to: SEATTLE, departure: '2027-07-25T08:05:00Z' },            // the mountains of Korea, then the moon over the North Pacific
-  { from: JOHANNESBURG, to: HONG_KONG, departure: '2027-09-22T09:40:00Z' },   // over Madagascar, with a moonrise on the Indian Ocean
+  { from: JOHANNESBURG, to: HONG_KONG, departure: '2027-09-22T10:40:00Z' },   // over Madagascar, with a moonrise on the Indian Ocean
   { from: LOS_ANGELES, to: ISTANBUL, departure: '2027-11-18T21:25:00Z' },     // the moon rises in the aurora
-  { from: SAO_PAULO, to: ROME, departure: '2027-07-29T17:30:00Z' },           // a thin moon rises over the Sahara
+  { from: SAO_PAULO, to: ROME, departure: '2027-07-29T18:20:00Z' },           // a thin moon rises over the Sahara
   { from: SAN_FRANCISCO, to: LONDON, departure: '2027-10-23T00:30:00Z' },     // the Sierra Nevada at sunset, then moonlight in the aurora
-  { from: MUNICH, to: SINGAPORE, departure: '2027-11-20T11:25:00Z' },         // the Alps, then a moonrise over Central Asia
+  { from: MUNICH, to: SINGAPORE, departure: '2027-11-20T12:25:00Z' },         // the Alps, then a moonrise over Central Asia
   { from: TORONTO, to: NEW_DELHI, departure: '2027-11-20T20:00:00Z' },        // past the pole, with a half moon in the aurora
   { from: TOKYO_NARITA, to: MEXICO_CITY, departure: '2027-05-13T07:50:00Z' }, // along Japan at sunset, and a short night on the Pacific
 ]

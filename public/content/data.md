@@ -14,6 +14,7 @@
 - Topography: [ETOPO 2022](https://doi.org/10.25921/fd45-gt74), NOAA National Centers for Environmental Information
 
 ## Flights
+- Average winds: [ERA-Interim](https://www.ecmwf.int/en/forecasts/dataset/ecmwf-reanalysis-interim), ECMWF (CC BY 4.0)
 - Past flights: [Flightradar24](https://fr24api.flightradar24.com/)
 
 ## Site
