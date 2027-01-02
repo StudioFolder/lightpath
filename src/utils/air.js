@@ -19,6 +19,7 @@ const AIR_FRAGMENT = `
   uniform vec3 uSun; uniform vec3 uMoon; uniform float uMoonlight; uniform float uOpacity; uniform float uCloseness;
   varying vec3 vPosition;
   const int STEPS = 12;
+  const float SHORT = 0.16, LONGER = 0.28;
   const vec3 GREY = vec3(0.3, 0.59, 0.11);
   vec3 gold, amber, ember;      // the colours of the low sun, by the time of day
   float purity;                 // and how pure they all are, by the season
@@ -52,12 +53,21 @@ const AIR_FRAGMENT = `
 
     float dt = (t1 - t0) / float(STEPS), grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec3 sum = vec3(0.0);
-    for (int i = 0; i < STEPS; i++) {
-      vec3 p = o + d * (t0 + dt * (float(i) + 0.35 + 0.3 * grain));
+    // Working out the colour is what takes time, and along a short way through the air it hardly changes:
+    // there, steps share one colour, that of the place in the middle of their air
+    int together = t1 - t0 < SHORT ? 3 : t1 - t0 < LONGER ? 2 : 1;
+    for (int i = 0; i < STEPS; i += together) {
+      float amount = 0.0, middle = 0.0;
+      for (int j = i; j < i + together; j++) {
+        float t = t0 + dt * (float(j) + 0.35 + 0.3 * grain), air = exp((2.0 - sqrt((t + b) * (t + b) - h)) / 0.020);
+        amount += air;
+        middle += t * air;
+      }
+      vec3 p = o + d * (middle / amount);
       float up = length(p) - 2.0, angle = degrees(acos(clamp(dot(p, uSun) / (2.0 + up), -1.0, 1.0)));
       vec3 light = airColour(angle - 60.0 * up);      // higher air sees the sun for longer
       if (uMoonlight > 0.0) light += vec3(0.055, 0.075, 0.115) * uMoonlight * smoothstep(-0.05, 0.35, dot(p, uMoon) / (2.0 + up));
-      sum += light * exp(-up / 0.020) * dt;
+      sum += light * amount * dt;
     }
     vec3 colour = 1.0 - exp(-1.9 * sum);
     colour = mix(vec3(dot(colour, GREY)), colour, mix(${FROM_AFAR.saturation.toFixed(2)}, 1.0, uCloseness));

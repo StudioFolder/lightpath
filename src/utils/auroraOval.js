@@ -197,7 +197,7 @@ const VOLUME_VERTEX = `
 // from the green of oxygen low down to the red of the thin air above
 const volumeFragment = (steps) => `
   precision highp float;
-  uniform float uHeight; uniform float uPaper; uniform float uOpacity; uniform vec3 uPole; uniform sampler2D uMaps;
+  uniform float uHeight; uniform float uPaper; uniform float uOpacity; uniform vec3 uPole; uniform vec3 uSun; uniform sampler2D uMaps;
   varying vec3 vPosition;
   const int STEPS = ${steps};
   const vec3 RED = vec3(0.92, 0.24, 0.38);
@@ -224,6 +224,13 @@ const volumeFragment = (steps) => `
     if (q <= 0.0) discard;
     float t0 = -b - sqrt(q), t1 = -b + sqrt(q), isSpace = 1.0;
     if (h + 4.0 > 0.0) { t1 = -b - sqrt(h + inner * inner); isSpace = 0.0; }      // the Earth is behind
+
+    // Most of the globe has no aurora: nothing to add up where the maps are empty all the way, nearer the
+    // equator than about 29° and wherever the sun is less than 10° below the horizon. The two ends and the
+    // middle tell, with some margin: they are at most 22° apart
+    vec3 first = normalize(o + d * t0), middle = normalize(o + d * 0.5 * (t0 + t1)), last = normalize(o + d * t1);
+    if (max(max(abs(first.y), abs(middle.y)), abs(last.y)) < 0.44) discard;
+    if (min(min(dot(first, uSun), dot(middle, uSun)), dot(last, uSun)) > -0.135) discard;
 
     float dt = (t1 - t0) / float(STEPS);
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
