@@ -31,8 +31,8 @@ float reliefShade = 1.0, moonShade = 1.0;
 
 float heightAt(vec2 uv, float lod) { return heightOf(textureLod(elevationMap, uv, lod).r) * ${HIGHEST.toFixed(5)}; }
 
-// The way the ground faces; also works out the two shades, from 0 to 1 in full sun and full moonlight
-vec3 reliefNormal(vec2 uv) {
+// The way the ground faces; also works out the two shades, from 0 to 1 in full sun and full moonlight. sea is 1 where there is no land
+vec3 reliefNormal(vec2 uv, float sea) {
   vec3 n = normalize(vPlace), east = normalize(vec3(n.z, 0.0, -n.x)), north = cross(n, east);
   vec2 toUv = vec2(0.0795775 / max(length(n.xz), 0.05), 0.1591549);      // from distances on the ground to the map
   float texel = 6.2831853 / float(textureSize(elevationMap, 0).y);
@@ -52,8 +52,10 @@ vec3 reliefNormal(vec2 uv) {
   vec2 towardsSun = vec2(dot(along, east), dot(along, north)) * toUv;
   float ground = heightAt(uv, lod) + 0.0002, reach = min(${(HIGHEST * TALLEST).toFixed(5)} / max(rise, 0.04), 0.12);
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  float blocked = 0.0;
-  for (int i = 0; i < ${steps}; i++) {
+  // No need to look for mountains with the light well below the horizon, where the globe is in the way
+  // (only the highest summits stand out), nor for the moon's shade on the sea, where it isn't drawn
+  float blocked = up < -0.24 && ground < 0.0175 || isMoonlit && sea > 0.999 ? 1.0 : 0.0;
+  for (int i = 0; i < ${steps} && blocked < 1.0; i++) {
     float s = reach * pow((float(i) + 0.4 + 0.6 * grain) / ${steps}.0, 1.7);
     float ray = ground + s * rise + 0.25 * s * s;      // the globe curves away under it
     float h = heightAt(uv + towardsSun * s, lod + log2(1.0 + s * 6.0 / texel / 24.0));
@@ -79,7 +81,7 @@ export function addRelief(shader, uniforms, steps) {
   change('vertexShader', 'void main() {', 'varying vec3 vPlace;\nvoid main() {\n  vPlace = position;')
   change('fragmentShader', 'void main() {', `${reliefFunctions(steps)}\nvoid main() {`)
   change('fragmentShader', '#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-if (uRelief > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(reliefNormal(vMapUv), 0.0)).xyz), uRelief));`)
+if (uRelief > 0.0) normal = normalize(mix(normal, normalize((viewMatrix * vec4(reliefNormal(vMapUv, oceanFactor), 0.0)).xyz), uRelief));`)
   change('fragmentShader', '#include <lights_fragment_end>', `#include <lights_fragment_end>
 reflectedLight.directDiffuse *= mix(1.0, 1.15 * reliefShade, uRelief);
 reflectedLight.directSpecular *= mix(1.0, reliefShade, uRelief);

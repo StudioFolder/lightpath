@@ -1079,7 +1079,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     const opening = createOpeningFlight({ ...forFlights, camera, globeCamera, home: HOME_DISTANCE, seeAurora: seeAuroraAlong, isStill: isMotionReduced() })
     const searched = createSearchedFlight({ ...forFlights, camera, globeCamera, isStill: isMotionReduced() })
     scene.add(opening.group, searched.group)
-    for (const group of [opening.group, moon.group]) renderer.compile(group, camera, scene)      // now, not when the plane or the moon first appears
+    for (const group of [opening.group, moon.group, atmosphereGlow]) renderer.compile(group, camera, scene)      // now, not when the plane, the moon or the edge of Paper Mode first appears
     openingRef.current = opening
     searchedRef.current = searched
     if (isOpening) opening.begin(true)
@@ -1284,6 +1284,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       const isMoving = opening.isMoving || searched.isMoving, closeness = getCloseness()
       const darkness = opening.darkness + searched.darkness * (1 - opening.strength), { presence } = opening.isOver ? searched : opening
       atmosphereGlow.material.uniforms.share.value = (1 - air.material.uniforms.uOpacity.value) * (1 - opening.strength) * (1 - closeness)
+      atmosphereGlow.visible = atmosphereGlow.material.uniforms.share.value > 0
       reliefUniforms.uRelief.value = isBWModeRef.current ? 0 : closeness
       air.material.uniforms.uCloseness.value = closeness
       moon.update(opening.isOver ? skyTime : opening.time, reliefUniforms.uReliefSun.value, presence * moonShownRef.current, closeness, isBWModeRef.current, isMoving ? elapsed : 0)
