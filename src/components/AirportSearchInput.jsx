@@ -1,6 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useRef } from 'react'
+import PlaceholderCarousel from './PlaceholderCarousel'
 
-export default function AirportSearchInput({ label, code, airport, searchAirports, onSelect, onSearchChange, onClear }) {
+const WORDS = ['City', 'Airport', 'IATA code']
+
+export default function AirportSearchInput({ isOpen, label, code, airport, searchAirports, onSelect, onSearchChange, onClear }) {
   const [search, setSearch] = useState('')
   const [results, setResults] = useState([])
   const [showSuggestions, setShowSuggestions] = useState(false)
@@ -9,17 +12,7 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
 
   const showLabel = !!airport
 
-  const [carouselIndex, setCarouselIndex] = useState(0)
-  const carouselWords = ['City', 'Airport', 'IATA code']
   const [isFocused, setIsFocused] = useState(false)
-  
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setCarouselIndex(prev => (prev + 1) % carouselWords.length)
-    }, 2000)
-    return () => clearInterval(interval)
-  }, [])
 
   return (
     <div className="input-group">
@@ -30,7 +23,7 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
         transition: 'opacity 0.15s ease, max-height 0.15s ease, margin-bottom 0.15s ease',
         pointerEvents: 'none'
       }}>{label}</label>
-      <div className="autocomplete-container">
+      <div className={`autocomplete-container ${search && !airport ? 'typing' : ''}`}>
         <svg className="input-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
           <circle cx="11" cy="11" r="7" />
           <line x1="16.5" y1="16.5" x2="21" y2="21" />
@@ -79,20 +72,7 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
           }}
         />
 
-        {!search && !code && !isFocused && (
-          <div className="placeholder-carousel">
-            <div className="carousel-words">
-              {carouselWords.map((word, i) => (
-                <span
-                  key={word}
-                  className={`carousel-word ${i === carouselIndex ? 'active' : ''}`}
-                >
-                  {word}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
+        {!search && !code && !isFocused && isOpen && <PlaceholderCarousel words={WORDS} />}
 
         {airport && (
           <>
@@ -122,6 +102,7 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
             {results.map((result, index) => (
               <div
                 key={result.code}
+                ref={index === selectedIndex ? (row) => row?.scrollIntoView({ block: 'nearest' }) : undefined}
                 className={`autocomplete-item ${index === selectedIndex ? 'selected' : ''}`}
                 onClick={() => {
                   onSelect(result)
@@ -129,13 +110,11 @@ export default function AirportSearchInput({ label, code, airport, searchAirport
                   setShowSuggestions(false)
                 }}
               >
-                <div className="autocomplete-line-1">
-                  <span className="autocomplete-code">{result.code}</span>
-                  <span className="autocomplete-name">{result.name}</span>
-                </div>
-                <div className="autocomplete-line-2">
-                  <span className="autocomplete-city">{result.city}, {result.country}</span>
-                </div>
+                <span className="autocomplete-code">{result.code}</span>
+                <span className="autocomplete-name">
+                  {result.city || result.name} <span className="autocomplete-country">{result.country}</span>
+                </span>
+                {result.city && <span className="autocomplete-detail">{result.name}</span>}
               </div>
             ))}
           </div>

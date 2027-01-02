@@ -19,13 +19,14 @@
  * Depends on three and the eclipse engine only, never on suncalc.
  */
 import * as THREE from 'three'
-import { ephemerisHours, evaluateElements, findActiveEclipse, computePathOfTotality } from './eclipseUtils'
-import { latLonToVector3 } from './geoUtils'
+import { ephemerisHours, evaluateElements, findActiveEclipse, computePathOfTotality } from './eclipseUtils.js'
+import { latLonToVector3 } from './geoUtils.js'
 
 export const ECLIPSE_STYLE = {
   shadow: {
     // Partial shadow: alpha = strength · obscuration^curve
     strength: 0.62,
+    strengthPaper: 0.46,
     curve: 1.6,
     // Approaching totality: from `approachStart` obscuration upwards the shade
     // ramps towards `approachStrength` of the core alpha (display only, so the
@@ -34,8 +35,9 @@ export const ECLIPSE_STYLE = {
     approachCurve: 2.0,
     approachStrength: 0.7,
     // Umbra core: alpha inside, and the half-width of its soft edge in Earth
-    // radii (0.004 ≈ 25 km)
+    // radii (0.004 ≈ 25 km). Lighter on paper, where the plane is black
     coreStrength: 0.9,
+    coreStrengthPaper: 0.66,
     coreSoftness: 0.004,
     // Sphere the shader is drawn on
     radius: 2.004,
@@ -63,10 +65,11 @@ export const ECLIPSE_STYLE = {
     endFadeMinutes: 12,
     radius: 2.0035,
   },
-  // Transparent objects draw in renderOrder: twilight sphere (0) → band →
-  // shadow. The flight path stays on top through the depth buffer.
-  bandRenderOrder: 1,
-  shadowRenderOrder: 2,
+  // Part of the globe's shading: over the night (-2), under the moonlight
+  // (-1.7), the air (-1.5), the aurora (-1) and every line and flight (from
+  // -0.5). The flight path ignores depth, so only this order keeps it on top.
+  bandRenderOrder: -1.95,
+  shadowRenderOrder: -1.9,
 }
 
 const DEG = Math.PI / 180
@@ -79,8 +82,10 @@ export function isEclipseLayerSupported(renderer) {
 
 const vertexShader = `
   varying vec3 vWorldNormal;
+  varying vec3 vToEye;
   void main() {
     vWorldNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);
+    vToEye = cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }`
 
@@ -93,6 +98,7 @@ const fragmentShader = `
   uniform vec3 sunDirection;
   uniform float sunDeclination;
   varying vec3 vWorldNormal;
+  varying vec3 vToEye;
 
   // Same darkness curve as the twilight overlay in App.jsx, so the eclipse
   // fades into night exactly as daylight does instead of stopping at ζ = 0.
@@ -135,7 +141,8 @@ const fragmentShader = `
     float eta = rs * cos(uD) - rc * cos(H) * sin(uD);
     float zeta = rs * sin(uD) + rc * cos(H) * cos(uD);
 
-    float daylight = 1.0 - twilightDarkness(n);
+    // Nothing where this sphere sticks out from the globe, as on the night side
+    float daylight = (1.0 - twilightDarkness(n)) * smoothstep(0.045, 0.055, dot(n, normalize(vToEye)));
     if (daylight <= 0.0) discard;
 
     float m = length(vec2(uX - xi, uY - eta));
@@ -197,7 +204,8 @@ export function createEclipseLayer() {
 
   const bands = new Map()       // eclipse id → band mesh
   const pending = new Map()     // eclipse id → idle callback handle
-  let paperMode = false
+  const ink = { band: new THREE.Color(), bandPaper: new THREE.Color(), lines: new THREE.Color(), linesPaper: new THREE.Color() }
+  let paper = 0                 // 0 colour mode, 1 Paper Mode, and the way between the two
   let activeId = null
 
   const scheduleIdle = (fn) => (typeof window !== 'undefined' && window.requestIdleCallback)
@@ -211,8 +219,8 @@ export function createEclipseLayer() {
 
   function applyBandStyle(mesh) {
     const s = ECLIPSE_STYLE.band
-    mesh.material.color.setHex(paperMode ? s.colourPaper : s.colour)
-    mesh.material.opacity = paperMode ? s.opacityPaper : s.opacity
+    mesh.material.color.copy(ink.band.setHex(s.colour)).lerp(ink.bandPaper.setHex(s.colourPaper), paper)
+    mesh.material.opacity = THREE.MathUtils.lerp(s.opacity, s.opacityPaper, paper)
   }
 
   /** Ribbon between the limits; vertex alpha carries the end fade. */
@@ -265,18 +273,18 @@ export function createEclipseLayer() {
   function applyShadowStyle() {
     const u = shadowMaterial.uniforms
     const s = ECLIPSE_STYLE.shadow, c = ECLIPSE_STYLE.contours
-    u.uShadeStrength.value = s.strength
+    u.uShadeStrength.value = THREE.MathUtils.lerp(s.strength, s.strengthPaper, paper)
     u.uShadeCurve.value = s.curve
     u.uApproachStart.value = s.approachStart
     u.uApproachCurve.value = s.approachCurve
     u.uApproachStrength.value = s.approachStrength
-    u.uCoreStrength.value = s.coreStrength
+    u.uCoreStrength.value = THREE.MathUtils.lerp(s.coreStrength, s.coreStrengthPaper, paper)
     u.uCoreSoftness.value = s.coreSoftness
     u.uContourCount.value = c.spacing > 0 ? 1 / c.spacing : 0
     u.uContourWidth.value = c.width
-    u.uContourOpacity.value = paperMode ? c.opacityPaper : c.opacity
-    u.uContourDark.value = paperMode ? 1 : 0
-    u.uContourColour.value.setHex(paperMode ? c.colourPaper : c.colour)
+    u.uContourOpacity.value = THREE.MathUtils.lerp(c.opacity, c.opacityPaper, paper)
+    u.uContourDark.value = paper
+    u.uContourColour.value.copy(ink.lines.setHex(c.colour)).lerp(ink.linesPaper.setHex(c.colourPaper), paper)
   }
 
   /**
@@ -312,9 +320,9 @@ export function createEclipseLayer() {
     shadow.visible = true
   }
 
-  /** Paper (B&W) mode swaps the band and contour colours; the shade is black in both. */
-  function setPaperMode(isPaper) {
-    paperMode = !!isPaper
+  /** From colour mode (0) to Paper Mode (1): the band and the contours change, the shade is black in both. */
+  function setPaper(amount) {
+    paper = amount
     for (const mesh of bands.values()) applyBandStyle(mesh)
     applyShadowStyle()
   }
@@ -333,5 +341,5 @@ export function createEclipseLayer() {
     shadowMaterial.dispose()
   }
 
-  return { group, update, setPaperMode, dispose }
+  return { group, update, setPaper, dispose }
 }

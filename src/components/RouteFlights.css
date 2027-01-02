@@ -1,0 +1,210 @@
+/* The estimated route and the flights found: a panel of its own between the airports and the date,
+   in the same glass as the date and Start pills */
+
+.flight-input-wrapper .route-flights {
+  --option: rgba(255, 255, 255, 0.55);
+  --picked: rgba(255, 255, 255, 0.85);
+  --figure: rgba(255, 255, 255, 0.7);
+  --quiet: rgba(255, 255, 255, 0.5);
+  --bright: #fff;
+  --stroke: rgba(255, 255, 255, 0.8);        /* as around Route or Flight above */
+  --columns: minmax(0, 1fr) auto auto;
+  box-sizing: border-box;
+  width: var(--panel-width);
+  margin-top: 12px;
+  padding: 8px;
+  border-radius: 24px;
+  background: rgba(30, 30, 30, 0.3);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  color: white;
+  animation: cascadeIn 0.4s ease backwards;
+}
+
+/* From the top down: the date and Start come after the flights, or else the flights wait until they have moved down */
+.fades-out:not(.leaving) > .route-flights.late,
+.fades-out:not(.leaving):has(> .route-flights:not(.late)) + .fades-out :is(.datetime-pill, .calculate-pill) {
+  animation-delay: 0.15s;
+}
+
+.bw-mode .flight-input-wrapper .route-flights {
+  --option: var(--bw-text-off);
+  --picked: var(--bw-text-primary);
+  --figure: var(--bw-text-secondary);
+  --quiet: var(--bw-text-tertiary);
+  --bright: var(--bw-text-primary);
+  --stroke: var(--bw-border);
+  border: 1px solid var(--bw-border);
+  background: var(--bw-bg-panel);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.flight-input-wrapper .route-flights .route-option {
+  display: grid;
+  grid-template-columns: var(--columns);
+  column-gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 36px;
+  margin: 0;
+  padding: 5px 11px;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--option);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-align: left;
+  cursor: pointer;
+  text-transform: none;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+/* The stroke is for the one that is picked. Pointing at any of them only brightens its text */
+.flight-input-wrapper .route-flights .route-option[aria-pressed='true'] {
+  border-color: var(--stroke);
+  color: var(--picked);
+}
+
+.flight-input-wrapper .route-flights .route-option:hover {
+  color: var(--bright);
+}
+
+.flight-input-wrapper .route-flights button:focus-visible {
+  outline: 1px solid var(--stroke);
+  outline-offset: -5px;
+}
+
+.route-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The estimated route has no take-off of its own */
+.flight-input-wrapper .route-flights > .route-option .route-option-name {
+  grid-column: span 2;
+}
+
+.route-option-number {
+  display: inline-block;
+  min-width: 58px;
+  margin-right: 4px;
+  font-family: 'ABCReproMono', monospace;
+  font-weight: 600;
+}
+
+.route-option-figure {
+  font-family: 'ABCReproMono', monospace;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* As bright as the text */
+.route-option-figure img {
+  flex-shrink: 0;
+  opacity: 0.5;
+  transition: opacity 0.15s;
+}
+
+.route-option[aria-pressed='true'] img {
+  opacity: 0.8;
+}
+
+.route-option:hover img {
+  opacity: 1;
+}
+
+.flight-input-wrapper .route-flights .route-flights-heading {
+  margin: 0;
+  padding: 10px 12px 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--quiet);
+}
+
+/* Busy routes have up to 20 flights: about five show, the rest scroll. On a low screen fewer
+   show, so that Start stays within reach. */
+.route-flights-list {
+  display: grid;
+  gap: 2px;
+  max-height: clamp(96px, 100dvh - 478px, 204px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 18px;
+  scrollbar-width: none;
+}
+
+.route-flights-heading,
+.route-flights-list,
+.route-flights-message {
+  animation: cascadeIn 0.3s ease 0.15s backwards;      /* once the date and Start have moved out of the way */
+}
+
+.route-flights-list::-webkit-scrollbar {
+  display: none;
+}
+
+.route-flights-message {
+  margin: 10px 12px 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--figure);
+}
+
+.flight-input-wrapper .route-flights .route-flights-show {
+  min-height: 36px;
+  display: block;
+  margin: 10px auto 6px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  color: var(--figure);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.flight-input-wrapper .route-flights .route-flights-show:not(:disabled):hover {
+  color: var(--bright);
+}
+
+.flight-input-wrapper .route-flights .route-flights-show.loading {
+  animation: pill-pulse 1.2s ease-in-out infinite;
+  cursor: default;
+}
+
+@media (max-width: 600px) {
+  .flight-input-wrapper .route-flights {
+    width: auto;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .flight-input-wrapper .route-flights .route-option,
+  .flight-input-wrapper .route-flights .route-flights-show {
+    min-height: 44px;
+  }
+}
+
+/* Phones held sideways: too low for all of it, so the panel scrolls together with Start */
+@media (max-height: 520px) {
+  .flight-input-wrapper:not(.collapsed):has(.route-flights) {
+    max-height: calc(100dvh - 20px);
+    overflow-y: auto;
+    border-radius: 24px;
+    scrollbar-width: none;
+  }
+}

@@ -1,0 +1,180 @@
+/* The tip along a path that has been flown, and the hint that it is there.
+   Same glass, type and figures as the playback panel */
+
+.path-tip {
+  --value: rgba(255, 255, 255, 0.9);
+  --label: rgba(255, 255, 255, 0.45);
+  --text: rgba(255, 255, 255, 0.6);
+  --divider: 1px solid rgba(255, 255, 255, 0.08);
+
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  width: 246px;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: opacity 0.2s ease;
+}
+
+.path-tip.visible { opacity: 1; will-change: transform; }
+
+.path-tip-glass {
+  box-sizing: border-box;
+  padding: 11px 14px 6px;
+  border-radius: 18px;
+  background: rgba(30, 30, 30, 0.55);
+  -webkit-backdrop-filter: blur(15px);
+  backdrop-filter: blur(15px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  color: var(--value);
+  transform: scale(0.97);
+  transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.path-tip.visible .path-tip-glass { transform: none; }
+
+/* ── When and where ── */
+
+.path-tip dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  margin: 0 0 6px;
+  padding: 0 0 10px;
+  border-bottom: var(--divider);
+  text-align: center;
+}
+
+.path-tip dt {
+  margin-bottom: 3px;
+  color: var(--label);
+  font-size: 9px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.path-tip dd {
+  margin: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* ── The light, the moon, the aurora ── */
+
+.path-tip-row {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.28s ease, opacity 0.2s ease;
+}
+
+.path-tip-row.open { grid-template-rows: 1fr; opacity: 1; }
+.path-tip-row > div { min-height: 0; clip-path: inset(0 -12px); }      /* the glow of the keys goes past their row */
+
+.path-tip-row p {
+  display: grid;
+  grid-template-columns: 24px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  margin: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.path-tip b { font-size: 12px; font-weight: 500; }
+
+.path-tip em {
+  color: var(--text);
+  font-size: 11px;
+  font-style: normal;
+}
+
+/* ── The keys: a piece of each line, lit as on the globe ── */
+
+.key { position: relative; height: 14px; }
+.key i { position: absolute; left: 0; right: 0; display: block; border-radius: 2px; }
+
+.key-path { top: 5.5px; height: 3px; box-shadow: 0 0 9px 0.5px var(--glow); }
+
+.key-path.ring::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 7px;
+  height: 4px;
+  margin-left: -4.5px;
+  border: 1px solid var(--value);
+  border-bottom: 0;
+  border-radius: 5px 5px 0 0;
+}
+
+.key-moon { top: 6.5px; height: 1px; background: #fff; box-shadow: 0 0 7px 1.5px rgb(217 221 228 / var(--light)); }
+
+.key-aurora {
+  bottom: 2px;
+  height: calc(5px + 9px * var(--chance));
+  opacity: calc(0.5 + 1.5 * var(--chance));
+  background: repeating-linear-gradient(90deg, rgb(51 255 112) 0 1px, transparent 1px 4px);
+  -webkit-mask: linear-gradient(rgb(0 0 0 / 0.35), #000);
+  mask: linear-gradient(rgb(0 0 0 / 0.35), #000);
+  filter: drop-shadow(0 0 3px rgb(51 255 112 / 0.7));
+}
+
+/* ── The hint ── */
+
+.path-hint {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 18;
+  padding: 4px 11px 5px;
+  border-radius: 13px;
+  background: rgba(30, 30, 30, 0.25);
+  -webkit-backdrop-filter: blur(15px);
+  backdrop-filter: blur(15px);
+  box-shadow: 0 3px 16px rgba(0, 0, 0, 0.2);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+
+.path-hint.visible { opacity: 1; }
+
+/* ── Paper Mode ── */
+
+.bw-mode .path-tip {
+  --value: var(--bw-text-primary);
+  --label: var(--bw-text-primary);
+  --text: var(--bw-text-tertiary);
+  --divider: 1px dotted var(--bw-border);
+}
+
+.bw-mode .path-tip-glass,
+.bw-mode .path-hint {
+  border: 1px solid var(--bw-border);
+  background: var(--bw-bg-panel);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--bw-text-primary);
+}
+
+/* Ink has no glow. What is white on the globe has an outline here, where the paper is white too */
+.bw-mode .key-path { height: 4px; top: 5px; box-shadow: 0 0 0 1px var(--bw-border); }
+.bw-mode .key-moon { height: 2px; top: 6px; border-radius: 0; box-shadow: 0 0 0 1px var(--bw-border); }
+.bw-mode .key-aurora { background: repeating-linear-gradient(90deg, var(--bw-border) 0 1px, transparent 1px 4px); filter: none; }
+
+@media (max-width: 600px) {
+  .path-tip-glass { padding: 10px 12px 5px; border-radius: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .path-tip-glass, .path-tip-row { transition: none; }
+}

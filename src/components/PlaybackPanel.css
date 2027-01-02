@@ -1,0 +1,374 @@
+/* The panel at the bottom while a flight is on the globe: figures, clocks, slider, Play. Its width is
+   --panel-width, the same as the search panel's (App.css). Sizes and colours are all here at the top,
+   and the queries at the end only change them */
+
+.playback-panel {
+  --bottom: 20px;            /* from the edge of the screen */
+  --padding: 16px 8px 14px;
+  --time-size: 32px;
+  --text-size: 12px;         /* time zone, day, distance, time since take-off */
+  --play-size: 14px;
+  --play-spacing: 0;
+  --play-padding: 10px 24px;
+  --slider-height: 80px;
+  --icon-size: 16px;
+  --plane-size: 14px;
+  --name-gap: 10px;
+  --clock-top: 26px;         /* how much lower than the name the clocks are */
+  --now-top: 18px;           /* between the name and the distance */
+  --moon-size: 40px;         /* more than there is room for: it rises over the edge of the panel */
+
+  --strong: #fff;
+  --value: rgba(255, 255, 255, 0.85);
+  --moving: rgba(255, 255, 255, 0.7);
+  --day: rgba(255, 255, 255, 0.6);
+  --zone: rgba(255, 255, 255, 0.5);
+  --label: rgba(255, 255, 255, 0.4);
+  --handle: rgba(255, 255, 255, 0.3);
+  --divider: 1px solid rgba(255, 255, 255, 0.08);
+  --icon-opacity: 0.9;
+  --hover-border: rgba(255, 255, 255, 0.3);
+
+  position: absolute;
+  bottom: var(--bottom);
+  left: 50%;
+  transform: translateX(-50%) translateY(12px);
+  box-sizing: border-box;
+  width: var(--panel-width);
+  padding: var(--padding);
+  border-radius: 24px;
+  background: rgba(30, 30, 30, 0.25);
+  -webkit-backdrop-filter: blur(15px);
+  backdrop-filter: blur(15px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  opacity: 0;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+.playback-panel.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+
+/* The white panel with its outline is in App.css, for all the panels */
+.bw-mode .playback-panel {
+  --strong: var(--bw-text-primary);
+  --value: var(--bw-text-primary);
+  --moving: var(--bw-text-secondary);
+  --day: var(--bw-text-secondary);
+  --zone: var(--bw-text-secondary);
+  --label: var(--bw-text-primary);
+  --handle: var(--bw-border);
+  --divider: 1px dotted var(--bw-border);
+  --icon-opacity: 1;
+  --hover-border: var(--bw-border);
+}
+
+/* ── Figures of the whole flight ── */
+
+/* One row, as high as what is in it, or nothing */
+.playback-figures {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.35s ease, opacity 0.25s ease;
+}
+
+.playback-figures.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.playback-figures.open.slow {
+  transition: grid-template-rows 0.6s ease, opacity 0.5s ease 0.1s;
+}
+
+.playback-figures > div {
+  min-height: 0;
+  clip-path: inset(calc(-1 * var(--moon-size)) 0 0);      /* as the row closes; above it there is room for the moon */
+}
+
+.playback-figures dl {
+  display: flex;
+  margin: 0 0 10px;
+  padding: 4px 0 10px;
+  border-bottom: var(--divider);
+}
+
+.playback-figure {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+}
+
+.playback-figure dt {
+  margin-bottom: 3px;
+  color: var(--label);
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.playback-figure dd {
+  margin: 0 0 6px;
+  color: var(--value);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.playback-figure.moon { margin-top: -4px; }
+.playback-figure.moon dt { margin-bottom: 5px; }
+
+/* As high as the line it is in, whatever the size of the moon, which stands on it. The picture is 1.6
+   times as wide as the moon (MOON_ROOM in moonFace.js), with room for its glow */
+.playback-moon {
+  position: relative;
+  width: 16px;
+  height: 16px;
+}
+
+.playback-moon canvas {
+  position: absolute;
+  bottom: calc(-0.3 * var(--moon-size));
+  left: 50%;
+  width: calc(1.6 * var(--moon-size));
+  height: calc(1.6 * var(--moon-size));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* ── Now: a clock, the flight, a clock ── */
+
+/* The flight is always in the middle, however wide the clocks beside it are */
+.playback-now {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  padding: 0 12px;
+}
+
+.playback-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-top: var(--clock-top);
+  justify-self: start;
+}
+
+.playback-clock:last-child { justify-self: end; }
+
+.playback-zone,
+.playback-day {
+  font-size: var(--text-size);
+  text-transform: uppercase;
+}
+
+.playback-zone { color: var(--zone); }
+.playback-day { color: var(--day); }
+
+.playback-time {
+  color: var(--strong);
+  font-family: 'ABCReproMono', monospace;
+  font-size: var(--time-size);
+}
+
+/* Also a button, which opens and closes the figures: by finger, or with the keyboard */
+.playback-flight {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--moving);
+  font-size: var(--text-size);
+  cursor: inherit;
+}
+
+.playback-flight:focus { outline: none; }
+
+.playback-flight:focus-visible .playback-name {
+  outline: 1px solid var(--moving);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.playback-handle {
+  width: 24px;
+  height: 3px;
+  margin: -8px 0 6px;
+  border-radius: 1px;
+  background: var(--handle);
+  transition: transform 0.35s ease, opacity 0.35s ease;
+}
+
+.playback-flight[aria-expanded='true'] .playback-handle {
+  transform: scaleX(0);
+  opacity: 0;
+}
+
+.playback-name {
+  display: flex;
+  align-items: center;
+  gap: var(--name-gap);
+  margin-top: 2px;
+  color: var(--strong);
+  font-family: 'ABCReproMono', monospace;
+  font-size: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.playback-name img {
+  width: var(--plane-size);
+  height: var(--plane-size);
+  opacity: var(--icon-opacity);
+  transform: rotate(90deg);
+}
+
+.playback-km { margin: var(--now-top) 0 2px; }
+
+/* ── Slider ── */
+
+.path-slider {
+  display: block;
+  width: 100%;
+  height: var(--slider-height);
+  margin-top: -12px;
+  cursor: pointer;
+  touch-action: none;      /* a finger moves the plane, not the page */
+}
+
+.path-slider:active { cursor: grabbing; }
+
+.path-slider-line {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-opacity: 0.4;
+}
+
+.path-slider-knob {
+  fill: var(--strong);
+  fill-opacity: 0.9;
+}
+
+.path-slider:focus { outline: none; }
+
+.path-slider:focus-visible .path-slider-knob {
+  stroke: var(--strong);
+  stroke-width: 6;
+  stroke-opacity: 0.35;
+}
+
+.bw-mode .path-slider-line {
+  stroke: var(--bw-border);
+  stroke-width: 1.6;
+  stroke-dasharray: 0.1 5;
+  stroke-linecap: round;
+  stroke-opacity: 1;
+}
+
+.bw-mode .path-slider-knob { fill-opacity: 1; }
+
+/* ── Take-off, Play, landing ── */
+
+.playback-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: -2px;
+  padding: 0 28px;
+}
+
+.playback-foot img {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  opacity: var(--icon-opacity);
+}
+
+.playback-play {
+  padding: var(--play-padding);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--strong);
+  font-size: var(--play-size);
+  font-weight: 500;
+  letter-spacing: var(--play-spacing);
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+}
+
+.playback-play:hover,
+.playback-play:focus-visible {
+  outline: none;
+  border-color: var(--hover-border);
+}
+
+/* ── Smaller screens ── */
+
+@media (max-width: 768px) {
+  .playback-panel {
+    --bottom: 16px;
+    --padding: 20px 16px 14px;
+    --time-size: 28px;
+    --name-gap: 6px;
+  }
+}
+
+@media (max-width: 600px) {
+  .playback-panel {
+    --bottom: 12px;
+    --padding: 10px 13px;
+    --time-size: 22px;
+    --text-size: 11px;
+    --play-size: 12px;
+    --play-spacing: 1px;
+    --play-padding: 9px 20px;
+    --slider-height: 70px;
+    --icon-size: 14px;
+    --plane-size: 16px;
+    --name-gap: 5px;
+    --clock-top: 18px;
+    --now-top: 10px;
+    --moon-size: 34px;
+  }
+
+  .playback-clock {
+    gap: 1px;
+    min-width: 80px;
+  }
+
+  .playback-flight { margin-top: 2px; }
+  .playback-handle { margin-bottom: 4px; }
+  .playback-name { margin-top: 4px; }
+  .playback-km { margin-bottom: 0; }
+}
+
+@media (max-width: 400px) {
+  .playback-panel { --slider-height: 60px; }
+}
+
+/* Phones held sideways, and low windows */
+@media (max-height: 600px) and (orientation: landscape) {
+  .playback-panel {
+    --bottom: 12px;
+    --padding: 16px 8px 14px;
+    --time-size: 18px;
+    --clock-top: 12px;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .playback-panel { --play-padding: 12px 24px; }
+  .playback-play { min-height: 44px; }
+  .playback-foot { margin-top: -4px; }
+}

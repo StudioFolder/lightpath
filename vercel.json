@@ -1,5 +1,42 @@
 {
+  "functions": {
+    "api/link-preview.js": {
+      "includeFiles": "{index.html,public/airports.json}"
+    }
+  },
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/(earth-texture|ocean-mask|land-ice|moon).webp",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+    },
+    {
+      "source": "/(fonts|sea-ice)/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+    },
+    {
+      "source": "/(.*).svg",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+    }
+  ],
   "rewrites": [
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/flight/:flight/:date?/:time?",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?:^(?:WhatsApp|TelegramBot|LinkedInBot|Viber)[/ ].*|.*(?:facebookexternalhit|Facebot|Twitterbot|Slackbot|Discordbot|redditbot|Cardyb|Mastodon|Pinterestbot|SkypeUriPreview|Iframely|Embedly).*)"
+        }
+      ],
+      "destination": "/api/link-preview?flight=:flight&date=:date&time=:time"
+    },
+    {
+      "source": "/((?!api/|assets/).*)",
+      "destination": "/index.html"
+    }
   ]
 }

@@ -1,42 +1,23 @@
 import * as THREE from 'three'
 
+// Flights of this length or more are all seen from as far, and fly as fast. Shorter ones are seen from
+// closer and fly slower, the shorter the more, with no steps between one length and the next
+export const LONG_HAUL = 4000    // km
+
+const USUAL_HEIGHT = 1.5         // from the ground to the camera, when the whole route is seen
+const LOWEST = 0.2               // lower than this the map isn't sharp
+const CLOSER = 0.65              // 0: all routes from the same height; 1: the short ones as long in the picture as one of LONG_HAUL
+
 /**
- * Calculate scale parameters based on flight distance.
- * Returns camera radius and a general scale factor for visual elements.
- * Flights over 2,000 km use default scale. Below that, elements
- * progressively shrink and camera zooms closer.
- * 
- * @param {number} distanceKm - Flight distance in kilometers
- * @returns {{ cameraRadius: number, scaleFactor: number }}
+ * From how far a whole route is seen, by its length.
+ *
+ * @param {number} distanceKm
+ * @returns {{ cameraRadius: number, scaleFactor: number }} the camera's distance from the centre of the globe,
+ *   and the size of what goes along the path, so that it looks as large from every height
  */
 export function getFlightScale(distanceKm) {
-  const d = Math.max(200, distanceKm)
-  
-  let cameraRadius, scaleFactor
-  
-  if (d >= 2000) {
-    cameraRadius = 3.5
-    scaleFactor = 1.0
-  } else if (d >= 1000) {
-    const t = (d - 1000) / 1000
-    cameraRadius = 2.7 + t * 0.6
-    scaleFactor = 0.7 + t * 0.3
-  } else if (d >= 500) {
-    const t = (d - 500) / 500
-    cameraRadius = 2.4 + t * 0.4
-    scaleFactor = 0.5 + t * 0.2
-  } else {
-    const t = Math.max(0, (d - 200) / 300)
-    cameraRadius = 2.3 + t * 0.2
-    scaleFactor = 0.4 + t * 0.1
-  }
-  
-  // Compensate for closer camera making elements appear larger
-  const defaultRadius = 3.5
-  const cameraCompensation = cameraRadius / defaultRadius
-  scaleFactor *= cameraCompensation
-  
-  return { cameraRadius, scaleFactor }
+  const height = Math.max(LOWEST, USUAL_HEIGHT * Math.min(1, distanceKm / LONG_HAUL) ** CLOSER)
+  return { cameraRadius: 2 + height, scaleFactor: height / USUAL_HEIGHT }
 }
 
 /**
@@ -72,3 +53,22 @@ export function latLonToVector3(lat, lon, radius) {
     radius * Math.sin(phi) * Math.sin(theta)
   )
 }
+
+/** Great circle distance between two places, in km. */
+export function distanceKm(from, to) {
+  return latLonToVector3(from.lat, from.lon, 1).angleTo(latLonToVector3(to.lat, to.lon, 1)) * 6371
+}
+
+// ---------- the globe in the picture ----------
+
+/** Half the height of what a camera sees, at distance 1. */
+export const slopeOf = (fov) => Math.tan(fov / 2 * Math.PI / 180)
+/** How large the globe is: its radius on screen, against half the height of the screen. */
+export const sizeOnScreen = (distance, fov) => 2 / Math.sqrt(distance * distance - 4) / slopeOf(fov)
+/** The camera's distance from the centre for that size. */
+export const distanceFor = (size, fov) => Math.hypot(2, 2 / size / slopeOf(fov))
+/** What the camera must see for that size, in degrees. */
+export const fovFor = (size, distance) => 2 * Math.atan(2 / Math.sqrt(distance * distance - 4) / size) * 180 / Math.PI
+
+/** Half the width of the whole globe in the opening flights, in pixels. Nowhere is it smaller. */
+export const halfOnScreen = (width, height) => Math.min(0.45 * height, 0.46 * width)

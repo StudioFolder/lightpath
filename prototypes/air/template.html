@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lightpath air study</title>
+<meta name="claude:search" content="Interactive 3D globe comparing ways of drawing the glow of the atmosphere on the horizon beside a plane: the current colours, new colours taken from the scattering of sunlight by air, with rosier sunrises, more orange sunsets, paler summers and purer winters, and the earlier scattering study. Sunset and sunrise, four flights, four dates.">
+<style>
+  :root { --bg: #2a2d31; --ink: rgba(255,255,255,.92); --soft: rgba(255,255,255,.62); --line: rgba(255,255,255,.18); --card: rgba(18,19,21,.72); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); font: 14px/1.4 "ABC Repro", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--soft); pointer-events: none; } .ready #loading { display: none; }
+  .card { position: fixed; background: var(--card); border-radius: 14px; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+  #panel { left: 16px; top: 16px; width: 252px; max-height: calc(100% - 32px); overflow: auto; }
+  #panel > summary { padding: 13px 16px; font-weight: 600; cursor: pointer; list-style: none; display: flex; justify-content: space-between; }
+  #panel > summary::-webkit-details-marker { display: none; }
+  #panel > summary::after { content: "–"; color: var(--soft); } #panel:not([open]) > summary::after { content: "+"; }
+  .body { padding: 0 16px 16px; }
+  h2 { font: inherit; font-size: 12px; color: var(--soft); margin: 0 0 6px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pills button { font: inherit; font-size: 13px; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 99px; padding: 5px 11px; cursor: pointer; }
+  .pills button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: transparent; }
+  label.row { display: flex; align-items: center; gap: 9px; padding: 4px 0; cursor: pointer; } label.row b { font-weight: 400; margin-left: auto; font-variant-numeric: tabular-nums; color: var(--soft); }
+  input[type=checkbox] { accent-color: var(--ink); margin: 0; width: 15px; height: 15px; }
+  input[type=range] { width: 100%; accent-color: var(--ink); margin: 2px 0 6px; }
+  .group { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 12px; }
+  #panel details summary { cursor: pointer; } #panel details p { color: var(--soft); font-size: 13px; margin: 8px 0; } a { color: inherit; }
+  #time { left: 50%; transform: translateX(-50%); bottom: 16px; width: min(720px, calc(100% - 32px)); padding: 13px 16px 11px; }
+  .top { display: flex; align-items: baseline; gap: 4px 20px; margin-bottom: 8px; flex-wrap: wrap; } #date { font-size: 24px; line-height: 1.1; font-weight: 500; } .top p { margin: 0; color: var(--soft); } .top b { font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .strip { display: grid; grid-template-columns: 38px 1fr auto; column-gap: 14px; align-items: center; }
+  #play { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: transparent; cursor: pointer; padding: 0; position: relative; }
+  #play::before { content: ""; position: absolute; left: 14px; top: 11px; border-left: 11px solid var(--ink); border-top: 7px solid transparent; border-bottom: 7px solid transparent; } #play.on::before { left: 12px; top: 12px; width: 4px; height: 12px; border: solid var(--ink); border-width: 0 4px; box-sizing: content-box; }
+  .hours { display: flex; justify-content: space-between; color: var(--soft); font-size: 11px; font-variant-numeric: tabular-nums; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  @media (max-width: 760px) { #panel { left: 8px; top: 8px; max-height: calc(100% - 190px); } #time { bottom: 8px; width: calc(100% - 16px); padding: 11px 12px 9px; } #date { font-size: 21px; } .top { font-size: 13px; } .strip { grid-template-columns: 38px 1fr; row-gap: 8px; } .strip .pills { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Globe seen from beside a plane, with the glow of the air on the horizon"></canvas>
+<div id="loading">Loading</div>
+<details class="card" id="panel" open>
+  <summary>Air study</summary>
+  <div class="body">
+    <h2>Glow of the air</h2>
+    <div class="pills" role="group" aria-label="Glow of the air"><button data-glow="colours">New colours</button><button data-glow="now">As it is now</button><button data-glow="scattered">Scattered</button></div>
+    <div class="group">
+      <h2>Seen from</h2>
+      <div class="pills" role="group" aria-label="Seen from"><button data-view="beside">Beside the plane</button><button data-view="globe">Above</button></div>
+    </div>
+    <div class="group">
+      <h2>Flight</h2>
+      <div class="pills" role="group" aria-label="Flight"><button data-flight="atlantic">Milan – New York</button><button data-flight="polar">Vancouver – Frankfurt</button><button data-flight="tropics">Singapore – Mumbai</button><button data-flight="south">Sydney – Santiago</button></div>
+      <label class="row" for="along" style="margin-top:8px">Along the flight</label>
+      <input type="range" id="along" min="0.02" max="0.98" step="0.002" value="0.42">
+    </div>
+    <div class="group">
+      <h2>Date</h2>
+      <div class="pills" role="group" aria-label="Date"><button data-day="354">21 Dec</button><button data-day="79">21 Mar</button><button data-day="171">21 Jun</button><button data-day="263">21 Sep</button></div>
+    </div>
+    <div class="group">
+      <label class="row"><input type="checkbox" id="lakes" checked> Lakes in the colour of the sea</label>
+      <label class="row"><input type="checkbox" id="graticule" checked> Graticule</label>
+      <label class="row"><input type="checkbox" id="moon"> Full moon overhead</label>
+    </div>
+    <details class="group" open>
+      <summary>Fine-tune the new colours</summary>
+      <label class="row" for="colour" style="margin-top:8px">Colour <b id="colourValue"></b></label>
+      <input type="range" id="colour" min="0.5" max="1.5" step="0.05" value="1">
+      <label class="row" for="difference">Seasons, morning and evening <b id="differenceValue"></b></label>
+      <input type="range" id="difference" min="0" max="3" step="0.5" value="2">
+    </details>
+    <details class="group">
+      <summary>What is drawn</summary>
+      <p>New colours: the glow is drawn as it is now, a thin layer of air that takes its colour from the height of the sun. Only the colours are other: blue by day, paler as the sun goes down, gold and then orange where it sets, a dim red after it, and then the blue of twilight, where now there are crimson and violet.</p>
+      <p>Sunrise is rosier and sunset more orange: morning air is cooler and cleaner. Summer is paler and winter purer: there is more haze in summer, most of all over land in the middle latitudes. In the tropics the seasons are alike.</p>
+      <p>Scattered: the earlier study, which works the light out from what air, haze and ozone do to it. The new colours are taken from it.</p>
+    </details>
+    <details class="group">
+      <summary>Sources</summary>
+      <p>Haze, seasons and the colours of twilight: Corfidi, <a href="https://www.spc.noaa.gov/publications/corfidi/sunset/">The Colors of Sunset and Twilight</a>, NOAA, 2014.</p>
+      <p>Scattering by air and ozone: Bruneton and Neyret, <a href="https://inria.hal.science/inria-00288758">Precomputed Atmospheric Scattering</a>, 2008; Hillaire, <a href="https://sebh.github.io/publications/egsr2020.pdf">A Scalable and Production Ready Sky and Atmosphere Rendering Technique</a>, 2020.</p>
+    </details>
+  </div>
+</details>
+<section class="card" id="time" aria-label="Time of day">
+  <div class="top">
+    <div id="date"></div>
+    <p>By the sun at the plane <b id="clock"></b></p>
+    <p>Sun <b id="sun"></b></p>
+    <p><b id="season"></b></p>
+  </div>
+  <div class="strip">
+    <button id="play" aria-label="Let the time run"></button>
+    <div><input type="range" id="hour" min="0" max="23.99" step="0.01" value="20" aria-label="Hour by the sun at the plane"><div class="hours" aria-hidden="true"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
+    <div class="pills"><button data-sun="sunrise">Sunrise</button><button data-sun="sunset">Sunset</button></div>
+  </div>
+</section>
+<script type="module">/*BUNDLE*/</script>
+</body>
+</html>

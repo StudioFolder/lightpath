@@ -64,36 +64,26 @@ body:has(.bw-mode) {
   --path-twilight-cool: rgb(120, 120, 120);
   --path-night-color: rgb(0, 0, 0);
   
-  /* BW mode color palette */
-  --bw-text-primary: rgba(40, 40, 40, 0.9);
-  --bw-text-secondary: rgba(40, 40, 40, 0.7);
-  --bw-text-tertiary: rgba(40, 40, 40, 0.4);
-  --bw-text-dark: rgb(20, 20, 20);
-  --bw-bg-panel: rgba(245, 245, 245, 0.95);
+  /* Ink on paper: black on white, no transparency, blur or shadow. What has to be quiet is dotted or
+     smaller, not pale. Contrast on white: ink 19.8, second lines 12.6, what can't be used yet 5.7 */
+  --bw-text-primary: #0a0a0a;
+  --bw-text-secondary: #0a0a0a;
+  --bw-text-tertiary: #333;
+  --bw-text-off: #666;
+  --bw-text-dark: #0a0a0a;
+  --bw-bg-panel: #fff;
+  --bw-bg-hover: #ececec;
   --bw-bg-button: rgba(40, 40, 40, 0.8);
   --bw-bg-button-hover: rgba(40, 40, 40, 0.9);
   --bw-bg-input: rgba(255, 255, 255, 0.3);
-  --bw-border: rgba(50, 50, 50, 0.4);
-  --bw-border-light: rgba(40, 40, 40, 0.3);
+  --bw-border: #0a0a0a;
 }
 
 /* Text colors */
-.bw-mode .nav-link,
-.bw-mode .accordion-content {
+.bw-mode .input-group input {
   color: var(--bw-text-primary);
 }
 
-.bw-mode .input-group input,
-.bw-mode .animation-controls,
-.bw-mode .animation-route,
-.bw-mode .time-value {
-  color: var(--bw-text-primary);
-}
-
-.bw-mode .animation-time,
-.bw-mode .animation-distance,
-.bw-mode .airport-code,
-.bw-mode .airport-date,
 .bw-mode .input-group label {
   color: var(--bw-text-secondary);
 }
@@ -102,104 +92,51 @@ body:has(.bw-mode) {
   color: var(--bw-text-primary);
 }
 
-.bw-mode .airport-toggle-overlay label,
-.bw-mode .graticule-toggle-overlay label,
-.bw-mode .timezone-toggle-overlay label,
-.bw-mode .twilight-toggle-overlay label,
-.bw-mode .fir-toggle-overlay label,
-.bw-mode .moon-toggle-overlay label {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .airport-toggle-overlay label:hover,
-.bw-mode .graticule-toggle-overlay label:hover,
-.bw-mode .timezone-toggle-overlay label:hover,
-.bw-mode .twilight-toggle-overlay label:hover,
-.bw-mode .fir-toggle-overlay label:hover,
-.bw-mode .moon-toggle-overlay label:hover {
-  color: var(--bw-text-secondary);
-}
-
-.bw-mode .airport-toggle-overlay label:has(input:checked),
-.bw-mode .graticule-toggle-overlay label:has(input:checked),
-.bw-mode .timezone-toggle-overlay label:has(input:checked),
-.bw-mode .twilight-toggle-overlay label:has(input:checked),
-.bw-mode .fir-toggle-overlay label:has(input:checked),
-.bw-mode .moon-toggle-overlay label:has(input:checked) {
-  color: var(--bw-text-primary);
-}
-
 .bw-mode .airport-name-inline {
   color: var(--bw-text-tertiary);
 }
 
-.bw-mode .accordion-content h1,
-.bw-mode .accordion-content h2 {
-  color: var(--bw-text-dark);
-}
-
-.bw-mode .bw-toggle-overlay label,
-.bw-mode .follow-toggle-overlay label {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .bw-toggle-overlay label:hover,
-.bw-mode .follow-toggle-overlay label:hover {
-  color: var(--bw-text-secondary);
-}
-
-.bw-mode .bw-toggle-overlay label:has(input:checked),
-.bw-mode .follow-toggle-overlay label:has(input:checked) {
-  color: var(--bw-text-primary);
-}
-
 /* Hover states */
-.bw-mode .nav-link:hover {
-  color: rgba(40, 40, 40, 1);
-}
 
 .bw-mode .flight-input .collapse-button {
-  color: rgba(40, 40, 40, 0.6) !important;
-}
-
-.bw-mode .flight-input .collapse-button:hover {
   color: var(--bw-text-primary) !important;
 }
 
 /* Panels */
 .bw-mode .flight-input,
-.bw-mode .animation-controls {
+.bw-mode .playback-panel,
+.bw-mode .datetime-pill,
+.bw-mode .calculate-pill,
+.bw-mode .autocomplete-dropdown,
+.bw-mode .opening-note,
+.bw-mode .globe-tooltip {
+  border: 1px solid var(--bw-border);
   background: var(--bw-bg-panel);
-  border-color: var(--bw-border);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
 }
 
-/* BW mode — flight input panel header */
+/* BW mode — flight input panel header. The chosen search is black */
 .bw-mode .panel-header {
-  background: rgb(255, 255, 255, 1);
-}
-
-.bw-mode .flight-input.collapsed .panel-header {
   background: transparent;
 }
 
 .bw-mode .mode-toggle {
-  border-color: rgba(0, 0, 0, 0.15);
+  box-shadow: inset 0 0 0 1px var(--bw-border);
 }
 
 .bw-mode .mode-toggle-indicator {
-  border-color: rgba(0, 0, 0, 0.2);
+  border-color: var(--bw-border);
+  background: var(--bw-border);
 }
 
 .bw-mode .mode-toggle-btn {
-  color: rgba(0, 0, 0, 0.3);
-}
-
-.bw-mode .mode-toggle-btn:hover {
-  color: rgba(0, 0, 0, 0.5);
+  color: var(--bw-text-primary);
 }
 
 .bw-mode .mode-toggle-btn.active {
-  color: rgba(0, 0, 0, 0.75);
+  color: var(--bw-bg-panel);
 }
 
 /* BW mode — column labels */
@@ -217,10 +154,6 @@ body:has(.bw-mode) {
 }
 
 /* BW mode — datetime pill */
-.bw-mode .datetime-pill {
-  background: var(--bw-bg-panel);
-}
-
 .bw-mode .datetime-value {
   color: var(--bw-text-primary);
 }
@@ -230,52 +163,45 @@ body:has(.bw-mode) {
   color-scheme: light;
 }
 
-.bw-mode .datetime-icon {
-  opacity: 0.5;
+.bw-mode .datetime-icon,
+.bw-mode .route-plane-icon,
+.bw-mode .panel-header-search-icon {
+  opacity: 1;
 }
 
 /* BW mode — calculate pill */
 .bw-mode .calculate-pill {
-  background: var(--bw-bg-panel);
   color: var(--bw-text-primary);
-  border-color: var(--bw-border-light);
 }
 
 .bw-mode .calculate-pill:hover {
   border-color: var(--bw-border);
 }
 
+.bw-mode .calculate-pill:not(:disabled):hover {
+  background: var(--bw-bg-hover);
+}
+
 .bw-mode .calculate-pill:disabled {
-  color: var(--bw-text-tertiary);
-  border-color: rgba(40, 40, 40, 0.15);
+  color: var(--bw-text-off);
+  border-style: dotted;
 }
 
 /* Buttons */
-.bw-mode .flight-input button {
+.bw-mode .flight-input button:where(:not(.mode-toggle-btn, .callsign-error-back)) {
   background: transparent;
   color: var(--bw-text-primary);
   border-color: transparent;
 }
 
-.bw-mode .flight-input button:hover {
+.bw-mode .flight-input button:hover:where(:not(.mode-toggle-btn, .callsign-error-back)) {
   background: transparent;
-  border-color: rgba(40, 40, 40, 0.3);
+  border-color: var(--bw-border);
 }
 
 .bw-mode .flight-input button:disabled {
-  color: var(--bw-text-tertiary);
+  color: var(--bw-text-off);
   border-color: transparent;
-}
-
-.bw-mode .play-button {
-  background: transparent;
-  color: var(--bw-text-primary);
-  border-color: transparent;
-}
-
-.bw-mode .play-button:hover {
-  background: transparent;
-  border-color: rgba(40, 40, 40, 0.3);
 }
 
 /* Inputs */
@@ -289,149 +215,36 @@ body:has(.bw-mode) {
   border: none;
 }
 
-/* Toggle switches */
-.bw-mode .toggle-slider {
-  background-color: rgba(40, 40, 40, 0.15);
+.bw-mode .swap-airports-column .swap-airports-btn {
+  opacity: 0.95;      /* as on hover, so that it never flickers */
 }
 
-.bw-mode .toggle-slider:before {
-  background-color: rgba(40, 40, 40, 0.8);
-}
-
-.bw-mode .toggle-switch input:checked + .toggle-slider {
-  background-color: rgba(40, 40, 40, 0.5);
-}
-
-.bw-mode .toggle-switch input:disabled + .toggle-slider {
-  background-color: rgba(40, 40, 40, 0.1);
-}
-
-.bw-mode .toggle-switch input:disabled + .toggle-slider:before {
-  background-color: rgba(40, 40, 40, 0.3);
-}
-
-.bw-mode .follow-toggle-overlay input[type="checkbox"]:disabled + .toggle-slider {
-  background-color: rgba(40, 40, 40, 0.2);
-  opacity: 0.5;
-}
-
-.bw-mode .follow-toggle-overlay input[type="checkbox"]:disabled + .toggle-slider:before {
-  background-color: rgba(40, 40, 40, 0.5);
-}
-
-.bw-mode .swap-airports-btn {
-  background: rgba(0, 0, 0, 0.06);
-  border-color: rgba(0, 0, 0, 0.15);
-  color: rgba(40, 40, 40, 0.5);
-}
-.bw-mode .swap-airports-btn:hover {
-  background: rgba(0, 0, 0, 0.1);
-  border-color: rgba(0, 0, 0, 0.25);
-  color: rgba(40, 40, 40, 0.85);
+.bw-mode .footer-info .github-icon,
+.bw-mode .mobile-menu-footer .github-icon {
+  opacity: 1;
 }
 
 .bw-mode .footer-info,
-.bw-mode .footer-info a {
-  color: rgba(40, 40, 40, 0.3);
+.bw-mode .footer-info a,
+.bw-mode .mobile-menu-footer,
+.bw-mode .mobile-menu-footer a {
+  color: var(--bw-text-primary);
 }
 
-.bw-mode .footer-info a:hover {
-  color: rgba(40, 40, 40, 0.5);
-}
-
-.bw-mode .flight-stat-label {
-  color: rgba(0, 0, 0, 0.4);
-}
-
-.bw-mode .flight-stat-value {
-  color: rgba(0, 0, 0, 0.6);
-}
-
-.bw-mode .flight-stats {
-  border-bottom-color: rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .flight-input {
-  border: 1px solid var(--bw-border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .datetime-pill {
-  border: 1px solid var(--bw-border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .calculate-pill {
-  border: 1px solid var(--bw-border-light);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+.bw-mode .footer-info a:hover,
+.bw-mode .mobile-menu-footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .bw-mode .autocomplete-dropdown {
-  background: rgba(245, 245, 245, 0.95);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--bw-border-light);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .autocomplete-item {
-  color: var(--bw-text-primary);
-  border-bottom: 1px solid rgba(40, 40, 40, 0.1);
-}
-
-.bw-mode .autocomplete-item:hover,
-.bw-mode .autocomplete-item.selected {
-  background: rgba(0, 0, 0, 0.08);
-}
-
-.bw-mode .autocomplete-code {
-  color: var(--bw-text-dark);
-}
-
-.bw-mode .autocomplete-name {
-  opacity: 0.9;
-}
-
-.bw-mode .autocomplete-city {
-  opacity: 0.5;
-}
-
-.bw-mode .animation-controls {
-  border: 1px solid var(--bw-border);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  --hi: var(--bw-text-primary);
+  --mid: var(--bw-text-tertiary);
+  --hover: var(--bw-bg-hover);
 }
 
 .bw-mode .input-clear-btn {
-  color: rgba(40, 40, 40, 0.35);
-}
-.bw-mode .input-clear-btn:hover {
-  color: rgba(40, 40, 40, 0.8);
-}
-
-/* ========================================
-   4. SHARED UI COMPONENTS
-   ======================================== */
-
-.toggle-overlay {
-  position: absolute;
-  left: 28px;
-  pointer-events: all;
-}
-
-.toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
+  color: var(--bw-text-primary);
 }
 
 /* ========================================
@@ -439,6 +252,7 @@ body:has(.bw-mode) {
    ======================================== */
 
 .app {
+  --panel-width: 440px;      /* of the search panel, with the list of flights and the date below it, and of the playback panel */
   width: 100vw;
   height: 100vh;
   margin: 0;
@@ -485,19 +299,27 @@ canvas {
   right: 32px;
 }
 
+/* The code on the left, large; the city and, below it, the name of the airport */
 .autocomplete-dropdown {
+  --hi: rgba(255, 255, 255, 0.95);
+  --mid: rgba(255, 255, 255, 0.62);
+  --hover: rgba(255, 255, 255, 0.1);
   position: absolute;
   top: 100%;
   left: 0;
   right: 0;
-  background: rgba(30, 30, 30, 0.9);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 24px;
-  margin-top: 4px;
-  max-height: 320px;
-  overflow-y: auto;
   z-index: 1000;
+  box-sizing: border-box;
+  max-height: 294px;      /* five rows and a half, so that it shows that there are more */
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 24px;
+  background: rgba(24, 25, 27, 0.94);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 
@@ -506,60 +328,56 @@ canvas {
 }
 
 .airport-columns .autocomplete-dropdown {
-  width: 300px;
+  width: 320px;
   left: 50%;
   transform: translateX(-50%);
 }
 
 .autocomplete-item {
-  padding: 10px 12px;
-  padding-left: 24px;
-  cursor: pointer;
-  color: #fff;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: baseline;
+  padding: 7px 14px 8px;
+  border-radius: 16px;
+  color: var(--mid);
+  font-size: 12px;
+  line-height: 17px;
   text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-  transition: background 0.15s;
-}
-
-.autocomplete-item:last-child {
-  border-bottom: none;
+  cursor: pointer;
 }
 
 .autocomplete-item:hover,
 .autocomplete-item.selected {
-  background: rgba(255, 255, 255, 0.15);
-}
-
-.autocomplete-line-1 {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  background: var(--hover);
 }
 
 .autocomplete-code {
+  color: var(--hi);
   font-family: 'ABCReproMono', monospace;
+  font-size: 15px;
   font-weight: 600;
-  font-size: 13px;
+}
+
+.autocomplete-name,
+.autocomplete-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .autocomplete-name {
-  font-size: 12px;
-  opacity: 0.8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--hi);
+  font-size: 14px;
+  line-height: 20px;
 }
 
-.autocomplete-line-2 {
-  padding-left: 32px;
+.autocomplete-country {
+  margin-left: 2px;
+  color: var(--mid);
 }
 
-.autocomplete-city {
-  font-size: 12px;
-  opacity: 0.4;
+.autocomplete-detail {
+  grid-column: 2;
 }
 
 /* ── Clear button inside selected input ── */
@@ -593,10 +411,6 @@ canvas {
 }
 
 .bw-mode .info-overlay .logo {
-  opacity: 0.8;
-}
-
-.bw-mode .info-overlay .logo:hover {
   opacity: 1;
 }
 
@@ -613,23 +427,22 @@ canvas {
 }
 
 .flight-input {
+  --inset: 24px;
+  --least: 186px;        /* below the header, whatever is in it: the open panel never changes height */
+  --shape: 0.4s cubic-bezier(0.4, 0, 0.2, 1);      /* everything that gives the panel its size moves alike, or the height goes up and down on the way */
   background: rgba(30, 30, 30, 0.25);
-  backdrop-filter: blur(15px);
   -webkit-backdrop-filter: blur(15px);
+  backdrop-filter: blur(15px);
   border: none;
-  padding: 16px 24px;
+  padding: 16px var(--inset);
   margin-left: auto;
   margin-right: auto;
   border-radius: 24px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-  width: 440px;
-  min-height: 270px;
+  width: var(--panel-width);
   position: relative;
   z-index: 2;
-  transition: padding 0.4s cubic-bezier(0.4, 0.0, 0.2, 1),
-              width 0.4s cubic-bezier(0.4, 0.0, 0.2, 1) 0.05s,
-              border-radius 0.4s cubic-bezier(0.4, 0.0, 0.2, 1) 0.05s,
-              min-height 0.4s cubic-bezier(0.4, 0.0, 0.2, 1) 0.05s;
+  transition: padding var(--shape), width var(--shape), border-radius var(--shape);
 }
 
 .flight-input h3 {
@@ -681,10 +494,10 @@ canvas {
 }
 
 .bw-mode .input-group input::placeholder {
-  color: rgba(40, 40, 40, 0.3);
+  color: var(--bw-text-off);
 }
 
-.flight-input button:not(.swap-airports-btn) {
+.flight-input button:not(.swap-airports-btn):where(:not(.mode-toggle-btn, .callsign-error-back)) {
   width: auto;
   padding: 10px 0 4px 0;
   background: transparent;
@@ -700,7 +513,7 @@ canvas {
   margin-right: auto;
 }
 
-.flight-input button:hover:not(.swap-airports-btn) {
+.flight-input button:hover:not(.swap-airports-btn):where(:not(.mode-toggle-btn, .callsign-error-back)) {
   border-color: rgba(255, 255, 255, 0.3);
 }
 
@@ -770,15 +583,7 @@ canvas {
 }
 
 .bw-mode .callsign-enter-btn {
-  opacity: 0.4;
-}
-
-.bw-mode .callsign-enter-btn:hover {
-  opacity: 0.8;
-}
-
-.collapse-lens {
-  display: none;
+  opacity: 1;
 }
 
 .collapse-arrow {
@@ -821,6 +626,24 @@ canvas {
   -webkit-appearance: none;
 }
 
+/* Firefox gives no way to hide its clock button (since 2026). The icon takes the input's
+   text colour, so that becomes transparent and the digits get a colour of their own */
+@supports (-moz-appearance: none) {
+  .datetime-native-input {
+    -webkit-text-fill-color: rgba(255, 255, 255, 0.85);
+  }
+
+  .bw-mode .datetime-native-input {
+    -webkit-text-fill-color: var(--bw-text-primary);
+  }
+
+  .datetime-native-input,
+  .bw-mode .datetime-native-input {
+    margin-right: -1em;  /* most of the room the hidden button still takes */
+    color: transparent;
+  }
+}
+
 .datetime-value {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.85);
@@ -843,319 +666,56 @@ canvas {
 }
 
 /* ========================================
-   9. ANIMATION CONTROLS
+   9. FLIGHT INPUT PANEL — COLLAPSED
    ======================================== */
 
-.animation-controls {
-  position: absolute;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%) translateY(12px);
-  background: rgba(30, 30, 30, 0.25);
-  backdrop-filter: blur(15px);
-  -webkit-backdrop-filter: blur(15px);
-  border: none;
-  padding: 16px 8px 14px;
-  border-radius: 24px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-  min-width: 440px; /* desktop only, overridden on mobile */
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.4s ease, transform 0.4s ease;
-  user-select: none;
-}
-
-.animation-controls.visible {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
-  pointer-events: auto;
-}
-
-.flight-stats {
-  display: flex;
-  justify-content: space-between;
-  padding: 4px 0 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  margin-bottom: 10px;
-  max-height: 100px;
-  opacity: 1;
-  overflow: hidden;
-  transition: max-height 0.35s ease, opacity 0.25s ease, padding 0.35s ease, margin 0.35s ease, border-color 0.35s ease;
-}
-
-.flight-stats.hidden {
-  max-height: 0;
-  opacity: 0;
-  padding: 0;
-  margin-bottom: 0;
-  border-bottom-color: transparent;
-}
-
-.flight-stats.slow-reveal {
-  transition: max-height 0.6s ease, opacity 0.5s ease 0.1s, padding 0.6s ease, margin 0.6s ease, border-color 0.6s ease;
-}
-
-.flight-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 1;
-}
-
-.flight-stat-label {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.4);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 3px;
-  font-weight: 400;
-}
-
-.flight-stat-value {
-  font-size: 12px;
-  font-weight: 500;
-  color: rgba(255, 255, 255, 0.85);
-  margin-bottom: 6px;
-}
-
-.moon-stat-column {
-  margin-top: -4px;
-}
-
-.moon-glyph {
-  margin-bottom: 5px;
-}
-
-.flight-info-center {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex: 1;
-}
-
-.stats-hint-line {
-  width: 24px;
-  height: 3px;
-  background: rgba(255, 255, 255, 0.3);
-  border-radius: 1px;
-  margin-bottom: 6px;
-  margin-top: -8px;
-  transform-origin: center;
-  transition: transform 0.35s ease, opacity 0.35s ease;
-}
-
-.stats-hint-line.hidden {
-  transform: scaleX(0);
-  opacity: 0;
-}
-
-.bw-mode .stats-hint-line {
-  background: rgba(40, 40, 40, 0.35);
-}
-
-.animation-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 0 12px 0 12px;
-}
-
-.animation-route {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 2px;
-  font-size: 18px;
-  font-weight: 600;
-  color: #fff;
-  white-space: nowrap;
-}
-
-.animation-route span {
-  font-family: 'ABCReproMono', monospace;
-  font-size: 20px;
-}
-
-.animation-distance {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.7);
-  margin-top: 18px;
-  margin-bottom: 2px;
-}
-
-.animation-time {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.airport-time-left,
-.airport-time-right {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-top: 26px;
-}
-
-.airport-time-left {
-  align-items: flex-start;
-}
-
-.airport-time-right {
-  align-items: flex-end;
-}
-
-.airport-code {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.5);
-  text-transform: uppercase;
-  font-weight: 400;
-  align-self: center;
-}
-
-.airport-date {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.6);
-  font-weight: 400;
-  align-self: center;
-}
-
-.time-value {
-  font-family: 'ABCReproMono', monospace;
-  font-size: 32px;
-  color: #fff;
-  align-self: inherit;
-}
-
-.slider-container {
-  margin-top: -12px;
-  position: relative;
-}
-
-.curved-slider {
-  width: 100%;
-  height: 80px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.curved-slider:active {
-  cursor: grabbing;
-}
-
-.slider-icon {
-  width: 16px;
-  height: 16px;
-  opacity: 0.9;
-}
-
-.play-button {
-  width: auto;
-  padding: 10px 24px;
-  background: transparent;
-  color: white;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-transform: uppercase;
-  transition: border-color 0.2s ease;
-  margin-left: auto;
-  margin-right: auto;
-  margin-top: 0;
-  position: relative;
-  top: -24px;
-  margin-bottom: -24px;
-}
-
-.play-button:hover {
-  border-color: rgba(255, 255, 255, 0.3);
-}
-
-.time-labels {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: #999;
-  margin-top: 2px;
-  padding: 0 28px;
-}
+/* Opening and closing go alike: what was there fades out (0.16s), the panel changes shape (0.4s),
+   and what belongs to the new shape fades in (0.25s) before that has ended */
 
 .flight-input.collapsed {
-  padding: 14px 24px 14px 24px;
+  --shape: 0.4s cubic-bezier(0.4, 0, 0.2, 1) 0.14s;      /* once what is in it, and below it, has faded */
+  padding: 14px 24px;
   width: 132px;
-  min-height: 0;
   border-radius: 36px;
-  transition: padding 0.4s cubic-bezier(0.4, 0.0, 0.2, 1),
-              width 0.4s cubic-bezier(0.4, 0.0, 0.2, 1) 0.05s,
-              border-radius 0.4s cubic-bezier(0.4, 0.0, 0.2, 1) 0.05s,
-              min-height 0.4s cubic-bezier(0.4, 0.0, 0.2, 1);
 }
 
-.flight-input.collapsed .panel-content {
-  max-height: 0;
+.flight-input.collapsed .panel-fold {
+  grid-template-rows: 0fr;
   opacity: 0;
-  overflow: hidden;
   pointer-events: none;
-  transition: max-height 0.3s cubic-bezier(0.4, 0.0, 0.2, 1),
-              opacity 0.2s ease;
+  transition: grid-template-rows var(--shape), opacity 0.16s ease-in;
 }
 
 .flight-input.collapsed .panel-header {
   background: transparent;
-  margin: 0;
-  padding: 0;
-  height: 20px;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 0;
-  position: static;
+  margin: -14px -24px;
+  padding: 14px 24px;
+  height: 48px;
+  border-radius: 36px;
 }
 
-.flight-input.collapsed .panel-header-search-icon {
-  margin-right: 16px;
-}
-
-.flight-input.collapsed .panel-header .mode-toggle {
+.flight-input.collapsed .mode-toggle,
+.flight-input.collapsed .collapse-button {
   opacity: 0;
   pointer-events: none;
+  transition: opacity 0.16s ease-in !important;
 }
 
 .flight-input.collapsed .collapsed-mode-label {
-  max-width: 80px;
-  margin-top: 1px;
-  color: rgba(255, 255, 255, 0.7);
-  pointer-events: auto;
-  transform: translateX(0);
-  transition: max-width 0.3s cubic-bezier(0.4, 0, 0.2, 1) 0.05s,
-              transform 0.3s cubic-bezier(0.4, 0, 0.2, 1) 0.05s;
+  opacity: 1;
+  transition: color 0.2s ease, opacity 0.25s ease 0.34s;
 }
 
 .flight-input.collapsed:hover .collapsed-mode-label {
   color: rgba(255, 255, 255, 1);
 }
 
-.bw-mode .flight-input.collapsed .collapsed-mode-label {
+.bw-mode .collapsed-mode-label {
   color: var(--bw-text-secondary);
 }
 
 .bw-mode .flight-input.collapsed:hover .collapsed-mode-label {
   color: var(--bw-text-primary);
-}
-
-
-.flight-input.collapsed .collapse-lens {
-  opacity: 0.7;
-  transition: opacity 0.2s ease;
-}
-
-.flight-input.collapsed:hover .collapse-lens {
-  opacity: 1;
 }
 
 /* ========================================
@@ -1212,7 +772,6 @@ canvas {
   100% { opacity: 1; }
 }
 
-
 .share-icon {
   width: 18px;
   height: 18px;
@@ -1233,131 +792,12 @@ canvas {
   }
 }
 
-.copy-url-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  padding: 8px;
-  background: none;
-  cursor: pointer;
-  transition: opacity 0.2s ease;
-}
-
-.copy-url-icon-wrapper {
-  position: relative;
-  width: 20px;
-  height: 20px;
-}
-
-.copy-url-button .copy-url-icon {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 20px;
-  height: 20px;
-}
-
-/* Copy icon: default state */
-.copy-url-button .copy-url-icon--copy {
-  opacity: 0.5;
-  transition: opacity 0.15s ease;
-}
-
-@media (hover: hover) {
-  .copy-url-button:hover .copy-url-icon--copy {
-    opacity: 0.9;
-  }
-}
-
-/* Tick icon: hidden by default, stroke-dash for draw effect */
-.copy-url-button .copy-url-icon--tick {
-  opacity: 0;
-}
-
-.copy-url-button .copy-url-icon--tick path {
-  stroke-dasharray: 28;
-  stroke-dashoffset: 28;
-}
-
-/* Keyframe animation for copy → tick → copy sequence */
-@keyframes copyTickCopy {
-  0%   { opacity: 0.5; }
-  10%  { opacity: 0; }
-  88%  { opacity: 0; }
-  100% { opacity: 0.5; }
-}
-
-@keyframes copyTickCopyBW {
-  0%   { opacity: 0.6; }
-  10%  { opacity: 0; }
-  88%  { opacity: 0; }
-  100% { opacity: 0.6; }
-}
-
-@keyframes copyTickTick {
-  0%   { opacity: 0; }
-  12%  { opacity: 1; }
-  75%  { opacity: 1; }
-  88%  { opacity: 0; }
-  100% { opacity: 0; }
-}
-
-@keyframes copyTickDraw {
-  0%   { stroke-dashoffset: 28; }
-  12%  { stroke-dashoffset: 28; }
-  35%  { stroke-dashoffset: 0; }
-  100% { stroke-dashoffset: 0; }
-}
-
-.copy-url-button.animating .copy-url-icon--copy {
-  animation: copyTickCopy 1.55s ease forwards;
-  transition: none;
-}
-
-@media (hover: hover) {
-  .copy-url-button.animating:hover .copy-url-icon--copy {
-    opacity: 0;
-  }
-}
-
-.copy-url-button.animating .copy-url-icon--tick {
-  animation: copyTickTick 1.55s ease forwards;
-}
-
-.copy-url-button.animating .copy-url-icon--tick path {
-  animation: copyTickDraw 1.55s ease forwards;
-}
-
-/* BW mode */
-.bw-mode .copy-url-button .copy-url-icon--copy {
-  opacity: 0.6;
-}
-
-@media (hover: hover) {
-  .bw-mode .copy-url-button:hover .copy-url-icon--copy {
-    opacity: 1;
-  }
-}
-
-.bw-mode .copy-url-button.animating .copy-url-icon--copy {
-  animation: copyTickCopyBW 1.55s ease forwards;
-  transition: none;
-}
-
-@media (hover: hover) {
-  .bw-mode .copy-url-button.animating:hover .copy-url-icon--copy {
-    opacity: 0;
-  }
-}
-
 /* ========================================
    10. FLIGHT INPUT PANEL — PANEL HEADER
    ======================================== */
 
 .panel-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
   position: relative;
   height: 56px;
@@ -1365,71 +805,53 @@ canvas {
   margin: -16px -24px 12px -24px;
   padding: 16px 24px;
   border-radius: 24px 24px 0 0;
-  transition: background 0.3s ease,
-              margin 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              padding 0.35s cubic-bezier(0.4, 0, 0.2, 1),
-              height 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background 0.3s ease, margin var(--shape), padding var(--shape), height var(--shape), border-radius var(--shape);
 }
 
 .panel-header-search-icon {
   flex-shrink: 0;
+  margin-right: 16px;
   opacity: 0.85;
 }
 
+/* The name of the search, beside the icon of the closed panel */
 .collapsed-mode-label {
-  max-width: 0;
-  overflow: hidden;
+  margin-top: 1px;
   white-space: nowrap;
   pointer-events: none;
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 1px;
   text-transform: uppercase;
-  transform: translateX(10px);
-  transition: max-width 0.3s cubic-bezier(0.4, 0, 0.2, 1),
-              transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-/* Collapsed: show lens, fade out arrow */
-.flight-input.collapsed .collapse-arrow {
+  color: rgba(255, 255, 255, 0.7);
   opacity: 0;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-  pointer-events: none;
+  transition: color 0.2s ease, opacity 0.16s ease-in;
 }
 
-.flight-input.collapsed .collapse-lens {
-  display: block;
-}
-
-/* Expanded: show arrow, hide lens */
 .flight-input .collapse-arrow {
   display: block;
-  opacity: 1;
 }
 
-.flight-input .collapse-lens {
-  display: none;
-}
-
+/* Parts of the same width, whatever their word, and an outline that takes no room, so that the
+   indicator and the word in it have the same centre */
 .mode-toggle {
-  display: flex;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
   border-radius: 24px;
-  gap: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity 0.25s ease 0.2s;
 }
 
 .mode-toggle-indicator {
   position: absolute;
-  top: -1px;
-  left: -1px;
-  width: calc(50% + 1px);
-  height: calc(100% + 2px);
+  top: 0;
+  left: 0;
+  width: 50%;
+  height: 100%;
   box-sizing: border-box;
   border: 1px solid rgba(255, 255, 255, 0.8);
   border-radius: 24px;
@@ -1447,10 +869,39 @@ canvas {
   font-size: 12px;
   font-weight: 400;
   letter-spacing: 1.5px;
+  text-indent: 1.5px;      /* as much before the first letter as there is after the last one */
+  text-align: center;
   text-transform: uppercase;
-  padding: 8px 16px;
+  margin: 0;
+  padding: 9px 16px;
+  border: 0;
+  background: none;
   cursor: pointer;
   transition: color 0.25s ease;
+}
+
+.mode-toggle-btn::before {      /* easier to hit */
+  content: '';
+  position: absolute;
+  inset: -11px 0;
+}
+
+.mode-toggle-btn:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -4px;
+  border-radius: 24px;
+}
+
+.app:not(.bw-mode) .mode-toggle-btn:focus-visible {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.flight-input.collapsed:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.8);
+}
+
+.bw-mode .flight-input.collapsed:focus-visible {
+  outline: 2px solid var(--bw-border);
 }
 
 .mode-toggle-btn:hover {
@@ -1480,9 +931,9 @@ canvas {
   opacity: 0;
   max-height: 0;
   margin: 0;
-  overflow: hidden;
+  overflow: visible;      /* it gives up its room at once, and fades where it is */
   pointer-events: none;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.15s ease;
 }
 
 .panel-subtitle.faded {
@@ -1492,16 +943,7 @@ canvas {
 }
 
 .bw-mode .panel-subtitle {
-  color: var(--bw-text-tertiary);
-}
-
-.flight-input.collapsed .panel-subtitle {
-  opacity: 0;
-  max-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  transition: max-height 0.25s ease-in, opacity 0.2s ease-in, margin 0.25s ease-in;
+  color: var(--bw-text-primary);
 }
 
 .flight-input .collapse-button {
@@ -1519,8 +961,8 @@ canvas {
   position: absolute;
   right: 24px;
   flex-shrink: 0;
-  transition: color 0.2s, transform 0.3s ease;
-  transform: rotate(0deg);
+  transform: rotate(180deg);
+  transition: color 0.2s, opacity 0.25s ease 0.2s !important;
 }
 
 .flight-input .collapse-button:hover {
@@ -1554,17 +996,33 @@ canvas {
   opacity: 0.95;
 }
 
-/* Open state - rotate up */
-.flight-input .collapse-button:not(.collapsed) {
-  transform: rotate(180deg);
+/* What is below the header: one row, as high as what is in it, or nothing. It has the width of the
+   open panel all along, and the panel opens over it: otherwise its text wraps on the way, and the
+   height with it */
+.panel-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--shape), opacity 0.25s ease 0.2s;
 }
 
-.panel-content {
-  max-height: 500px;
-  opacity: 1;
-  overflow: visible;
-  transition: max-height 0.4s cubic-bezier(0.4, 0.0, 0.2, 1) 0.05s,
-              opacity 0.25s ease 0.47s;
+.panel-fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panel-fold.open > div {
+  overflow: visible;      /* for the list of airports */
+}
+
+.panel-body {
+  --width: calc(var(--panel-width) - 2 * var(--inset));
+  width: var(--width);
+  min-height: var(--least);
+  margin-inline: calc((100% - var(--width)) / 2);
+}
+
+.bw-mode .panel-body {
+  min-height: calc(var(--least) - 2px);      /* the outline */
 }
 
 /* ========================================
@@ -1641,14 +1099,6 @@ canvas {
   display: none;
 }
 
-.airport-columns.fading-out .column-label,
-.airport-columns.fading-out .input-group,
-.airport-columns.fading-out .airport-details,
-.airport-columns.fading-out .swap-airports-btn {
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
 .input-search-icon {
   position: absolute;
   left: 12px;
@@ -1666,8 +1116,20 @@ canvas {
   opacity: 1;
 }
 
+/* While typing, a city's name takes the place of the magnifying glass */
+.autocomplete-container.typing .input-search-icon {
+  opacity: 0;
+}
+
+.airport-columns .input-group .typing input {
+  --beside: 24px;      /* a long name takes the free space on both sides, up to the swap icon */
+  width: calc(100% + 2 * var(--beside));
+  margin-inline: calc(-1 * var(--beside));
+  padding-inline: 4px;
+}
+
 .bw-mode .input-search-icon {
-  color: rgba(40, 40, 40, 0.3);
+  color: var(--bw-text-off);
 }
 
 .airport-columns.route-mode .input-search-icon {
@@ -1720,7 +1182,7 @@ canvas {
 }
 
 .bw-mode .carousel-word {
-  color: rgba(40, 40, 40, 0.3);
+  color: var(--bw-text-off);
 }
 
 .callsign-input-column .carousel-words {
@@ -1752,7 +1214,6 @@ canvas {
   background: transparent !important;
   outline: none;
 }
-
 
 .airport-details {
   display: flex;
@@ -1789,6 +1250,13 @@ canvas {
   border-radius: 8px;
 }
 
+/* Only codes are large: what is typed in their place can be a long name */
+.airport-columns.route-mode .input-group input:not(.has-clear) {
+  height: 76px;      /* as with a code */
+  font-size: 24px;
+  letter-spacing: 0.5px;
+}
+
 .callsign-airport-code {
   font-family: 'ABCReproMono', monospace;
   font-size: 48px;
@@ -1812,10 +1280,6 @@ canvas {
   text-align: center;
   font-size: 24px;
   font-family: 'ABCReproMono', monospace;
-}
-
-.callsign-input-column .autocomplete-name {
-  opacity: 0.45;
 }
 
 /* Always show clear button in callsign input (not just on hover) */
@@ -1843,7 +1307,7 @@ canvas {
   text-transform: uppercase;
   letter-spacing: 1px;
   margin: 0 0 -2px 0;
-  animation: cascadeIn 0.4s ease 0.05s both;
+  animation: cascadeIn 0.4s ease 0.05s backwards;
 }
 
 .callsign-result-clear {
@@ -1881,12 +1345,13 @@ canvas {
 }
 
 .bw-mode .callsign-result-clear {
-  background: rgba(40, 40, 40, 0.2) !important;
-  color: rgba(40, 40, 40, 0.85) !important;
+  background: var(--bw-bg-hover) !important;
+  color: var(--bw-text-primary) !important;
 }
 
 .bw-mode .callsign-result-clear:hover {
-  background: rgba(40, 40, 40, 0.4) !important;
+  background: var(--bw-border) !important;
+  color: var(--bw-bg-panel) !important;
 }
 
 .bw-mode .callsign-result-label {
@@ -1909,6 +1374,9 @@ canvas {
 }
 
 .callsign-error-back {
+  padding: 0;
+  border: 0;
+  background: none;
   font-size: 12px;
   font-weight: 400;
   color: rgba(255, 255, 255, 0.5);
@@ -1938,53 +1406,73 @@ canvas {
 }
 
 .airport-columns.route-mode .column-label {
-  animation: cascadeIn 0.4s ease 0.1s both;
+  animation: cascadeIn 0.4s ease 0.1s backwards;
 }
 
 .airport-columns.route-mode .input-group {
-  animation: cascadeIn 0.4s ease 0.25s both;
+  animation: cascadeIn 0.4s ease 0.25s backwards;
 }
 
 .airport-columns.route-mode .airport-details {
   margin-top: 2px;
-  animation: cascadeIn 0.4s ease 0.4s both;
+  animation: cascadeIn 0.4s ease 0.4s backwards;
 }
 
 .airport-columns.route-mode .swap-airports-btn {
-  animation: cascadeIn 0.4s ease 0.3s both;
+  animation: cascadeIn 0.4s ease 0.3s backwards;
 }
 
 /* Callsign idle — cascade on mount (switching from route → flight) */
 .callsign-input-columns .column-label {
-  animation: cascadeIn 0.4s ease 0.1s both;
+  animation: cascadeIn 0.4s ease 0.1s backwards;
 }
 
 .callsign-input-columns .input-group {
-  animation: cascadeIn 0.4s ease 0.25s both;
+  animation: cascadeIn 0.4s ease 0.25s backwards;
 }
 
 .callsign-find-row {
-  animation: cascadeIn 0.4s ease 0.35s both;
+  animation: cascadeIn 0.4s ease 0.35s backwards;
 }
 
 /* Callsign error — cascade on mount */
 .callsign-error .callsign-error-message {
-  animation: cascadeIn 0.4s ease 0.1s both;
+  animation: cascadeIn 0.4s ease 0.1s backwards;
 }
 
 .callsign-error .callsign-error-back {
-  animation: cascadeIn 0.4s ease 0.25s both;
+  animation: cascadeIn 0.4s ease 0.25s backwards;
 }
 
+/* To each element's own opacity. Always with `backwards`, not `both`: an animation that stays on
+   keeps the element in a layer of its own, and the list of airports would end up below it */
 @keyframes cascadeIn {
   from {
     opacity: 0;
     transform: translateY(6px);
   }
+}
+
+/* And the way out, in FadesOut.jsx: the same backwards, and quicker */
+@keyframes cascadeOut {
   to {
-    opacity: 1;
-    transform: translateY(0);
+    opacity: 0;
+    transform: translateY(6px);
   }
+}
+
+.leaving .datetime-pill,
+.leaving .calculate-pill,
+.flight-input-wrapper .leaving .route-flights {
+  animation: cascadeOut 0.16s ease-in forwards;
+}
+
+/* Out of the way of what stays below it, in the place where it was */
+.leaving:has(+ .fades-out:not(.leaving)) {
+  position: absolute;
+  left: 50%;
+  width: var(--panel-width);
+  margin-left: calc(var(--panel-width) / -2);
 }
 
 /* ========================================
@@ -1995,29 +1483,32 @@ canvas {
   display: flex;
   gap: 12px;
   margin-top: 12px;
-  width: 440px;
+  width: var(--panel-width);
   z-index: 1;
-  opacity: 0;
-  pointer-events: none;
 }
 
-.flight-action-row.visible {
-  opacity: 1;
-  pointer-events: auto;
+/* Start shares the row with the date */
+.flight-action-row .fades-out {
+  display: contents;
 }
 
 .datetime-pill {
   flex: 3;
   max-width: 67%;
   background: rgba(30, 30, 30, 0.3);
-  backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   border: none;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
   border-radius: 32px;
   padding: 12px 20px;
   position: relative;
   will-change: backdrop-filter;
+}
+
+/* On the pills and not on the row: glass doesn't blur what is behind it while its parent is fading */
+.datetime-pill {
+  animation: cascadeIn 0.4s ease backwards;
 }
 
 .datetime-display {
@@ -2046,8 +1537,8 @@ canvas {
 .calculate-pill {
   flex: 1;
   background: rgba(30, 30, 30, 0.3);
-  backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
   border-radius: 32px;
@@ -2060,6 +1551,7 @@ canvas {
   cursor: pointer;
   transition: border-color 0.2s ease;
   will-change: backdrop-filter;
+  animation: cascadeIn 0.4s ease backwards;
 }
 
 .calculate-pill:hover {
@@ -2077,7 +1569,7 @@ canvas {
 }
 
 .calculate-pill--loading {
-  animation: pill-pulse 1.2s ease-in-out infinite;
+  animation: cascadeIn 0.4s ease backwards, pill-pulse 1.2s ease-in-out infinite;      /* the first is over by then; without it, it would start again afterwards */
   cursor: default;
 }
 
@@ -2093,162 +1585,6 @@ canvas {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 200px; 
-}
-
-/* ========================================
-   14. TOGGLE OVERLAYS
-   ======================================== */
-
-.airport-toggle-overlay {
-  bottom: 230px;
-}
-
-.airport-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.airport-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.graticule-toggle-overlay {
-  bottom: 80px;
-}
-
-.graticule-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.graticule-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.timezone-toggle-overlay {
-  bottom: 140px;
-}
-
-.timezone-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.timezone-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.fir-toggle-overlay {
-  bottom: 110px;
-}
-
-.fir-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.fir-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.twilight-toggle-overlay {
-  bottom: 200px;
-}
-
-.twilight-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.twilight-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-}
-
-.moon-toggle-overlay {
-  bottom: 170px;
-}
-
-.moon-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.moon-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.airport-toggle-overlay label,
-.graticule-toggle-overlay label,
-.timezone-toggle-overlay label,
-.twilight-toggle-overlay label,
-.fir-toggle-overlay label,
-.moon-toggle-overlay label {
-  color: rgba(255, 255, 255, 0.5);
-  transition: color 0.2s;
-}
-
-.airport-toggle-overlay label:hover,
-.graticule-toggle-overlay label:hover,
-.timezone-toggle-overlay label:hover,
-.twilight-toggle-overlay label:hover,
-.fir-toggle-overlay label:hover,
-.moon-toggle-overlay label:hover {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.airport-toggle-overlay label:has(input:checked),
-.graticule-toggle-overlay label:has(input:checked),
-.timezone-toggle-overlay label:has(input:checked),
-.twilight-toggle-overlay label:has(input:checked),
-.fir-toggle-overlay label:has(input:checked),
-.moon-toggle-overlay label:has(input:checked) {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.key-circle {
-  font-feature-settings: "ss16";
-  font-size: 20px;
-  font-weight: 240;
-}
-
-.toggle-label-text {
-  position: relative;
-  top: -2px;
 }
 
 /* ========================================
@@ -2277,6 +1613,66 @@ canvas {
   color: rgba(255, 255, 255, 0.5);
 }
 
+.footer-info.footer-share {
+  left: auto;
+  right: max(32px, env(safe-area-inset-right));
+  z-index: 12;      /* over the slider of SideMenu.css */
+}
+
+/* Shares the link. The answer takes the place of the words, from the right */
+.share-link {
+  position: relative;
+  padding: 0;
+  border: none;
+  background: none;
+  color: rgba(255, 255, 255, 0.3);
+  font: inherit;
+  text-align: right;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.4s ease;
+}
+
+.footer-share .share-link::before {      /* easier to hit */
+  content: '';
+  position: absolute;
+  inset: -12px -16px;
+}
+
+.side-menu.open ~ .footer-share .share-link,
+.share-link.landed,
+.share-link:hover {
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.share-link:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+.share-link span {
+  transition: opacity 0.2s ease;
+}
+
+.share-link-answer {
+  position: absolute;
+  right: 0;
+  color: rgba(255, 255, 255, 0.8);
+  opacity: 0;
+}
+
+.share-link.copied .share-link-label { opacity: 0; }
+.share-link.copied .share-link-answer { opacity: 1; }
+
+.bw-mode .share-link,
+.bw-mode .side-menu.open ~ .footer-share .share-link,
+.bw-mode .share-link-answer { color: var(--bw-text-primary); }
+.bw-mode .share-link:hover .share-link-label {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .footer-info .github-icon {
   width: 12px;
   height: 12px;
@@ -2286,8 +1682,119 @@ canvas {
   /* transform: translateY(1px); */
 }
 
-.footer-info .separator {
-  margin: 0 6px;
+.footer-info .apart {
+  margin-left: 19px;
+}
+
+/* The name of the time zone or airspace under the mouse: the glass of the panels, like the labels on the globe */
+.globe-tooltip {
+  display: none;
+  position: fixed;
+  z-index: 1000;
+  padding: 3px 10px 4px;
+  border-radius: 12px;
+  background: rgba(30, 30, 30, 0.25);
+  -webkit-backdrop-filter: blur(15px);
+  backdrop-filter: blur(15px);
+  box-shadow: 0 3px 16px rgba(0, 0, 0, 0.2);
+  font-size: 11px;
+  white-space: nowrap;
+  color: #fff;
+  pointer-events: none;
+}
+
+.bw-mode .globe-tooltip {
+  color: var(--bw-text-dark);
+}
+
+/* What the opening flight is, at the foot of the globe. A click searches it */
+.opening-note {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  min-width: 272px;
+  margin: 0;
+  padding: 9px 22px 10px;
+  border: none;
+  border-radius: 32px;
+  background: rgba(30, 30, 30, 0.3);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.85);
+  opacity: 0;
+  visibility: hidden;
+  cursor: pointer;
+  transition: opacity 0.8s ease, visibility 0s 0.8s, color 0.2s ease, background-color 0.2s ease;
+}
+
+.opening-note.visible {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.opening-note:disabled {
+  cursor: default;
+}
+
+.opening-note span {
+  display: block;
+}
+
+.opening-note span + span {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.opening-note:focus-visible {
+  outline: 1px solid rgba(255, 255, 255, 0.6);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .opening-note:not(:disabled):hover {
+    background: rgba(70, 70, 70, 0.4);
+    color: #fff;
+  }
+}
+
+.app.menu-open .opening-note {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Phones held sideways: the panel needs that space */
+@media (max-height: 520px) {
+  .opening-note {
+    display: none;
+  }
+}
+
+.bw-mode .opening-note {
+  color: var(--bw-text-primary);
+}
+
+.bw-mode .opening-note span + span {
+  color: var(--bw-text-secondary);
+}
+
+.bw-mode .opening-note:focus-visible {
+  outline-color: rgba(0, 0, 0, 0.5);
+}
+
+@media (hover: hover) {
+  .bw-mode .opening-note:not(:disabled):hover {
+    background: var(--bw-bg-hover);
+    color: var(--bw-text-primary);
+  }
 }
 
 .route-plane-icon {
@@ -2331,318 +1838,17 @@ canvas {
 }
 
 /* BW mode torch colors */
-.bw-mode .tagline-daylight {
-  background: radial-gradient(circle 80px at var(--torch-x) var(--torch-y), var(--path-day-color) 0%, var(--bw-text-secondary) 60%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.bw-mode .tagline-twilight {
-  background: radial-gradient(circle 80px at var(--torch-x) var(--torch-y), var(--path-twilight-warm) 0%, var(--bw-text-secondary) 60%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
+/* No light in paper mode: it would be white on white */
+.bw-mode .tagline-daylight,
+.bw-mode .tagline-twilight,
 .bw-mode .tagline-darkness {
-  background: radial-gradient(circle 80px at var(--torch-x) var(--torch-y), var(--path-night-color) 0%, var(--bw-text-secondary) 60%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  background: none;
+  -webkit-text-fill-color: currentColor;
   filter: none;
 }
 
 /* ========================================
-   17. NAVIGATION ACCORDION (desktop)
-   ======================================== */
-
-.nav-chevron {
-  flex-shrink: 0;
-  opacity: 0;
-  transition: transform 0.2s ease, opacity 0.2s;
-  transform: rotate(0deg);
-  margin-left: 5px;
-  vertical-align: middle;
-}
-
-.nav-chevron.open {
-  transform: rotate(180deg);
-  opacity: 1;
-}
-
-.nav-link:hover .nav-chevron {
-  opacity: 1;
-}
-
-.bw-mode .nav-chevron {
-  color: var(--bw-text-secondary);
-}
-
-.nav-tagline {
-  margin: 12px 0 18px 0;
-  padding: 0;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.bw-mode .nav-tagline {
-  color: var(--bw-text-secondary);
-}
-
-.nav-accordion {
-  position: absolute;
-  top: 92px;
-  left: 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  pointer-events: all;
-  z-index: 100;
-  max-width: 260px;
-  align-items: flex-start;
-}
-
-.nav-link {
-  background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 13px;
-  cursor: pointer;
-  padding: 4px 0;
-  text-align: left;
-  transition: color 0.2s;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.nav-link:hover {
-  color: rgba(255, 255, 255, 1);
-}
-
-.accordion-content {
-  background: none;
-  backdrop-filter: none;
-  border: none;
-  border-radius: 0;
-  padding: 0;
-  padding-left: 12px;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 13px; 
-  line-height: 1.5;
-  overflow: hidden;
-  animation: accordionExpandDesktop 0.3s ease forwards;
-}
-
-@keyframes accordionExpandDesktop {
-  from { max-height: 0; opacity: 0; }
-  to { max-height: 800px; opacity: 1; }
-}
-
-/* Links inside accordion content */
-.accordion-content a {
-  color: rgba(255, 255, 255, 0.5);
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.accordion-content a:hover {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.accordion-content > *:first-child {
-  margin-top: 0;
-}
-
-.bw-mode .accordion-content a {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .accordion-content a:hover {
-  color: var(--bw-text-secondary);
-}
-
-/* Links inside mobile accordion content */
-.mobile-menu-accordion a {
-  color: rgba(255, 255, 255, 0.5);
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.mobile-menu-accordion a:hover {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.bw-mode .mobile-menu-accordion a {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .mobile-menu-accordion a:hover {
-  color: var(--bw-text-secondary);
-}
-
-.mobile-menu-accordion > *:first-child {
-  margin-top: 0;
-}
-
-.accordion-content h1 {
-  font-size: 16px;
-  margin: 0 0 12px 0;
-  color: #fff;
-}
-
-.accordion-content h2 {
-  font-size: 13px;
-  margin: 15px 0 8px 0;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.accordion-content p {
-  margin: 0 0 10px 0;
-}
-
-.accordion-content ul {
-  margin: 0 0 10px 20px;
-  padding: 0;
-}
-
-.accordion-content li {
-  margin-bottom: 5px;
-}
-
-.accordion-content.closing {
-  animation: accordionCollapseDesktop 0.25s ease forwards;
-  overflow: hidden;
-}
-
-@keyframes accordionCollapseDesktop {
-  from { max-height: 800px; opacity: 1; }
-  to { max-height: 0; opacity: 0; }
-}
-
-.accordion-content .accordion-less {
-  margin-left: -12px;
-}
-
-.accordion-less {
-  margin-bottom: 0;
-}
-
-.bw-toggle-overlay {
-  position: absolute;
-  bottom: 310px;
-  left: 28px;
-  pointer-events: all;
-}
-
-.bw-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  cursor: pointer;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.5);
-  transition: color 0.2s;
-}
-
-.bw-toggle-overlay input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-}
-
-.follow-toggle-overlay {
-  position: absolute;
-  bottom: 280px;
-  left: 28px;
-  pointer-events: all;
-}
-
-.follow-toggle-overlay label {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  cursor: pointer;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.5);
-  transition: color 0.2s;
-}
-
-.follow-toggle-overlay label:has(input:disabled) {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.follow-toggle-overlay input[type="checkbox"]:disabled + .toggle-slider {
-  background-color: rgba(255, 255, 255, 0.15);
-  opacity: 0.4;
-}
-
-.follow-toggle-overlay input[type="checkbox"]:disabled + .toggle-slider:before {
-  background-color: rgba(255, 255, 255, 0.4);
-}
-
-.bw-toggle-overlay label:hover,
-.follow-toggle-overlay label:hover {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.bw-toggle-overlay label:has(input:checked),
-.follow-toggle-overlay label:has(input:checked) {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.toggle-switch {
-  position: relative;
-  width: 32px;
-  height: 18px;
-  display: inline-block;
-}
-
-.toggle-switch input {
-  opacity: 0;
-  width: 0;
-  height: 0;
-}
-
-.toggle-slider {
-  position: absolute;
-  cursor: pointer;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: rgba(255, 255, 255, 0.3);
-  transition: 0.3s;
-  border-radius: 24px;
-}
-
-.toggle-slider:before {
-  position: absolute;
-  content: "";
-  height: 14px;
-  width: 14px;
-  left: 2px;
-  bottom: 2px;
-  background-color: white;
-  transition: 0.3s;
-  border-radius: 50%;
-}
-
-
-.toggle-switch input:checked + .toggle-slider {
-  background-color: #111111;
-}
-
-.toggle-switch input:checked + .toggle-slider:before {
-  transform: translateX(14px);
-}
-
-/* ========================================
-   18. MOBILE MENU & HAMBURGER
+   17. MOBILE MENU & HAMBURGER
    ======================================== */
 
 /* Hamburger menu button */
@@ -2664,7 +1870,6 @@ canvas {
   padding: 0;
 }
 
-
 /* Center hamburger with search panel on tablet */
 @media (min-width: 601px) and (max-width: 768px) {
   .hamburger-button {
@@ -2677,11 +1882,7 @@ canvas {
 }
 
 .bw-mode .hamburger-button {
-  color: rgba(40, 40, 40, 0.9);
-}
-
-.bw-mode .hamburger-button:hover {
-  color: rgba(40, 40, 40, 1);
+  color: var(--bw-text-primary);
 }
 
 /* Mobile menu overlay */
@@ -2708,8 +1909,8 @@ canvas {
   max-width: 80vw;
   height: 100dvh;
   background: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(30px);
   -webkit-backdrop-filter: blur(30px);
+  backdrop-filter: blur(30px);
   border-left: 1px solid rgba(255, 255, 255, 0.2);
   overflow-y: auto;
   animation: slideInRight 0.3s ease;
@@ -2809,160 +2010,7 @@ canvas {
   margin-bottom: 12px;
 }
 
-.mobile-menu-link {
-  display: block;
-  width: 100%;
-  padding: 10px 16px 10px 20px;
-  background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 14px;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 8px;
-  transition: background 0.2s;
-  margin-bottom: 4px;
-}
-
-.mobile-menu-link:hover {
-  background: none;
-}
-
-.bw-mode .mobile-menu-link {
-  color: rgba(40, 40, 40, 0.9);
-}
-
-.bw-mode .mobile-menu-link:hover {
-  background: rgba(40, 40, 40, 0.08);
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .bw-mode .mobile-menu-link:hover {
-    background: none;
-  }
-}
-
-.mobile-menu-accordion {
-  padding: 8px 16px 36px 42px;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 14px;
-  line-height: 1.6;
-  margin-bottom: 0;
-  max-height: 0;
-  opacity: 0;
-  animation: accordionOpen 0.4s ease forwards;
-}
-
-.mobile-menu-accordion .accordion-less {
-  margin-left: -22px !important;
-}
-
 /* Mobile tagline */
-.mobile-menu-tagline {
-  margin: 0 0 4px 0;
-  padding: 10px 16px 10px 20px;
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 16px;
-  line-height: 1.5;
-}
-
-.bw-mode .mobile-menu-tagline {
-  color: rgba(40, 40, 40, 0.7);
-}
-
-@keyframes accordionOpen {
-  from { max-height: 0; opacity: 0; overflow: hidden; }
-  to { max-height: 600px; opacity: 1; overflow: visible; }
-}
-
-.bw-mode .mobile-menu-accordion {
-  color: rgba(40, 40, 40, 0.8);
-}
-
-.mobile-menu-accordion h1 {
-  font-size: 16px;
-  margin: 0 0 8px 0;
-  color: #fff;
-}
-
-.bw-mode .mobile-menu-accordion h1 {
-  color: rgba(40, 40, 40, 0.9);
-}
-
-.mobile-menu-accordion h2 {
-  font-size: 14px;
-  margin: 12px 0 6px 0;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.bw-mode .mobile-menu-accordion h2 {
-  color: rgba(40, 40, 40, 0.85);
-}
-
-.mobile-menu-accordion p {
-  margin: 0 0 8px 0;
-}
-
-.mobile-menu-accordion > *:last-child {
-  margin-bottom: 0;
-}
-
-.mobile-menu-about {
-  padding: 10px 16px 4px 20px;
-  color: rgba(255, 255, 255, 0.8);
-  font-size: 16px;
-  line-height: 1.6;
-}
-
-.mobile-menu-about h1 {
-  font-size: 16px;
-  margin: 0 0 8px 0;
-  color: #fff;
-}
-
-.mobile-menu-about h2 {
-  font-size: 14px;
-  margin: 12px 0 6px 0;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.mobile-menu-about p {
-  margin: 0 0 8px 0;
-}
-
-.mobile-menu-about > *:first-child {
-  margin-top: 0;
-}
-
-.mobile-menu-about a {
-  color: rgba(255, 255, 255, 0.5);
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.mobile-menu-about a:hover {
-  color: rgba(255, 255, 255, 0.8);
-}
-
-.bw-mode .mobile-menu-about {
-  color: rgba(40, 40, 40, 0.8);
-}
-
-.bw-mode .mobile-menu-about h1 {
-  color: rgba(40, 40, 40, 0.9);
-}
-
-.bw-mode .mobile-menu-about h2 {
-  color: rgba(40, 40, 40, 0.85);
-}
-
-.bw-mode .mobile-menu-about a {
-  color: var(--bw-text-tertiary);
-}
-
-.bw-mode .mobile-menu-about a:hover {
-  color: var(--bw-text-secondary);
-}
 
 /* Mobile menu divider */
 .mobile-menu-divider {
@@ -2975,53 +2023,6 @@ canvas {
 
 .bw-mode .mobile-menu-divider {
   background: rgba(40, 40, 40, 0.2);
-}
-
-/* Mobile menu toggles section */
-.mobile-menu-toggles {
-  padding: 4px 0 16px 0;
-}
-
-.mobile-menu-toggle-item {
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px 8px 32px;
-  cursor: pointer;
-  border-radius: 8px;
-  transition: background 0.2s, opacity 0.3s ease;
-  margin-bottom: 4px;
-}
-
-.mobile-menu-toggle-item:hover {
-  background: none;
-}
-
-.bw-mode .mobile-menu-toggle-item:hover {
-  background: none;
-}
-
-.mobile-menu-toggle-item input[type="checkbox"] {
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
-  accent-color: #2d2e2f;
-  flex-shrink: 0;  /* Prevent checkbox from shrinking */
-  order: -1;  /* Ensure checkbox comes first */
-}
-
-.bw-mode .mobile-menu-toggle-item input[type="checkbox"] {
-  accent-color: #282828;
-}
-
-.mobile-menu-toggle-item span {
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 13px;
-}
-
-.bw-mode .mobile-menu-toggle-item span {
-  color: rgba(40, 40, 40, 0.9);
 }
 
 /* Mobile menu footer */
@@ -3037,11 +2038,6 @@ canvas {
   transition: opacity 0.3s ease;
 }
 
-.bw-mode .mobile-menu-footer {
-  color: rgba(40, 40, 40, 0.5);
-  border-top-color: rgba(40, 40, 40, 0.2);
-}
-
 .mobile-menu-footer .github-icon {
   width: 12px;
   height: 12px;
@@ -3055,24 +2051,21 @@ canvas {
   transition: color 0.2s;
 }
 
-.bw-mode .mobile-menu-footer a {
-  color: rgba(40, 40, 40, 0.3);
-}
-
 .mobile-menu-footer a:hover {
   color: rgba(255, 255, 255, 0.5);
 }
 
-.bw-mode .mobile-menu-footer a:hover {
-  color: rgba(40, 40, 40, 0.5);
+.mobile-menu-footer .apart {
+  margin-left: 19px;
 }
 
-.mobile-menu-footer .separator {
-  margin: 0 6px;
+.mobile-menu-footer .share-link {
+  margin: -12px 0 -12px auto;
+  padding: 12px 0 12px 12px;
 }
 
 /* ========================================
-   19. MEDIA: TABLET (max-width: 768px)
+   18. MEDIA: TABLET (max-width: 768px)
    ======================================== */
 
 @media (max-width: 768px) {
@@ -3086,28 +2079,34 @@ canvas {
     height: 30px;
   }
   
-  /* Nav accordion - narrower */
-  .nav-accordion {
-    top: 60px;
-    left: 16px;
-    max-width: 220px;
-  }
-  
   /* Flight input panel - narrower */
+  .app {
+    --panel-width: 340px;
+  }
+
   .flight-input {
-    width: 340px;
-    top: 16px;
-    padding: 18px;
+    --inset: 18px;
+    --least: 180px;
+    padding-block: 18px;
+  }
+
+  .datetime-pill {
+    max-width: 70%;
+    padding-inline: 16px;
+  }
+
+  .calculate-pill {
+    padding-inline: 12px;
+  }
+
+  .datetime-year {
+    display: none;
   }
 
   .panel-header {
     margin: -18px -18px 16px -18px;
     padding: 16px 18px;
     border-radius: 24px 24px 0 0;
-  }
-
-  .flight-input.collapsed .panel-header {
-    margin: -8px -18px -6px -18px;
   }
 
   .flight-input.fading {
@@ -3121,28 +2120,19 @@ canvas {
   }
   
   .flight-input.collapsed {
-    width: auto;
-    min-width: 200px;
-    padding: 8px 18px;  /* Mobile-only tight padding */
-    border-radius: 28px;
+    width: 132px;
+    padding: 14px 24px;
   }
 
-  /* Animation controls - narrower */
-  .animation-controls {
-    min-width: 340px;
-    bottom: 16px;
-    padding: 20px 16px 14px;
-  }
-  
-  .time-value {
-    font-size: 28px;
-  }
-  
   /* Footer - smaller text */
   .footer-info {
     font-size: 10px;
     bottom: 16px;
     left: 16px;
+  }
+
+  .footer-info.footer-share {
+    right: max(16px, env(safe-area-inset-right));
   }
   
   .footer-info .github-icon {
@@ -3161,13 +2151,14 @@ canvas {
 }
 
 /* ========================================
-   20. MEDIA: MOBILE (max-width: 600px)
+   19. MEDIA: MOBILE (max-width: 600px)
    ======================================== */
 
 @media (max-width: 600px) {
 
   /* Fix Safari mobile viewport - full screen */
 .app {
+  --panel-width: min(100vw - 32px, 356px);
   width: 100vw;
   height: 100vh;
   height: 100dvh;
@@ -3196,16 +2187,6 @@ canvas {
     margin-top: 2px; 
   }
   
-  /* Nav accordion - hide on mobile */
-  .nav-accordion {
-    display: none;
-  }
-
-  .mobile-menu-accordion .accordion-less {
-  padding-left: 0;
-  margin-left: -26px;
-  }
-  
   /* Hamburger button - right aligned */
   .hamburger-button {
   display: flex;
@@ -3229,7 +2210,7 @@ canvas {
   .flight-input-wrapper.collapsed {
     top: 22px;
     left: auto;
-    right: 108px;
+    right: 64px;
     transform: none;
   }
 
@@ -3251,13 +2232,8 @@ canvas {
     width: 44px;
     height: 44px;
     background: none;
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
-  }
-
-  .share-actions .copy-url-button {
-    width: 44px;
-    height: 44px;
+    backdrop-filter: none;
   }
 
   .share-actions .share-button .share-icon {
@@ -3265,29 +2241,18 @@ canvas {
     height: 20px;
   }
 
-  .share-actions .copy-url-icon-wrapper {
-    width: 20px;
-    height: 20px;
-  }
-
-  .share-actions .copy-url-button .copy-url-icon {
-    width: 20px;
-    height: 20px;
-  }
-
   .bw-mode .share-button {
     background: none;
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .flight-input {
-    width: calc(100vw - 36px);
-    max-width: 356px;
     top: auto;
+    --inset: 20px;
+    --least: 155px;      /* with the city of one airport, the most it holds */
     padding: 16px 20px 8px !important;
     border-radius: 24px;
-    min-height: 230px;
     transition: opacity 0.2s ease !important;
     z-index: 300;
   }
@@ -3296,7 +2261,6 @@ canvas {
     width: fit-content !important;
     min-width: 0 !important;
     max-width: none !important;
-    min-height: 0 !important;
     padding: 10px 14px !important;
     border-radius: 48px !important;
     box-shadow: none !important;
@@ -3341,8 +2305,7 @@ canvas {
   }
 
   .flight-input.collapsed .collapse-button,
-  .flight-input.collapsed .panel-content,
-  .flight-input.collapsed .panel-subtitle {
+  .flight-input.collapsed .panel-fold {
     display: none !important;
   }
 
@@ -3351,11 +2314,7 @@ canvas {
     transition: opacity 0.2s ease !important;
   }
 
-  .flight-input.collapsed .panel-content {
-    transition: none !important;
-  }
-
-  .flight-input .panel-content {
+  .flight-input .panel-fold {
     transition: none !important;
   }
 
@@ -3378,10 +2337,6 @@ canvas {
     width: auto;
     flex-direction: row;
     gap: 12px;
-  }
-
-  .flight-input-wrapper.collapsed .flight-action-row {
-    display: none;
   }
 
   .datetime-pill {
@@ -3451,6 +2406,15 @@ canvas {
     font-size: 40px;
   }
 
+  .airport-columns.route-mode .input-group input:not(.has-clear) {
+    height: 65px;
+    font-size: 18px;
+  }
+
+  .airport-columns .input-group .typing input {
+    --beside: 16px;
+  }
+
   .callsign-airport-code {
     font-size: 40px;
   }
@@ -3469,7 +2433,7 @@ canvas {
   }
 
   .panel-subtitle {
-    transition: none !important;
+    transition: opacity 0.15s ease !important;
     font-size: 12px;
     margin: 0 0 24px 0;
     padding: 0;
@@ -3513,14 +2477,12 @@ canvas {
     }
   }
 
-  .bw-mode .subtitle-daylight {
-    background-image: linear-gradient(90deg, var(--bw-text-secondary) 0%, var(--bw-text-secondary) 40%, var(--path-day-color) 50%, rgb(220, 220, 220) 55%, var(--bw-text-secondary) 65%, var(--bw-text-secondary) 100%);
-    filter: brightness(0.9);
-  }
-
+  .bw-mode .subtitle-daylight,
+  .bw-mode .subtitle-twilight,
   .bw-mode .subtitle-darkness {
-    background-image: linear-gradient(90deg, var(--bw-text-secondary) 0%, var(--bw-text-secondary) 40%, rgb(80, 80, 80) 48%, var(--path-night-color) 55%, var(--bw-text-secondary) 65%, var(--bw-text-secondary) 100%);
-    filter: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+    animation: none;
   }
 
   /* Header elements - visually centered */  
@@ -3555,82 +2517,14 @@ canvas {
   
   /* Autocomplete dropdown - constrain to viewport */
   .autocomplete-dropdown {
-    max-height: 180px;
-  }
-  
-  /* Animation controls - keep horizontal layout like desktop but smaller */
-  .animation-controls {
-    min-width: 0 !important;
-    width: calc(100vw - 36px);
-    max-width: 356px;
-    bottom: 12px;
-    padding: 10px 13px 10px !important;
-  }
-  
-  .animation-header {
-    flex-direction: row;
-    gap: 0px;
-    align-items: flex-start;
-    justify-content: space-between;
-  }
-  
-  .airport-time-left,
-  .airport-time-right {
-    flex-direction: column;
-    gap: 1px;
-    min-width: 80px;
-    padding-top: 18px;
-  }
-  
-  .airport-time-left {
-    align-items: flex-start;
-  }
-  
-  .airport-time-right {
-    align-items: flex-end;
-  }
-  
-  .airport-code {
-    font-size: 11px;
-    order: 1;
-    align-self: center;
-  }
-  
-  .time-value {
-    font-size: 22px;
-    order: 2;
-    align-self: center;
-  }
-  
-  .airport-date {
-    font-size: 11px;
-    order: 3;
-    align-self: center;
-  }
-  
-  .flight-info-center {
-    flex: 0 1 auto;
-    min-width: 0;
-    margin-top: 2px;
-    align-self: flex-start;
-  }
-
-  .stats-hint-line {
-    margin-bottom: 4px;
-  }
-
-  .animation-route {
-    font-size: 14px;
-    gap: 5px;
-    white-space: nowrap;
-    margin-top: 4px;;
+    max-height: 190px;
   }
   
   .route-plane-icon {
     width: 16px;
     height: 16px;
   }
-  
+
   .callsign-enter-btn {
     right: 56px;
     top: 22px;
@@ -3649,156 +2543,76 @@ canvas {
     animation: none !important;
   }
 
-  .animation-distance {
-    font-size: 11px;
-    margin-top: 10px;
-    margin-bottom: 0;
-  }
-  
-  .animation-time {
-    font-size: 11px;
-  }
-  
-  /* Slider - slightly smaller */
-  .curved-slider {
-    height: 70px;
-  }
-  
-  .slider-icon {
-    width: 14px;
-    height: 14px;
-  }
-  
-  .play-button {
-    font-family: 'ABCRepro', sans-serif;
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 1px;
-    padding: 9px 20px;
-  }
-  
-  /* Hide toggles on mobile - now in hamburger menu */
-  .airport-toggle-overlay,
-  .graticule-toggle-overlay,
-  .timezone-toggle-overlay,
-  .twilight-toggle-overlay,
-  .fir-toggle-overlay,
-  .moon-toggle-overlay {
-    display: none;
-  }
-
-  .toggle-overlay label {
-    font-size: 12px;
-  }
-
-  /* Dynamic toggle positions - bottom by default */
-  .bw-toggle-overlay {
-    top: auto !important;
-    bottom: 28px !important;
-    left: auto !important;
-    right: 16px !important;
-    transition: opacity 0.3s ease, bottom 0.3s ease;
-  }
-
-  .follow-toggle-overlay {
-    top: auto !important;
-    bottom: 62px !important;
-    left: auto !important;
-    right: 16px !important;
-    transition: opacity 0.3s ease, bottom 0.3s ease;
-  }
-
-  .app.has-flight .bw-toggle-overlay {
-    bottom: 260px !important;
-    transition: bottom 0.3s ease !important;
-  }
-
-  .app.has-flight .follow-toggle-overlay {
-    bottom: 294px !important;
-    transition: bottom 0.3s ease !important;
-  }
-
-  .app.has-flight.stats-visible .bw-toggle-overlay {
-    bottom: 310px !important;
-  }
-
-  .app.has-flight.stats-visible .follow-toggle-overlay {
-    bottom: 344px !important;
-  }
-
-  .bw-toggle-overlay label,
-  .follow-toggle-overlay label {
-    flex-direction: row-reverse;
-    gap: 8px;
-  }
-
   /* Hide footer on mobile - now in hamburger menu */
   .footer-info {
     display: none;
   }
 
-  /* === OFF-CANVAS MOBILE MENU === */
+  /* === MOBILE MENU: over the globe, which can still be turned around it === */
   .mobile-menu-offcanvas {
     position: fixed;
-    top: 70px;
+    top: 70px;      /* like the search panel */
     right: 0;
+    bottom: 0;
     left: 0;
-    width: 100%;
-    height: calc(100% - 70px);
     z-index: 200;
     display: flex;
     flex-direction: column;
     color: white;
-    padding-top: 8px;
-    background: transparent;
-    pointer-events: auto;
+    pointer-events: none;
   }
 
   .bw-mode .mobile-menu-offcanvas {
-    color: rgba(40, 40, 40, 0.9);
+    color: var(--bw-text-primary);
   }
 
-.mobile-menu-content-wrap {
-    padding: 8px 16px;
+  .mobile-menu-content-wrap {
     display: flex;
     flex-direction: column;
     flex: 1;
-    overflow-y: auto;
+    min-height: 0;
+    margin-bottom: 12px;
+  }
+
+  .mobile-menu-content-wrap > *,
+  .mobile-menu-bottom > * {
+    pointer-events: auto;
+  }
+
+  .mobile-menu-bottom {
+    position: relative;
+    transition: opacity 0.25s ease;
+    animation: footer-in 0.3s ease;
+  }
+
+  .mobile-menu-footer {
+    padding: 4px 22px 16px;
+  }
+
+  .mobile-menu-offcanvas.closing .mobile-menu-bottom {
     opacity: 0;
-    transition: opacity 0.3s ease;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 24px, black calc(100% - 32px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0%, black 24px, black calc(100% - 32px), transparent 100%);
   }
 
-  .mobile-menu-content-wrap.visible {
-    opacity: 1;
-    transition: opacity 0.3s ease;
-  }
+  @keyframes footer-in { from { opacity: 0; } }
 
-  .mobile-menu-spacer {
-    margin-top: auto;
+  .mobile-menu-bottom::before {      /* the globe behind the footer can be bright */
+    content: '';
+    position: absolute;
+    inset: -80px 0 0;
+    z-index: -1;
+    background: linear-gradient(transparent, var(--bg-color) 80%);
   }
 
   /* No canvas movement - just fade overlays */
-  .app.menu-open:not(.menu-closing) .animation-controls,
-  .app.menu-open:not(.menu-closing) .bw-toggle-overlay,
-  .app.menu-open:not(.menu-closing) .follow-toggle-overlay,
+  .app.menu-open:not(.menu-closing) .playback-panel,
   .app.menu-open:not(.menu-closing) .flight-input-wrapper {
     opacity: 0;
     pointer-events: none;
   }
 
-  .app.menu-open.menu-closing .animation-controls,
-  .app.menu-open.menu-closing .bw-toggle-overlay,
-  .app.menu-open.menu-closing .follow-toggle-overlay,
+  .app.menu-open.menu-closing .playback-panel,
   .app.menu-open.menu-closing .flight-input-wrapper {
     opacity: 1;
-  }
-
-  .app.playing .bw-toggle-overlay,
-  .app.playing .follow-toggle-overlay {
-    opacity: 0;
-    pointer-events: none;
   }
 
   /* Hamburger line styles */
@@ -3820,36 +2634,10 @@ canvas {
     transform: translateY(-3.5px) rotate(-45deg);
   }
 
-  .mobile-menu-overlay-bg {
-    position: fixed;
-    top: -100px;
-    bottom: -100px;
-    left: 0;
-    right: 0;
-    background: linear-gradient(to bottom, var(--bg-color) 10%, transparent 180%);
-    z-index: 90;
-    opacity: 0;
-    transition: opacity 0.3s ease;
-  }
-
-  .mobile-menu-overlay-bg.open {
-    opacity: 1;
-    transition: opacity 0.3s ease;
-  }
-
-  .mobile-menu-overlay-bg.closing {
-    opacity: 0;
-    transition: opacity 0.3s ease;
-  }
-
-  .mobile-menu-overlay-bg.bw {
-    background: linear-gradient(to bottom, rgba(245, 245, 245, 0.97) 10%, rgba(245, 245, 245, 0.5) 120%);
-  }
-  
 }
 
 /* ========================================
-   21. MEDIA: SMALL MOBILE (max-width: 400px)
+   20. MEDIA: SMALL MOBILE (max-width: 400px)
    ======================================== */
 
 @media (max-width: 400px) {
@@ -3863,7 +2651,6 @@ canvas {
   }
   
   .flight-input {
-    width: calc(100vw - 32px);
     padding: 14px;
     border-radius: 24px;
     transition: opacity 0.2s ease !important;
@@ -3885,119 +2672,32 @@ canvas {
     font-size: 15px;
   }
   
-  .animation-controls {
-    min-width: calc(100vw - 24px);
-    padding: 16px 12px 10px;
-    border-radius: 20px;
-  }
-  
-  .animation-route {
-    font-size: 15px;
-    gap: 5px;
-  }
-  
-  .time-value {
-    font-size: 22px;
-  }
-  
-  .animation-distance {
-    font-size: 11px;
-  }
-  
-  .curved-slider {
-    height: 60px;
-  }
-  
-  .play-button {
-    font-size: 12px;
-    padding: 8px 18px;
-  }
-  
-  /* Keep all toggles visible, just adjust positions slightly */
-  .bw-toggle-overlay {
-    bottom: 330px;
-  }
-
-  .follow-toggle-overlay {
-    bottom: 300px;
-  }
-  
-  .airport-toggle-overlay {
-    bottom: 250px;
-  }
-
-  .twilight-toggle-overlay {
-    bottom: 220px;
-  }
-
-  .timezone-toggle-overlay {
-    bottom: 160px;
-  }
-
-  .fir-toggle-overlay {
-    bottom: 130px;
-  }
-
-  .graticule-toggle-overlay {
-    bottom: 100px;
-  }
-
-  .moon-toggle-overlay {
-    bottom: 190px;
-  }
-  
   .footer-info {
     font-size: 8px;
   }
 }
 
 /* ========================================
-   22. MEDIA: LANDSCAPE
+   21. MEDIA: LANDSCAPE
    ======================================== */
 
 @media (max-height: 600px) and (orientation: landscape) {
-  .flight-input {
-    top: 12px;
-    max-width: 320px;
+  .app {
+    --panel-width: 320px;
   }
-  
-  .animation-controls {
-    bottom: 12px;
-    max-width: 360px;
+
+  .datetime-pill {
+    flex-grow: 4;
+    max-width: 73%;
+    padding-inline: 14px;
   }
-  
-  .animation-header {
-    flex-direction: row;
-    gap: 8px;
+
+  .calculate-pill {
+    padding-inline: 12px;
   }
-  
-  .airport-time-left,
-  .airport-time-right {
-    flex-direction: column;
-    gap: 2px;
-    padding-top: 12px;
-  }
-  
-  .time-value {
-    font-size: 18px;
-  }
-  
-  .toggle-overlay {
-    bottom: auto;
-    top: auto;
-  }
-  
-  .bw-toggle-overlay,
-  .follow-toggle-overlay,
-  .airport-toggle-overlay,
-  .graticule-toggle-overlay,
-  .timezone-toggle-overlay,
-  .twilight-toggle-overlay,
-  .fir-toggle-overlay {
-    position: relative;
-    bottom: auto;
-    display: inline-block;
-    margin-right: 12px;
+
+  .datetime-year {
+    display: none;
   }
   
   .app::after {
@@ -4011,46 +2711,18 @@ canvas {
 }
 
 /* ========================================
-   23. MEDIA: TOUCH DEVICES
+   22. MEDIA: TOUCH DEVICES
    ======================================== */
 
 @media (hover: none) and (pointer: coarse) {
   /* Larger touch targets */
-  .flight-input button:not(:disabled),
-  .play-button {
+  .flight-input button:not(:disabled):where(:not(.mode-toggle-btn, .callsign-error-back)) {
     min-height: 44px;
     padding: 12px 24px;
   }
   
-  .nav-link {
-    padding: 8px 0;
-    min-height: 36px;
-  }
-  
-  .toggle-overlay label {
-    padding: 4px 0;
-    min-height: 36px;
-  }
-  
-  /* Larger toggle switches for touch */
-  .toggle-switch {
-    width: 40px;
-    height: 22px;
-  }
-  
-  .toggle-slider:before {
-    height: 18px;
-    width: 18px;
-  }
-  
-  .toggle-switch input:checked + .toggle-slider:before {
-    transform: translateX(18px);
-  }
-  
   /* Prevent text selection on double-tap */
-  .flight-input,
-  .animation-controls,
-  .toggle-overlay {
+  .flight-input {
     -webkit-user-select: none;
     user-select: none;
   }
