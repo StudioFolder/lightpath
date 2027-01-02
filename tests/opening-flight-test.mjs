@@ -234,10 +234,10 @@ check('the moon line waits for the landing, then is drawn from departure to arri
 }
 
 check('sunset and sunrise come when the app says they do', () => {
-  // What /flight/LHR-HND/2027-01-15/1100Z shows
+  // What /flight/LHR-HND/2027-01-15/1150Z shows
   const { leaves, changes } = prepare(FLIGHTS.find(({ to }) => to.city === 'Tokyo')).route
-  assert.equal(new Date(leaves).toISOString(), '2027-01-15T11:00:00.000Z')
-  assert.deepEqual(changes.map(({ type, time }) => `${type} ${time}`), ['sunset 2h 40m', 'sunrise 10h 55m'])
+  assert.equal(new Date(leaves).toISOString(), '2027-01-15T11:50:00.000Z')
+  assert.deepEqual(changes.map(({ type, time }) => `${type} ${time}`), ['sunset 2h 14m', 'sunrise 10h 4m'])
 })
 
 check('the daylight is what lies between the sunrises and the sunsets, to the minute', () => {

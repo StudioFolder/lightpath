@@ -54,19 +54,9 @@ export function latLonToVector3(lat, lon, radius) {
   )
 }
 
-// An estimated flight flies all the way at cruising speed, with this added for climbing,
-// descending and lining up with the runway. Wind and detours are left out.
-const CRUISE_SPEED_KMH = 850
-const CLIMB_AND_DESCENT_HOURS = 25 / 60
-
 /** Great circle distance between two places, in km. */
 export function distanceKm(from, to) {
   return latLonToVector3(from.lat, from.lon, 1).angleTo(latLonToVector3(to.lat, to.lon, 1)) * 6371
-}
-
-/** How long a flight of this length is estimated to spend in the air. */
-export function estimateFlightHours(km) {
-  return CLIMB_AND_DESCENT_HOURS + km / CRUISE_SPEED_KMH
 }
 
 // ---------- the globe in the picture ----------

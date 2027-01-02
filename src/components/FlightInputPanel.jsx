@@ -5,7 +5,7 @@ import FadesOut from './FadesOut'
 import PlaceholderCarousel from './PlaceholderCarousel'
 import RouteFlights from './RouteFlights'
 import { findRouteFlights } from '../services/fr24'
-import { distanceKm, estimateFlightHours } from '../utils/geoUtils'
+import { estimateFlightHours } from '../utils/flightTime'
 import { glide, glideFrom, placesOf } from '../utils/glide'
 import { getAirportTimezone } from '../utils/times'
 
@@ -654,7 +654,7 @@ export default function FlightInputPanel({
       <FadesOut>{areFlightsVisible && (
         <RouteFlights
           isLate={below.areFlightsLate}
-          estimatedMinutes={estimateFlightHours(distanceKm(departureAirport, arrivalAirport)) * 60}
+          estimatedMinutes={estimateFlightHours(departureAirport, arrivalAirport, departureTime) * 60}
           status={routeList.status}
           flights={routeList.flights}
           picked={picked}

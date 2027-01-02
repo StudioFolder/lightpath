@@ -50,6 +50,12 @@ function overThePole(departure = '2027-01-15T11:00Z') {
   return layOut({ from: place('HND'), to: place('HEL'), departure, lasts: 12.08 * 3_600_000, path: createFlownPath(points, 1) })
 }
 
+check('only estimated routes go by the average winds, real flights keep the time they took', () => {
+  const calm = estimated('JFK', 'LHR', '2027-07-15T11:00Z'), windy = estimated('JFK', 'LHR', '2027-01-15T11:00Z')
+  assert.ok(windy.lasts < calm.lasts)
+  for (const departure of ['2027-07-15T11:00Z', '2027-01-15T11:00Z']) assert.equal(flown('JFK', 'LHR', 6.4, departure).lasts, 6.4 * 3_600_000)
+})
+
 check('shorter flights are slower and seen from closer, with no steps, and long ones all alike', () => {
   const along = (km) => { const { script } = layOut({ from: { lat: 0, lon: 0 }, to: { lat: 0, lon: km / 6371 * 180 / Math.PI }, departure: '2027-01-15T11:00Z' }); return { km, air: script.flying[1] - script.flying[0], height: getFlightScale(km).cameraRadius - 2 } }
   const all = Array.from({ length: 99 }, (_, i) => along(100 + i * 50))

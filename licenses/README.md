@@ -16,6 +16,12 @@ Lightpath is licensed under CC BY-NC 4.0 (see `LICENSE`), except for the files b
 
 - **Departures of each airport in 2026:** counted from the flights in [aircraft-flight-schedules](https://github.com/MrAirspace/aircraft-flight-schedules) by MrAirspace, ODbL 1.0, which builds on the positions of [ADSBlol](https://github.com/adsblol). Changes by Studio Folder, January 2027: departures with an airline's flight number in January–March and July–September, averaged for each airport; only those with 30 or more a day; only their codes, the busiest first.
 
+## Average winds
+
+`src/utils/windTable.js` is built by `scripts/build-winds.py` from this source. Changes by Studio Folder, January 2027: the average wind at 200 hPa in January and in July, averaged over 5 by 5 degrees and rounded to 5 km/h.
+
+- **ERA-Interim:** European Centre for Medium-Range Weather Forecasts (ECMWF), CC BY 4.0. Dee et al. ([2011](https://doi.org/10.1002/qj.828)). Taken from the example files of [xarray](https://github.com/pydata/xarray-data).
+
 ## Glaciers and ice shelves
 
 `public/land-ice.webp` is built by `scripts/build-land-ice.py` from these sources. Changes by Studio Folder, December 2026: joined, and drawn on one grid.
