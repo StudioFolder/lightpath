@@ -50,7 +50,7 @@ export function readPath(route, u, { moon, aurora, eclipse } = {}) {
       inks: near.map(at => css(paperColour(route.sunAngleAt(at)))),
     },
     // The moon is where it is on the sun, in radii of the sun; y is up
-    eclipse: sun?.covered >= 0.005 ? { ...sun, kind: eclipse.kind, lasts: eclipse.central ? eclipse.central.minutes[1] - eclipse.central.minutes[0] : 0 } : null,
+    eclipse: sun?.covered >= 0.005 ? { ...sun, lasts: eclipse.central ? eclipse.central.minutes[1] - eclipse.central.minutes[0] : 0 } : null,
     moon: null,
     aurora: null,
   }

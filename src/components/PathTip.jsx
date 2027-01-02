@@ -19,8 +19,8 @@ function describeLight({ sunHeight: height, isEvening, ring }, eclipse) {
     : height >= -18 ? 'Nearly dark' : 'Night'
   return [title, height >= LAST_SUN && height < 0.5 ? 'sun on the horizon' : height > 0 ? `sun ${degrees(height)} high` : `sun ${degrees(height)} below horizon`]
 }
-const describeEclipse = ({ covered, isTotal, kind, lasts, moon: { x, y, size } }) => isTotal ? ['Totality', `for ${Math.max(1, Math.round(lasts))} min`]
-  : [kind === 'annular' && Math.hypot(x, y) < 1 - size ? 'Ring of the sun' : 'Partial eclipse', `${Math.min(99, Math.round(covered * 100))}% covered`]
+const describeEclipse = ({ covered, isTotal, lasts }) => isTotal ? ['Eclipse (totality)', `for ${Math.max(1, Math.round(lasts))} min`]
+  : ['Eclipse', `${Math.min(99, Math.round(covered * 100))}% covered`]
 const describeMoon = ({ side, height }) => [`Moon on the ${side}`, `${degrees(height)} ${height < -0.5 ? 'below horizon' : 'high'}`]
 const describeAurora = ({ chance, side }) => [side === 'left' || side === 'right' ? `Aurora on the ${side}` : `Aurora ${side}`, `${Math.round(chance * 100)}% chance`]
 
