@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { LONG_HAUL, getFlightScale, latLonToVector3, distanceKm, estimateFlightHours, slopeOf, sizeOnScreen, distanceFor } from './geoUtils.js'
-import { getSunAngle } from './solarUtils.js'
+import { getSunAngle, SUNSET_ANGLE } from './solarUtils.js'
 import { lightColour, paperColour, skyDarkness } from './lightColours.js'
 import { createEndLabels, createTimeLabel } from './sceneUtils.js'
 import { createAuroraWings } from './auroraWings.js'
@@ -184,21 +184,33 @@ export function layOut({ from, to, departure, lasts = estimateFlightHours(distan
 
   const { centre, level } = frame(pointAt)
 
-  // Sunsets and sunrises, found in hundredths of the way. Each time goes above the line, or below it
-  // if it would cover the time before it
+  // Sunsets and sunrises, looked for in hundredths of the way and then found to the second. Each time
+  // goes above the line, or below it if it would cover the time before it. The daylight is counted
+  // from one to the next, in whole minutes, so that it always agrees with the times along the path
   const changes = [], point = new THREE.Vector3(), heading = new THREE.Vector3()
+  const isDayAt = (u) => sunAngleAt(u) < SUNSET_ANGLE, minuteAt = (u) => Math.round(shareAt(u) * lasts / 60_000)
+  let wasDay = isDayAt(0.005), daylight = 0, since = 0
   let darkest = 0.5, darkestSun = 0
-  for (let i = 1, wasDay = sunAngleAt(0.005) < 96; i < 100; i++) {
-    const u = (i + 0.5) / 100, sun = sunAngleAt(u), isDay = sun < 96
+  for (let i = 1; i < 100; i++) {
+    const u = (i + 0.5) / 100, sun = sunAngleAt(u), isDay = sun < SUNSET_ANGLE
     if (isDay !== wasDay) {
-      const aside = new THREE.Vector3().crossVectors(pointAt(i / 100, point), headingAt(i / 100, heading))
-      const last = changes.at(-1), isCrowded = last && i / 100 - last.u < 0.05
+      let before = u - 0.01, at = u
+      for (let k = 0; k < 14; k++) {
+        const middle = (before + at) / 2
+        if (isDayAt(middle) === isDay) at = middle
+        else before = middle
+      }
+      const aside = new THREE.Vector3().crossVectors(pointAt(at, point), headingAt(at, heading))
+      const last = changes.at(-1), isCrowded = last && at - last.u < 0.05
       aside.multiplyScalar(isCrowded ? -Math.sign(aside.dot(last.aside)) || 1 : Math.sign(aside.dot(level)) || 1)
-      changes.push({ u: i / 100, type: isDay ? 'sunrise' : 'sunset', time: inHours(Math.floor(shareAt(i / 100) * lasts / 60_000) * 60_000), aside })
+      changes.push({ u: at, type: isDay ? 'sunrise' : 'sunset', time: inHours(shareAt(at) * lasts), aside })
+      if (wasDay) daylight += minuteAt(at) - since
+      since = minuteAt(at)
     }
     if (sun > darkestSun) { darkestSun = sun; darkest = u }
     wasDay = isDay
   }
+  if (wasDay) daylight += Math.round(lasts / 60_000) - since
 
   // The camera looks north: from the right of the plane, or its left. The aurora is towards the
   // nearer pole, so north of northern flights. On southern ones the camera stays closer to straight
@@ -207,7 +219,7 @@ export function layOut({ from, to, departure, lasts = estimateFlightHours(distan
   const side = point.cross(heading).y >= 0 ? 1 : -1
   const isAuroraInView = pointAt(darkest, new THREE.Vector3()).y > 0
 
-  return { from, to, km, leaves, lasts, isFlown, pointAt, headingAt, guideAt, placeAt, shareAt, sunAngleAt, changes, side, centre, level, script: writeScript(km, side, isAuroraInView, isCalm ? CALM : QUICK) }
+  return { from, to, km, leaves, lasts, isFlown, pointAt, headingAt, guideAt, placeAt, shareAt, sunAngleAt, changes, daylight, side, centre, level, script: writeScript(km, side, isAuroraInView, isCalm ? CALM : QUICK) }
 }
 
 /** Places along a route, for the moon and the daylight: when the plane is there, and how long it takes to fly past each. */

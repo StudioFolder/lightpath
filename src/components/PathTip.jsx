@@ -1,20 +1,22 @@
 import { memo, useState } from 'react'
 import { clockAt, formatMinutes } from '../utils/times'
+import { SUNSET_ANGLE } from '../utils/solarUtils'
 import './PathTip.css'
 
 // The tip that goes along a path that has been flown: when it was there, and the key to what is drawn there,
 // the path, the moon's line and the aurora's strokes. App.jsx moves it; see pathExplorer.js and pathReading.js.
 
+const LAST_SUN = 90 - SUNSET_ANGLE      // how high the sun is as it disappears: below level, as the horizon is
 const degrees = (value) => `${Math.abs(Math.round(value))}°`
 
 /** A title and a figure for each of the three. */
 function describeLight({ sunHeight: height, isEvening, ring }) {
   if (ring) return ring === 'sunset' ? ['Sunset', 'daylight ends'] : ['Sunrise', 'daylight begins']
-  const title = height >= 6 ? 'Daylight' : height >= 0 ? 'Low sun'
+  const title = height >= 6 ? 'Daylight' : height >= LAST_SUN ? 'Low sun'
     : height >= -6 ? (isEvening ? 'Dusk' : 'Dawn')
     : height >= -12 ? (isEvening ? 'Late dusk' : 'First light')
     : height >= -18 ? 'Nearly dark' : 'Night'
-  return [title, Math.round(height) === 0 ? 'sun on the horizon' : height > 0 ? `sun ${degrees(height)} high` : `sun ${degrees(height)} below horizon`]
+  return [title, height >= LAST_SUN && height < 0.5 ? 'sun on the horizon' : height > 0 ? `sun ${degrees(height)} high` : `sun ${degrees(height)} below horizon`]
 }
 const describeMoon = ({ side, height }) => [`Moon on the ${side}`, `${degrees(height)} ${height < -0.5 ? 'below horizon' : 'high'}`]
 const describeAurora = ({ chance, side }) => [side === 'left' || side === 'right' ? `Aurora on the ${side}` : `Aurora ${side}`, `${Math.round(chance * 100)}% chance`]
