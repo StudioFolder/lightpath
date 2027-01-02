@@ -4,6 +4,24 @@
       "includeFiles": "{index.html,public/airports.json}"
     }
   },
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/(earth-texture|ocean-mask|land-ice|moon).webp",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+    },
+    {
+      "source": "/(fonts|sea-ice)/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+    },
+    {
+      "source": "/(.*).svg",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }]
+    }
+  ],
   "rewrites": [
     {
       "source": "/flight/:flight/:date?/:time?",
@@ -17,7 +35,7 @@
       "destination": "/api/link-preview?flight=:flight&date=:date&time=:time"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|assets/).*)",
       "destination": "/index.html"
     }
   ]

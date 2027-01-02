@@ -15,6 +15,8 @@ check('magnetic latitude', Math.max(...ref.mag.map(([la, lo, m]) => Math.abs(A.t
 check('magnetic longitude', Math.max(...ref.mag.map(([la, lo, m, n]) => Math.abs(wrap(A.toMag(la, lo).mlon - n)) * Math.cos(m * Math.PI / 180))), 0.05, '°')
 check('magnetic local time', Math.max(...ref.mlt.map(([t, n, m]) => { const d = Math.abs(A.mltOf(n, A.sunMagLon(Date.parse(t))) - m); return 60 * Math.min(d, 24 - d) })), 2, 'min')
 check('oval edges', Math.max(...ref.bound.flatMap(([k, t, a, b, c]) => { const o = A.ovalCoefficients(k); return [A.boundary(o.eq, t) - a, A.boundary(o.pole, t) - b, A.boundary(o.diff, t) - c].map(Math.abs) })), 0.001, '°')
+const grid = A.magGrid(480, 241), places = [[0, 0], [7, 120], [45, 40], [51, 359], [-33, 151], [-78, 110], [87, 200], [-90, 90], [90, 270]]
+check('the whole globe at once gives the same', Math.max(...places.flatMap(([la, lo]) => { const i = (Math.round((la + 90) / 0.75) * 480 + Math.round(lo / 0.75)) * 4, lat = Math.round((la + 90) / 0.75) * 0.75 - 90, lon = Math.round(lo / 0.75) * 0.75; return A.magVector(lat, lon).map((v, k) => Math.abs(v - grid[i + k])) })), 1e-6, '')
 const winter = A.fluxFields(354, false)
 check('energy flux', Math.max(...ref.flux.map(([k, m, t, v]) => Math.abs(winter[k][(m - 45) * 48 + t * 2] - v))), 0.05, 'erg cm⁻² s⁻¹')
 

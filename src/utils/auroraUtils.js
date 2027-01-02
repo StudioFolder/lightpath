@@ -79,6 +79,36 @@ export function magVector(lat, lon, out = [0, 0, 0]) {
   out[0] /= n; out[1] /= n; out[2] /= n
   return out
 }
+/**
+ * magVector for the whole globe at once, many times faster: first along the latitudes of the 2° grid, then between them.
+ * @param {number} width - columns, from 0° eastwards
+ * @param {number} height - rows, from pole to pole, the south first
+ * @returns {Float32Array} four numbers for each place, the last one 0
+ */
+export function magGrid(width, height) {
+  const [nLat, nLon] = T.fwdShape
+  const across = new Float64Array(nLat * width * 3), grid = new Float32Array(width * height * 4)
+  for (let i = 0; i < width; i++) {
+    const x = i * 180 / width, x0 = Math.floor(x), [a, b, c, d] = [-1, 0, 1, 2].map(k => mod(x0 + k, nLon) * 3)
+    for (let y = 0; y < nLat; y++) for (let k = 0; k < 3; k++) {
+      const row = y * nLon * 3 + k
+      across[(y * width + i) * 3 + k] = cub(T.fwd[row + a], T.fwd[row + b], T.fwd[row + c], T.fwd[row + d], x - x0)
+    }
+  }
+  for (let j = 0; j < height; j++) {
+    const y = j * (nLat - 1) / (height - 1), y0 = Math.min(Math.floor(y), nLat - 2)
+    const rows = [-1, 0, 1, 2].map(k => {      // past a pole, carry on down the other side
+      const isOver = y0 + k < 0 || y0 + k > nLat - 1
+      return { from: (y0 + k < 0 ? -(y0 + k) : isOver ? 2 * (nLat - 1) - (y0 + k) : y0 + k) * width, turn: isOver ? width / 2 : 0 }
+    })
+    for (let i = 0; i < width; i++) {
+      const [a, b, c, d] = rows.map(({ from, turn }) => (from + (i + turn) % width) * 3)
+      const v = [0, 1, 2].map(k => cub(across[a + k], across[b + k], across[c + k], across[d + k], y - y0)), n = Math.hypot(...v)
+      for (let k = 0; k < 3; k++) grid[(j * width + i) * 4 + k] = v[k] / n
+    }
+  }
+  return grid
+}
 export function toMag(lat, lon) {
   const v = magVector(lat, lon)
   return { mlat: Math.asin(clamp(v[2], -1, 1)) * R2D, mlon: Math.atan2(v[1], v[0]) * R2D }

@@ -22,6 +22,7 @@ import { createAir } from './utils/air'
 import { addRelief, HEIGHT_OF } from './utils/relief'
 import { createMoon } from './utils/moon'
 import { createIce } from './utils/ice'
+import { loadMap } from './utils/mapTexture'
 import { createOpeningFlight } from './utils/openingFlight'
 import { createSearchedFlight } from './utils/searchedFlight'
 import { createPathExplorer, createTipPlace } from './utils/pathExplorer'
@@ -624,47 +625,17 @@ function App() {
     // 4. Create a sphere (our Earth)
     const geometry = new THREE.SphereGeometry(2, 96, 96)
 
-    // The three Earth maps are greyscale, so they are stored on the GPU as one channel
-    // (RedFormat) instead of four: same image, a quarter of the memory. Reading one in
-    // a shader gives (value, 0, 0), hence the .r and .rrr below.
-    const asGreyscale = (texture) => {
-      texture.format = THREE.RedFormat
-      return texture
-    }
-
-    // Load simplified Earth texture
-    const earthTexture = asGreyscale(new THREE.TextureLoader().load(
-      '/earth-texture.webp',
-      () => {
-        earthTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
-        checkAllLoaded()
-      },
-      undefined,
-      (error) => console.error('Error loading texture:', error)
-    ))
-
-    const oceanMaskTexture = asGreyscale(new THREE.TextureLoader().load('/ocean-mask.webp', () => {
-      oceanMaskTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
-    }))
+    // The maps of the globe, each in one channel: hence the .r and .rrr below. They are unpacked in this order
+    const earthTexture = loadMap(renderer, ['/earth-texture.webp'], checkAllLoaded)
+    const oceanMaskTexture = loadMap(renderer, ['/ocean-mask.webp'])
     oceanMaskTextureRef.current = oceanMaskTexture      // now: the switch of Paper Mode may need it before it has loaded
-
-    // The heights (scripts/build-relief.py): an AVIF, which is the cleanest for its weight, or a JPEG where the browser can't read one
-    const reliefFile = isMobile ? '/earth-relief-mobile' : '/earth-relief'
-    const reliefLoaded = () => {
-      bumpTexture.anisotropy = renderer.capabilities.getMaxAnisotropy()
-      renderer.initTexture(bumpTexture)
-      loadingRef.current.delete('relief')
-    }
-    const bumpTexture = asGreyscale(new THREE.TextureLoader().load(`${reliefFile}.avif`, reliefLoaded, undefined, () => {
-      new THREE.ImageLoader().load(`${reliefFile}.jpg`, (image) => {
-        bumpTexture.image = image
-        bumpTexture.needsUpdate = true
-        reliefLoaded()
-      }, undefined, (error) => console.error('Error loading relief:', error))
-    }))
-
-    const ice = createIce({ oceanMask: oceanMaskTexture, anisotropy: renderer.capabilities.getMaxAnisotropy(), pixelRatio: renderer.getPixelRatio() })
+    const ice = createIce({ renderer, oceanMask: oceanMaskTexture })
     iceRef.current = ice
+
+    // The heights (scripts/build-relief.py): an AVIF, which is the cleanest for its weight, or a JPEG where the browser can't read one.
+    // Some graphics cards can't hold the large one: it would be made as small as that of the phones after all
+    const reliefFile = isMobile || renderer.capabilities.maxTextureSize < 16384 ? '/earth-relief-mobile' : '/earth-relief'
+    const bumpTexture = loadMap(renderer, [`${reliefFile}.avif`, `${reliefFile}.jpg`], () => loadingRef.current.delete('relief'), isMobile)
 
     const reliefUniforms = { uRelief: { value: 0 }, uReliefSun: { value: new THREE.Vector3(1, 0, 0) }, uReliefMoon: { value: new THREE.Vector3(-1, 0, 0) }, uMoonlight: { value: 0 } }
     const material = new THREE.MeshStandardMaterial({
@@ -1385,6 +1356,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
       searched.dispose()
       moon.dispose()
       ice.dispose()
+      for (const map of [earthTexture, oceanMaskTexture, bumpTexture]) map.dispose()
       iceRef.current = null
       openingRef.current = searchedRef.current = globeCameraRef.current = null
       auroraOvalRef.current?.dispose()
