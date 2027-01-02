@@ -56,17 +56,12 @@ export function getSunAngle(lat, lon, time) {
 }
 
 /**
- * Check if a point is in daylight at a given time.
- * Uses 95° threshold (between geometric sunset at 90° and civil twilight at 96°).
- *
- * @param {number} lat - Latitude in degrees
- * @param {number} lon - Longitude in degrees
- * @param {Date} time
- * @returns {boolean}
+ * Sunset and sunrise as they are seen from a plane: the last edge of the sun is gone at this angle from
+ * overhead (getSunAngle). On the ground it is 90.8°. At 35,000 ft the horizon is seen 3.1° below level,
+ * the air bends the light by another 1.0° on its way past the ground, and the sun is 0.27° from its
+ * middle to its edge. It is between 94.2° at 31,000 ft and 94.7° at 41,000 ft.
  */
-export function isPointInDaylight(lat, lon, time) {
-  return getSunAngle(lat, lon, time) < 95
-}
+export const SUNSET_ANGLE = 94.4
 
 /**
  * Horizon dip at typical cruise altitude (~35,000 ft).

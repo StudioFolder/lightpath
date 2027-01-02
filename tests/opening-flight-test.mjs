@@ -19,6 +19,7 @@ const { LABEL } = await import('../src/utils/sceneUtils.js')
 const { latLonToVector3 } = await import('../src/utils/geoUtils.js')
 const { createGlobeCamera, viewOfCity, viewOfRoute } = await import('../src/utils/globeCamera.js')
 const { moonAt } = await import('../src/utils/moon.js')
+const { SUNSET_ANGLE } = await import('../src/utils/solarUtils.js')
 const { default: SunCalc } = await import('suncalc')
 const { createSkyClock } = await import('../src/utils/skyClock.js')
 
@@ -236,7 +237,18 @@ check('sunset and sunrise come when the app says they do', () => {
   // What /flight/LHR-HND/2027-01-15/1100Z shows
   const { leaves, changes } = prepare(FLIGHTS.find(({ to }) => to.city === 'Tokyo')).route
   assert.equal(new Date(leaves).toISOString(), '2027-01-15T11:00:00.000Z')
-  assert.deepEqual(changes.map(({ type, time }) => `${type} ${time}`), ['sunset 2h 48m', 'sunrise 10h 45m'])
+  assert.deepEqual(changes.map(({ type, time }) => `${type} ${time}`), ['sunset 2h 40m', 'sunrise 10h 55m'])
+})
+
+check('the daylight is what lies between the sunrises and the sunsets, to the minute', () => {
+  for (const flight of FLIGHTS) {
+    const { changes, daylight, lasts, sunAngleAt } = prepare(flight).route
+    const minutes = changes.map(({ time }) => { const [hours, rest] = time.match(/\d+/g).map(Number); return hours * 60 + rest })
+    const marks = [0, ...minutes, Math.round(lasts / 60_000)], first = changes[0].type === 'sunset' ? 0 : 1      // which stretches are by day
+    const sum = marks.slice(1).reduce((total, mark, i) => total + (i % 2 === first ? mark - marks[i] : 0), 0)
+    assert.equal(daylight, sum, `${flight.from.city} to ${flight.to.city}`)
+    for (const { u } of changes) assert.ok(Math.abs(sunAngleAt(u) - SUNSET_ANGLE) < 0.01)
+  }
 })
 
 check('the moon is where suncalc says it is', () => {

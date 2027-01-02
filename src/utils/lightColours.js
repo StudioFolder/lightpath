@@ -1,6 +1,7 @@
 // The colours of a flight path, by the light at each point. Angles are the sun's distance from
 // straight overhead, so 90° is the horizon. The bands meet the twilight lines on the globe:
 //    90°  sun on the horizon
+//  94.4°  sunset and sunrise as seen from a plane (SUNSET_ANGLE in solarUtils.js)
 //    96°  end of civil twilight
 //   102°  end of nautical twilight
 //   108°  end of astronomical twilight, full night

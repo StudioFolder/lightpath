@@ -52,7 +52,7 @@ const MONTREAL = { city: 'Montréal', code: 'YUL', lat: 45.4678, lon: -73.7423 }
 export const FLIGHTS = [
   { from: LONDON, to: TOKYO, departure: '2027-01-15T11:00:00Z' },             // under the aurora
   { from: VANCOUVER, to: FRANKFURT, departure: '2027-12-18T23:00:00Z' },      // moonrise in the aurora, then the mountains of Greenland by its light
-  { from: NEW_YORK, to: PARIS, departure: '2027-09-24T22:00:00Z' },           // a crescent moon rises in the aurora
+  { from: NEW_YORK, to: PARIS, departure: '2027-09-24T22:20:00Z' },           // a crescent moon rises in the aurora
   { from: DUBAI, to: LOS_ANGELES, departure: '2027-12-20T10:00:00Z' },        // over the pole, with two sunsets and a half moon
   { from: JOHANNESBURG, to: SYDNEY, departure: '2027-07-23T15:00:00Z' },      // moonrise next to the southern aurora
   { from: SYDNEY, to: SANTIAGO, departure: '2027-07-24T05:30:00Z' },          // moonrise over the South Pacific, and the Andes in the afternoon

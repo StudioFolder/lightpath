@@ -12,7 +12,7 @@ import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js'
 import { useNavigate, useParams } from 'react-router-dom'
 import { latLonToVector3, getViewportScale } from './utils/geoUtils'
 import { indexAirports, searchAirports as searchAirportIndex } from './utils/airportSearch'
-import { getSubsolarPoint, isPointInDaylight, computeMoonSummary } from './utils/solarUtils'
+import { getSubsolarPoint, computeMoonSummary } from './utils/solarUtils'
 import { setLabelsPaper } from './utils/sceneUtils'
 import { animateValue } from './utils/animationUtils'
 import { createSceneWatcher } from './utils/sceneWatcher'
@@ -63,7 +63,7 @@ const PANEL_FADE_MS = 200         // as .flight-input.fading in App.css
 const PHONE_MIN_FRAME_MS = 10     // caps 120 Hz phones at 60 frames a second, lets 60 and 90 Hz ones through
 const AURORA_REFRESH_MS = 15 * 60 * 1000  // how often to ask for newer aurora activity
 const AURORA_SAMPLES = 480          // points along the path where the chance of an aurora is worked out
-const LIGHT_SAMPLES = 2000          // the same for daylight and the moon
+const MOON_SAMPLES = 2000           // places along a flight where the moon is looked for
 const PANEL_UPDATE_MS = 30        // how often the slider and times follow the plane during playback
 const LOADING_WAIT_MS = 5000      // a flight waits this long at most for the rest of the globe to load
 
@@ -2599,10 +2599,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
      * @param {string} [number] - of a real flight
      */
     const showFlight = (route, departure, arrival, number) => {
-      const places = placesAlong(route, LIGHT_SAMPLES), minutes = (ms) => Math.round(ms / 60_000)
-      const lasts = minutes(route.lasts)
-      const daylight = Math.min(lasts, minutes(places.reduce((sum, { lat, lon, time, durationMs }) => sum + (isPointInDaylight(lat, lon, time) ? durationMs : 0), 0)))
-      const moonData = computeMoonSummary(places, route.leaves, route.lasts)
+      const lasts = Math.round(route.lasts / 60_000), { daylight } = route
+      const moonData = computeMoonSummary(placesAlong(route, MOON_SAMPLES), route.leaves, route.lasts)
       alongPathRef.current = { moon: moonData?.perPoint, aurora: null }
 
       setFlightResults({ route, number, distance: Math.round(route.km), minutes: lasts, daylight, darkness: lasts - daylight, moonData })
