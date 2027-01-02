@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { loadMap as loadPicture } from './mapTexture.js'
 
 // Ice on the globe: the sea ice of an average year (2016–2025), by day, and glaciers and ice shelves,
 // which are always there. It is added to the globe's own material, so it gets the same sun, night,
@@ -192,11 +193,10 @@ async function loadMap(index) {
 
 /**
  * @param {object} options
+ * @param {THREE.WebGLRenderer} options.renderer
  * @param {THREE.Texture} options.oceanMask - white where there is sea
- * @param {number} options.anisotropy
- * @param {number} options.pixelRatio - for the width of the line in Paper Mode
  */
-export function createIce({ oceanMask, anisotropy, pixelRatio }) {
+export function createIce({ renderer, oceanMask }) {
   const mapTexture = ({ width, height }) => {
     const texture = new THREE.DataTexture(new Uint8Array(width * height), width, height, THREE.RedFormat)
     texture.minFilter = texture.magFilter = THREE.LinearFilter
@@ -206,16 +206,14 @@ export function createIce({ oceanMask, anisotropy, pixelRatio }) {
   const north = mapTexture(NORTH), south = mapTexture(SOUTH)
   const uniforms = {
     uIceNorth: { value: north }, uIceSouth: { value: south }, uLandIce: { value: null }, uSea: { value: oceanMask },
-    uSeaIce: { value: 0 }, uGlaciers: { value: 0 }, uIcePaper: { value: 0 }, uIceLine: { value: 0.5 * pixelRatio + 0.1 },
+    uSeaIce: { value: 0 }, uGlaciers: { value: 0 }, uIcePaper: { value: 0 }, uIceLine: { value: 0.5 * renderer.getPixelRatio() + 0.1 },      // wider lines on sharper screens
   }
 
   let isSwitchedOn = 1, hasMaps = 0           // 0 to 1, both eased
   let landIceSince = null
   let wantedDay = null, from = null, to = null, since = 0
 
-  const landIce = new THREE.TextureLoader().load('/land-ice.webp', () => { landIceSince = 0 }, undefined, (error) => console.error('Error loading land ice:', error))
-  landIce.format = THREE.RedFormat
-  landIce.anisotropy = anisotropy
+  const landIce = loadPicture(renderer, ['/land-ice.webp'], () => { landIceSince = 0 })
   uniforms.uLandIce.value = landIce
 
   const saved = new Map()                     // the last maps used, by index

@@ -1,5 +1,5 @@
-// Once a flight has been flown its path can be explored. Around the place that is pointed at, the line glows as
-// it does behind the plane. Farther away it gets darker, with the moon's line and the aurora's strokes.
+// Once a flight has been flown its path can be explored. Around the place that is pointed at, the line is
+// lighter and glows. Farther away it gets darker, with the moon's line and the aurora's strokes.
 
 /** For the shaders of all three: spotlight() is 1 at that place and 0 far from it, dimmed() how much is left of everything. */
 export const SPOTLIGHT = `

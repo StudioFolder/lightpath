@@ -82,14 +82,7 @@ const MAGNETIC = { width: 480, height: 241 }             // every 0.75° on the 
 // Position in the magnetic field for every place on Earth
 function magneticTexture() {
   const { width, height } = MAGNETIC
-  const data = new Float32Array(width * height * 4), vector = [0, 0, 0]
-  for (let j = 0; j < height; j++) {
-    for (let i = 0; i < width; i++) {
-      Aurora.magVector(-90 + j * 0.75, i * 0.75, vector)
-      data.set(vector, (j * width + i) * 4)
-    }
-  }
-  const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.FloatType)
+  const texture = new THREE.DataTexture(Aurora.magGrid(width, height), width, height, THREE.RGBAFormat, THREE.FloatType)
   texture.needsUpdate = true
   return texture
 }

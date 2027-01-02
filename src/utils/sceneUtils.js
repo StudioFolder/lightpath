@@ -118,7 +118,7 @@ const FRAGMENT = `
     float shade = mix(0.07, 0.04, uPaper) * (1.0 - smoothstep(-6.0, ${SHADOW - 4}.0, pill(vAt + vec2(0.0, 3.0))));
 
     vec2 on = vAt / uHalf * 0.5 + 0.5;
-    float ink = max(abs(vAt.x) - uHalf.x, abs(vAt.y) - uHalf.y) < 0.0 ? texture2D(uInk, on).a : 0.0;
+    float ink = texture2D(uInk, on).a;      // everywhere, also outside, where it is empty: read only inside, its edge came out as thin lines
     vec4 label = vec4(glass * inside, inside + shade * (1.0 - inside));
     ink *= mix(0.95, 0.9, uPaper);
     label = vec4(mix(label.rgb, vec3(mix(1.0, 0.08, uPaper)), ink), mix(label.a, 1.0, ink));

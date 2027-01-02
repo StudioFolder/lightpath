@@ -233,8 +233,10 @@ export function pathOf({ pointAt, shareAt, leaves, lasts }, count) {
 
 // ---------- the line ----------
 
-// One ribbon that always faces the camera: flown, it has the colours of the light and a soft glow
-// that is strongest behind the plane; still to fly, it is the same thin line as every other route.
+// One ribbon that always faces the camera: flown, it has the colours of the light and a soft glow, the
+// same all along; still to fly, it is the same thin line as every other route. Behind the plane it is a
+// little lighter, but only in flight: afterwards every colour has to mean the light that was there.
+const TRAIL = 0.45              // how much lighter: 0 not at all, 1 as the place that is pointed at
 const LINE_VERTEX = `
   uniform float uPixel; uniform float uSize;
   attribute vec3 heading; attribute float side; attribute float along; attribute vec3 light; attribute vec3 paper;
@@ -252,7 +254,7 @@ const LINE_VERTEX = `
   }
 `
 const LINE_FRAGMENT = `${SPOTLIGHT}
-  uniform float uSize; uniform float uHead; uniform float uDrawn; uniform float uShown; uniform float uPaper;
+  uniform float uSize; uniform float uHead; uniform float uTrail; uniform float uDrawn; uniform float uShown; uniform float uPaper;
   varying float vAcross; varying float vAlong; varying float vFar; varying float vSeen; varying float vDay; varying vec3 vLight; varying vec3 vPaper;
   float line(float half_) { return 1.0 - smoothstep(half_ - 0.6 * vFar, half_ + 0.6 * vFar, abs(vAcross)); }
   void main() {
@@ -261,7 +263,7 @@ const LINE_FRAGMENT = `${SPOTLIGHT}
     vec3 thinColour = vec3(uPaper > 0.5 ? 0.1 : 1.0);
     float thin = line(0.55 * vFar) * 0.5 * step(vAlong, uDrawn) * (1.0 - flown);
     float thick = line(max(0.0024 * uSize, 1.5 * vFar)) * flown;
-    float near = spotlight(vAlong) * uLit, dim = dimmed(vAlong), behind = max(exp(-(uHead - vAlong) * 16.0) * dim, near);
+    float near = spotlight(vAlong) * uLit, dim = dimmed(vAlong), behind = max(uTrail * exp(-(uHead - vAlong) * 16.0) * dim, near);
     vec3 light = uPaper > 0.5 ? vPaper : vLight;
     float fall = max(0.0, 1.0 - abs(vAcross) / reach);
     vec3 hue = vLight / max(0.2, max(vLight.r, max(vLight.g, vLight.b)));
@@ -314,7 +316,7 @@ function createLine(spot, { pointAt, headingAt, sunAngleAt, shareAt, lasts, scri
   geometry.setIndex(index)
 
   const material = new THREE.ShaderMaterial({
-    uniforms: { uPixel: { value: 0.001 }, uSize: { value: script.scale }, uHead: { value: 0 }, uDrawn: { value: 0 }, uShown: { value: 1 }, uPaper: { value: 0 }, ...spot },
+    uniforms: { uPixel: { value: 0.001 }, uSize: { value: script.scale }, uHead: { value: 0 }, uTrail: { value: 0 }, uDrawn: { value: 0 }, uShown: { value: 1 }, uPaper: { value: 0 }, ...spot },
     vertexShader: LINE_VERTEX, fragmentShader: LINE_FRAGMENT,
     transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -490,6 +492,7 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
       uniforms.uPixel.value = pixel
       uniforms.uSize.value = scaleNow
       uniforms.uHead.value = head
+      uniforms.uTrail.value = TRAIL * (1 - told)
       uniforms.uDrawn.value = drawn
       uniforms.uShown.value = shown
 
