@@ -145,13 +145,14 @@ export function discObscuration(k, s) {
  * @param {number} lon       degrees, east-positive
  * @param {number} heightM   metres above the ellipsoid (use cruise altitude for aircraft)
  * @param {Date}   date      UT instant
- * @returns {{ m, L1, L2, magnitude, obscuration, phase, zeta }}
+ * @returns {{ m, u, v, L1, L2, magnitude, obscuration, phase, zeta }}
+ *   u and v are how far east and north the moon is of the sun, and m how far in all
  *   phase is 'none' | 'partial' | 'total' | 'annular'
  */
 export function getLocalCircumstances(eclipse, lat, lon, heightM, date) {
   const t = ephemerisHours(eclipse, date)
   if (Math.abs(t) > VALID_HOURS_FROM_T0) {
-    return { m: Infinity, L1: 0, L2: 0, magnitude: 0, obscuration: 0, phase: 'none', zeta: 0 }
+    return { m: Infinity, u: Infinity, v: Infinity, L1: 0, L2: 0, magnitude: 0, obscuration: 0, phase: 'none', zeta: 0 }
   }
   const el = evaluateElements(eclipse, t)
   const { xi, eta, zeta } = observerCoordinates(eclipse, el, lat, lon, heightM)
@@ -176,7 +177,7 @@ export function getLocalCircumstances(eclipse, lat, lon, heightM, date) {
     ? 0
     : discObscuration((L1 - L2) / (L1 + L2), (2 * m) / (L1 + L2))
 
-  return { m, L1, L2, magnitude, obscuration, phase, zeta }
+  return { m, u, v, L1, L2, magnitude, obscuration, phase, zeta }
 }
 
 function isCentral(phase) {

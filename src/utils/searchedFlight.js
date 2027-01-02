@@ -100,7 +100,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
 
   const isFar = (route) => camera.position.angleTo(route.pointAt(0, new THREE.Vector3())) * 180 / Math.PI > TOO_FAR
 
-  const enter = (route, { isRoute, moon, view, viewportScale }) => {
+  const enter = (route, { isRoute, moon, eclipse, view, viewportScale }) => {
     takeAway()
     const before = left ?? leaving.at(-1)
     const { scaleFactor, cameraRadius } = getFlightScale(route.km)
@@ -109,7 +109,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
     const asThick = (view.distance - 2) * slopeOf(view.fov) / (cameraRadius - 2) / slopeOf(USUAL_FOV)
     const smaller = sizeOnScreen(view.distance, view.fov) / sizeOnScreen(cameraRadius, USUAL_FOV)
     const flight = createFlight(route, {
-      isPaper, warmUp, moon,
+      isPaper, warmUp, moon, eclipse,
       scale: scaleFactor * viewportScale * asThick * smaller,
       after: before?.flight,
     })
@@ -164,7 +164,7 @@ export function createSearchedFlight({ planeTexture, planePaperTexture, glowText
     /**
      * A flight, from its beginning.
      * @param {object} route - from layOut
-     * @param {object} options - moon, see createFlight, viewportScale, and:
+     * @param {object} options - moon and eclipse, see createFlight, viewportScale, and:
      * @param {object} options.view - of the whole route, from viewOfRoute
      * @param {boolean} options.isFollowing - down to the plane at once, from wherever the globe is seen; otherwise first to that view
      */

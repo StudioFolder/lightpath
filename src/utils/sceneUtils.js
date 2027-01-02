@@ -267,3 +267,26 @@ function createTransitionLabelTexture(timeText, transitionType, isBW) {
 export async function createTimeLabel(timeText, transitionType, isBW) {
   return new THREE.Sprite(new THREE.SpriteMaterial({ map: await createTransitionLabelTexture(timeText, transitionType, isBW), transparent: true }))
 }
+
+// ---------- an eclipse: two lines of text ----------
+
+const NOTE = { width: 130, height: 34, detail: 5 }      // CSS pixels, as it is drawn in flightScene.js
+
+/** What an eclipse is like from the plane, always facing the camera. */
+export function createEclipseLabel(title, times, isBW) {
+  const canvas = document.createElement('canvas'), context = canvas.getContext('2d'), ink = isBW ? '0, 0, 0' : '255, 255, 255'
+  canvas.width = NOTE.width * NOTE.detail
+  canvas.height = NOTE.height * NOTE.detail
+  context.scale(NOTE.detail, NOTE.detail)
+  context.textAlign = 'center'
+  context.textBaseline = 'middle'
+  context.fillStyle = `rgba(${ink}, 0.95)`
+  context.font = '500 11px system-ui'
+  context.fillText(title, NOTE.width / 2, 10)
+  context.fillStyle = `rgba(${ink}, 0.85)`
+  context.font = '10px system-ui'
+  context.fillText(times, NOTE.width / 2, 24)
+  const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthTest: false, opacity: 0 }))
+  label.renderOrder = 4
+  return label
+}

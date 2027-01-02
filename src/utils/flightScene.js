@@ -3,7 +3,7 @@ import { estimateFlightHours } from './flightTime.js'
 import { LONG_HAUL, getFlightScale, latLonToVector3, distanceKm, slopeOf, sizeOnScreen, distanceFor } from './geoUtils.js'
 import { getSunAngle, SUNSET_ANGLE } from './solarUtils.js'
 import { lightColour, paperColour, skyDarkness } from './lightColours.js'
-import { createEndLabels, createTimeLabel } from './sceneUtils.js'
+import { createEclipseLabel, createEndLabels, createTimeLabel } from './sceneUtils.js'
 import { createAuroraWings } from './auroraWings.js'
 import { createMoonPath } from './moonPath.js'
 import { SPOTLIGHT, createSpotlight } from './spotlight.js'
@@ -254,7 +254,13 @@ const LINE_VERTEX = `
   uniform float uPixel; uniform float uSize;
   attribute vec3 heading; attribute float side; attribute float along; attribute vec3 light; attribute vec3 paper;
   varying float vAcross; varying float vAlong; varying float vFar; varying float vSeen; varying float vDay; varying vec3 vLight; varying vec3 vPaper;
+  #ifdef ECLIPSE
+  attribute float covered; varying float vCovered;
+  #endif
   void main() {
+    #ifdef ECLIPSE
+    vCovered = covered;
+    #endif
     vec3 toEye = cameraPosition - position;
     vFar = uPixel * length(toEye);                  // the size of one pixel there
     float reach = max(0.026 * uSize, 11.0 * vFar);
@@ -269,20 +275,36 @@ const LINE_VERTEX = `
 const LINE_FRAGMENT = `${SPOTLIGHT}
   uniform float uSize; uniform float uHead; uniform float uTrail; uniform float uDrawn; uniform float uShown; uniform float uPaper;
   varying float vAcross; varying float vAlong; varying float vFar; varying float vSeen; varying float vDay; varying vec3 vLight; varying vec3 vPaper;
+  #ifdef ECLIPSE
+  uniform vec2 uTotal; varying float vCovered;
+  #endif
   float line(float half_) { return 1.0 - smoothstep(half_ - 0.6 * vFar, half_ + 0.6 * vFar, abs(vAcross)); }
   void main() {
     float reach = max(0.026 * uSize, 11.0 * vFar);
     float flown = smoothstep(0.0, 0.0035, uHead - vAlong);       // comes out from under the plane
     vec3 thinColour = vec3(uPaper > 0.5 ? 0.1 : 1.0);
     float thin = line(0.55 * vFar) * 0.5 * step(vAlong, uDrawn) * (1.0 - flown);
-    float thick = line(max(0.0024 * uSize, 1.5 * vFar)) * flown;
-    float near = spotlight(vAlong) * uLit, dim = dimmed(vAlong), behind = max(uTrail * exp(-(uHead - vAlong) * 16.0) * dim, near);
-    vec3 light = uPaper > 0.5 ? vPaper : vLight;
+    // In an eclipse the line has the light that is left, as the eye sees it: see lightLeft in eclipseAlong.js.
+    // Totality is black with a pale edge and a glow, like the sun then. On paper, where grey would be lost on
+    // the grey of the globe, the white line has a black core instead, which widens as the sun is covered
+    float usual = max(0.0024 * uSize, 1.5 * vFar), wide = usual, left = 1.0, total = 0.0, black = 0.0, corona = 0.0;
+    #ifdef ECLIPSE
+    float soft = fwidth(vAlong), within = (vAlong - uTotal.x) / (uTotal.y - uTotal.x);
+    left = pow(max(0.0, 1.0 - vCovered), 0.3333);
+    total = smoothstep(-soft, soft, vAlong - uTotal.x) * smoothstep(-soft, soft, uTotal.y - vAlong);
+    corona = total * smoothstep(0.0, 0.5, within) * smoothstep(0.0, 0.5, 1.0 - within);
+    black = mix(uPaper * smoothstep(0.02, 0.2, vCovered) * line(mix(0.2 * vFar, 0.58 * usual, vCovered)), line(usual + 0.2 * vFar), total);
+    wide += mix(0.8 * vCovered * uPaper, 1.1, total) * vFar;
+    #endif
+    float thick = line(wide) * flown;
+    float near = spotlight(vAlong) * uLit, dim = dimmed(vAlong), behind = max(uTrail * exp(-(uHead - vAlong) * 16.0) * dim, near) * left;
+    vec3 light = uPaper > 0.5 ? vPaper : vLight * left;
     float fall = max(0.0, 1.0 - abs(vAcross) / reach);
     vec3 hue = vLight / max(0.2, max(vLight.r, max(vLight.g, vLight.b)));
     float start = smoothstep(0.0, 0.03, uHead - vAlong);
-    vec3 glow = hue * fall * fall * fall * (0.2 + 0.5 * behind) * mix(1.0, 0.5, vDay) * start * flown * (1.0 - uPaper);
+    vec3 glow = fall * fall * fall * (hue * (0.2 + 0.5 * behind) * mix(1.0, 0.5, vDay) * left * start + vec3(0.95, 1.0, 1.1) * corona) * flown * (1.0 - uPaper);
     vec3 core = mix(light, mix(hue, vec3(1.0), 0.25), 0.7 * behind * (1.0 - uPaper));      // the night is dark blue: lighter near the plane, to be seen
+    core = mix(mix(core, vec3(0.97), total), vec3(0.02), black);
     // On paper the line fades away from there, as black can't get darker. On the globe it gets darker, and fades a little
     float ink = mix(mix(0.7, 1.0, dim), dim, uPaper), darker = mix(dim, 1.0, uPaper);
     thick *= ink;
@@ -294,9 +316,9 @@ const LINE_FRAGMENT = `${SPOTLIGHT}
   }
 `
 
-function createLine(spot, { pointAt, headingAt, sunAngleAt, shareAt, lasts, script }) {
+function createLine(spot, { pointAt, headingAt, sunAngleAt, shareAt, lasts, script }, eclipse) {
   const count = 700
-  const position = [], heading = [], side = [], along = [], light = [], paper = [], index = []
+  const position = [], heading = [], side = [], along = [], light = [], paper = [], covered = [], index = []
   const p = new THREE.Vector3(), h = new THREE.Vector3()
   const angles = Array.from({ length: count + 1 }, (_, i) => sunAngleAt(i / count))
 
@@ -320,16 +342,19 @@ function createLine(spot, { pointAt, headingAt, sunAngleAt, shareAt, lasts, scri
       position.push(p.x, p.y, p.z); heading.push(h.x, h.y, h.z); side.push(s); along.push(u)
       light.push(c.r, c.g, c.b); paper.push(bw.r, bw.g, bw.b)
     }
+    if (eclipse) { const share = eclipse.sunAt(u).covered; covered.push(share, share) }
     if (i < count) { const k = i * 2; index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2) }
   }
   const geometry = new THREE.BufferGeometry()
   const set = (name, values, size) => geometry.setAttribute(name, new THREE.Float32BufferAttribute(values, size))
   set('position', position, 3); set('heading', heading, 3); set('side', side, 1)
   set('along', along, 1); set('light', light, 3); set('paper', paper, 3)
+  if (eclipse) set('covered', covered, 1)
   geometry.setIndex(index)
 
   const material = new THREE.ShaderMaterial({
-    uniforms: { uPixel: { value: 0.001 }, uSize: { value: script.scale }, uHead: { value: 0 }, uTrail: { value: 0 }, uDrawn: { value: 0 }, uShown: { value: 1 }, uPaper: { value: 0 }, ...spot },
+    uniforms: { uPixel: { value: 0.001 }, uSize: { value: script.scale }, uHead: { value: 0 }, uTrail: { value: 0 }, uDrawn: { value: 0 }, uShown: { value: 1 }, uPaper: { value: 0 }, uTotal: { value: new THREE.Vector2(...(eclipse?.kind === 'total' ? eclipse.central.u : [2, 3])) }, ...spot },
+    defines: eclipse ? { ECLIPSE: '' } : {},
     vertexShader: LINE_VERTEX, fragmentShader: LINE_FRAGMENT,
     transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -354,12 +379,13 @@ const inkOf = (isPaper) => isPaper ? 0x1a1a1a : 0xffffff
  * @param {boolean} options.isPaper
  * @param {number} options.scale - of the moon's line and the aurora's strokes
  * @param {Array} [options.moon] - perPoint of computeMoonSummary
+ * @param {object | null} [options.eclipse] - from seeEclipseAlong
  * @param {(thing: THREE.Texture | THREE.Object3D) => void} [options.warmUp] - sends a texture, or what draws an object, to the graphics card before it is needed
  * @param {object} [options.after] - the flight whose place it takes: with the same airports, the labels stay
  */
-export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => {}, after }) {
+export function createFlight(route, { isPaper, scale, moon = [], eclipse = null, warmUp = () => {}, after }) {
   const group = new THREE.Group()
-  const spot = createSpotlight(), line = createLine(spot, route)
+  const spot = createSpotlight(), line = createLine(spot, route, eclipse)
   group.add(line)
   const placeOf = (u) => route.pointAt(u, new THREE.Vector3()).multiplyScalar(RADIUS)
 
@@ -403,6 +429,26 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
     return ring
   }
   const rings = route.changes.map(({ u }) => createRing(u))
+
+  // Where totality starts and ends, or the ring of an annular eclipse, there is a hoop too. What is said of
+  // it goes beside the middle, above the line unless a sunset or a sunrise is there
+  const eclipseRings = (eclipse?.central?.u ?? []).map(createRing)
+  const eclipseNote = eclipse && { u: eclipse.most.u, from: eclipse.central?.u[1] ?? eclipse.most.u, position: placeOf(eclipse.most.u), aside: route.headingAt(eclipse.most.u, new THREE.Vector3()).cross(route.pointAt(eclipse.most.u, _above)), label: null }
+  if (eclipseNote) {
+    const near = route.changes.find(({ u }) => Math.abs(u - eclipseNote.u) < 0.12)
+    eclipseNote.aside.multiplyScalar(near ? -Math.sign(eclipseNote.aside.dot(near.aside)) || 1 : Math.sign(eclipseNote.aside.dot(route.level)) || 1)
+  }
+  const removeEclipseLabel = () => { eclipseNote.label?.removeFromParent(); eclipseNote.label?.material.map.dispose(); eclipseNote.label?.material.dispose() }
+  const makeEclipseLabel = () => {
+    removeEclipseLabel()
+    const { kind, central, most } = eclipse
+    eclipseNote.label = createEclipseLabel(...(central
+      ? [`${kind === 'total' ? 'Totality' : 'Ring of the sun'}, ${Math.max(1, Math.round(central.minutes[1] - central.minutes[0]))} min`, central.minutes.map(minutes => inHours(minutes * 60_000)).join(' to ')]
+      : [`Sun ${Math.round(most.covered * 100)}% covered`, `at ${inHours(most.minutes * 60_000)}`]), isPaper)
+    eclipseNote.label.position.copy(eclipseNote.position)
+    group.add(eclipseNote.label)
+    warmUp(eclipseNote.label.material.map)
+  }
   let pointed = null      // one more, at the place of the path that is pointed at
   const pointAt = (u) => {
     putRing(pointed, u)
@@ -478,9 +524,10 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
       isPaper = paper
       line.material.uniforms.uPaper.value = paper ? 1 : 0
       for (const { material } of dots) material.color.setHex(paper ? 0x1a1a1a : 0xe0e0e0)
-      for (const { material } of rings) material.color.setHex(inkOf(paper))
+      for (const { material } of [...rings, ...eclipseRings]) material.color.setHex(inkOf(paper))
       if (pointed) pointAt(spot.uFocus.value)
       makeTimes()
+      if (eclipse) makeEclipseLabel()
       wings?.setPaper(paper)
     },
 
@@ -528,17 +575,29 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
         pointed.scale.setScalar(RING * sizeOf(pointed))
         setOpacity(pointed, above * lit * inSight(pointed))
       }
+      const standsOut = (at) => { const away = (at - spot.uFocus.value) / (spot.uSpread.value * 0.25); return mix(1, mix(DIMMED, 1, Math.exp(-away * away)), lit) }      // lights up again as the pointer gets there, from about 20 pixels
+      // Beside the line, on its side
+      const putBeside = (sprite, aside, [width, height], gap, size) => {
+        const x = aside.dot(_right), y = aside.dot(_up), length = Math.hypot(x, y) || 1
+        sprite.center.set(0.5 - gap[0] * x / length, 0.5 - gap[1] * y / length)
+        sprite.scale.set(width * size, height * size, 1)
+      }
+      eclipseRings.forEach((ring, i) => {
+        const at = eclipse.central.u[i]
+        ring.scale.setScalar(1.5 * RING * sizeOf(ring))      // wider, as the line is there
+        setOpacity(ring, above * clamp01((u - at) / Math.min(0.01, 1 - at)) * inSight(ring) * standsOut(eclipse.most.u))
+      })
+      if (eclipseNote) {
+        putBeside(eclipseNote.label, eclipseNote.aside, [130, 34], [0.53, 0.72], sizeOf(eclipseNote))
+        setOpacity(eclipseNote.label, above * clamp01((u - eclipseNote.from) / Math.min(0.02, 1 - eclipseNote.from)) * inSight(eclipseNote) * standsOut(eclipseNote.u))
+      }
       route.changes.forEach(({ u: at, aside }, i) => {
-        const away = (at - spot.uFocus.value) / (spot.uSpread.value * 0.25), isThere = Math.exp(-away * away)      // lights up again as the pointer gets there, from about 20 pixels
-        const opacity = above * clamp01((u - at) / Math.min(0.02, 1 - at)) * inSight(rings[i]) * mix(1, mix(DIMMED, 1, isThere), lit)
+        const opacity = above * clamp01((u - at) / Math.min(0.02, 1 - at)) * inSight(rings[i]) * standsOut(at)
         const size = sizeOf(rings[i])
         rings[i].scale.setScalar(RING * size)
         setOpacity(rings[i], opacity)
         if (!times[i]) return
-        // Beside the line, on its side
-        const x = aside.dot(_right), y = aside.dot(_up), length = Math.hypot(x, y) || 1
-        times[i].center.set(0.5 - 0.525 * x / length, 0.5 - 0.65 * y / length)
-        times[i].scale.set(57 * size, 19 * size, 1)
+        putBeside(times[i], aside, [57, 19], [0.525, 0.65], size)
         setOpacity(times[i], opacity)
       })
 
@@ -557,10 +616,11 @@ export function createFlight(route, { isPaper, scale, moon = [], warmUp = () => 
       request++
       group.removeFromParent()
       removeTimes()
+      if (eclipseNote) removeEclipseLabel()
       labelling.then(() => labels.forEach(label => label.material.dispose()))
       moonPath.dispose()
       wings?.dispose()
-      for (const mesh of [line, ...dots, ...rings, ...(pointed ? [pointed] : [])]) { mesh.geometry.dispose(); mesh.material.dispose() }
+      for (const mesh of [line, ...dots, ...rings, ...eclipseRings, ...(pointed ? [pointed] : [])]) { mesh.geometry.dispose(); mesh.material.dispose() }
     },
   }
   flight.setPaper(isPaper)

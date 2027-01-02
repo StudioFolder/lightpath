@@ -37,6 +37,7 @@ import { createMajorAirports } from './utils/majorAirports'
 import { lookupFlight } from './services/fr24'
 import { loadAuroraTables, loadAuroraActivity, typicalAurora, kpAt } from './services/aurora'
 import { seeAuroraAlong } from './services/auroraAlong'
+import { seeEclipseAlong } from './utils/eclipseAlong'
 import { createFlownPath } from './utils/routeInterpolation'
 import { buildRoutePath, parseUrlDeparture } from './utils/flightUrl'
 import FlightInputPanel from './components/FlightInputPanel'
@@ -118,7 +119,7 @@ function App() {
   const [pathReading, setPathReading] = useState(null)      // what there is at the place of the path that is pointed at, see pathReading.js
   const pathTipRef = useRef(null), pathHintRef = useRef(null)
   const [isPathExplored, setIsPathExplored] = useState(false)
-  const alongPathRef = useRef({ moon: null, aurora: null })      // the moon and the aurora along the path, as drawn
+  const alongPathRef = useRef({ moon: null, aurora: null, eclipse: null })      // what there is along the path, as drawn
   const [isPlaying, setIsPlaying] = useState(false)
   const [animationProgress, setAnimationProgress] = useState(0)
   
@@ -1115,7 +1116,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
         return
       }
       // Only what is drawn there: nothing of a layer that is switched off
-      const along = { moon: moonShownRef.current > 0.5 ? alongPathRef.current.moon : null, aurora: auroraShownRef.current > 0.5 ? alongPathRef.current.aurora : null }
+      const along = { moon: moonShownRef.current > 0.5 ? alongPathRef.current.moon : null, aurora: auroraShownRef.current > 0.5 ? alongPathRef.current.aurora : null, eclipse: alongPathRef.current.eclipse }
       const key = `${spot.u.toFixed(5)} ${spot.isRightAbove} ${!!along.moon} ${!!along.aurora}`
       if (key !== lastTip) {
         lastTip = key
@@ -2614,7 +2615,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
     const showFlight = (route, departure, arrival, number) => {
       const lasts = Math.round(route.lasts / 60_000), { daylight } = route
       const moonData = computeMoonSummary(placesAlong(route, MOON_SAMPLES), route.leaves, route.lasts)
-      alongPathRef.current = { moon: moonData?.perPoint, aurora: null }
+      const eclipse = seeEclipseAlong(route)
+      const moonAlong = eclipse ? undefined : moonData?.perPoint      // in an eclipse the moon is in front of the sun, and that is told instead
+      alongPathRef.current = { moon: moonAlong, aurora: null, eclipse }
 
       setFlightResults({ route, number, distance: Math.round(route.km), minutes: lasts, daylight, darkness: lasts - daylight, moonData })
       flightDataRef.current = { departure, arrival, departureTime, flightDurationMs: route.lasts, route }
@@ -2625,7 +2628,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * elevColor, landFacto
 
       const takesOff = !isMotionReduced()
       searchedRef.current.begin(route, {
-        moon: moonData?.perPoint,
+        moon: moonAlong,
+        eclipse,
         viewportScale: viewportScaleRef.current,
         view: viewOfRoute(route, screenSize()),
         isFollowing: takesOff,

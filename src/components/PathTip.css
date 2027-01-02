@@ -124,6 +124,15 @@
   filter: drop-shadow(0 0 3px rgb(51 255 112 / 0.7));
 }
 
+/* An eclipse: the sun is larger than the other keys, or its phases couldn't be told apart */
+.path-tip-row.eclipse p { height: 38px; }
+.path-tip-row.eclipse .key { height: 24px; }
+.key-sun { position: absolute; top: 50%; left: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; overflow: visible; }
+.key-sun .sun { fill: #fff3d0; }
+.key-sun .moon { fill: #0c0d0f; }
+.key-sun .corona { opacity: 0; transition: opacity 0.3s ease; }
+.key-sun.total .corona { opacity: 1; }
+
 /* ── The hint ── */
 
 .path-hint {
@@ -168,7 +177,16 @@
 
 /* Ink has no glow. What is white on the globe has an outline here, where the paper is white too */
 .bw-mode .key-path { height: 4px; top: 5px; box-shadow: 0 0 0 1px var(--bw-border); }
+.bw-mode .key-path::before {      /* the black core of the line in an eclipse */
+  content: '';
+  position: absolute;
+  inset: calc(50% - 50% * var(--black)) 0;
+  background: var(--bw-border);
+}
 .bw-mode .key-moon { height: 2px; top: 6px; border-radius: 0; box-shadow: 0 0 0 1px var(--bw-border); }
+.bw-mode .key-sun .sun { fill: #fff; stroke: var(--bw-border); stroke-width: 1.6; }
+.bw-mode .key-sun .moon { fill: var(--bw-border); }
+.bw-mode .key-sun .corona { r: 13.5px; fill: none; stroke: var(--bw-border); stroke-width: 0.9; }
 .bw-mode .key-aurora { background: repeating-linear-gradient(90deg, var(--bw-border) 0 1px, transparent 1px 4px); filter: none; }
 
 @media (max-width: 600px) {

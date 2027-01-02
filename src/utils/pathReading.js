@@ -1,8 +1,9 @@
 import { latLonOf, ease } from './flightScene.js'
 import { lightColour, paperColour } from './lightColours.js'
+import { lightLeft } from './eclipseAlong.js'
 import * as THREE from 'three'
 
-// What there is at one place of a flight's path: the light, the moon, the aurora. The same values that the
+// What there is at one place of a flight's path: the light, an eclipse, the moon, the aurora. The same values that the
 // path, the moon's line and the aurora's strokes are drawn from, so the tip and the picture always agree.
 
 const _place = new THREE.Vector3(), _heading = new THREE.Vector3()
@@ -29,10 +30,12 @@ const css = ({ r, g, b }) => `rgb(${[r, g, b].map(value => Math.round(value * 25
  * @param {object} [along]
  * @param {Array} [along.moon] - perPoint of computeMoonSummary
  * @param {Array} [along.aurora] - from seeAuroraAlong
+ * @param {object | null} [along.eclipse] - from seeEclipseAlong
  */
-export function readPath(route, u, { moon, aurora } = {}) {
+export function readPath(route, u, { moon, aurora, eclipse } = {}) {
   const share = route.shareAt(u), angle = route.sunAngleAt(u), isEvening = eveningAt(route, u) > 0.5
   const near = [-0.02, -0.01, 0, 0.01, 0.02].map(by => Math.min(1, Math.max(0, u + by)))
+  const sun = eclipse?.sunAt(u), dimmed = ({ r, g, b }, at) => { const left = eclipse ? lightLeft(eclipse.sunAt(at).covered) : 1; return { r: r * left, g: g * left, b: b * left } }
   const reading = {
     u,
     at: new Date(route.leaves + share * route.lasts),
@@ -43,9 +46,11 @@ export function readPath(route, u, { moon, aurora } = {}) {
       sunHeight: 90 - angle, isEvening,
       ring: route.changes.find(change => Math.abs(change.u - u) < RING)?.type ?? null,
       // A little of the path before and after, for the key
-      colours: near.map(at => css(inTheLight(lightColour(route.sunAngleAt(at), eveningAt(route, at))))),
+      colours: near.map(at => css(dimmed(inTheLight(lightColour(route.sunAngleAt(at), eveningAt(route, at))), at))),
       inks: near.map(at => css(paperColour(route.sunAngleAt(at)))),
     },
+    // The moon is where it is on the sun, in radii of the sun; y is up
+    eclipse: sun?.covered >= 0.005 ? { ...sun, kind: eclipse.kind, lasts: eclipse.central ? eclipse.central.minutes[1] - eclipse.central.minutes[0] : 0 } : null,
     moon: null,
     aurora: null,
   }
